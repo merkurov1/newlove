@@ -113,6 +113,41 @@ describe('/portfolio', () => {
     }
   });
 
+  it('documents works, statuses and proposals without inventing metadata', () => {
+    render(<PortfolioPage />);
+
+    const body = document.body.textContent ?? '';
+    expect(body).not.toMatch(/between Moscow and London|Moscow and London|London and Moscow/i);
+    expect(body).not.toMatch(/\bundefined\b/);
+    expect(body).not.toMatch(/interdisciplinary/i);
+
+    expect(screen.getByRole('heading', { name: 'Work and image register' })).toBeInTheDocument();
+    const register = screen.getByRole('list', { name: 'Work and image register' });
+    expect(within(register).getAllByRole('listitem')).toHaveLength(14);
+    expect(within(register).getAllByText('Image credit')).toHaveLength(14);
+
+    const after = screen.getByRole('heading', { name: 'After the Monument' }).closest('section');
+    expect(after).not.toBeNull();
+    expect(after).toHaveTextContent('Research direction');
+    expect(after).toHaveTextContent('not a completed project');
+    expect(after).toHaveTextContent('Possible methods');
+    expect(after).toHaveTextContent('Possible outcomes');
+
+    const residencies = screen
+      .getByRole('heading', { name: 'Research propositions' })
+      .closest('section');
+    expect(residencies).not.toBeNull();
+    expect(within(residencies as HTMLElement).getAllByText('Proposal')).toHaveLength(3);
+    expect(within(residencies as HTMLElement).getAllByText('Question')).toHaveLength(3);
+    expect(within(residencies as HTMLElement).getAllByText('Possible method')).toHaveLength(3);
+    expect(within(residencies as HTMLElement).getAllByText('Possible outcome')).toHaveLength(3);
+
+    expect(
+      screen.getByRole('heading', { name: 'Selected projects and practice' })
+    ).toBeInTheDocument();
+    expect(screen.getByText(/not a conventional exhibition history/i)).toBeInTheDocument();
+  });
+
   it('keeps the web stylesheet free of a competing browser print edition', () => {
     const css = fs.readFileSync(
       path.join(process.cwd(), 'app', 'portfolio', 'portfolio.module.css'),

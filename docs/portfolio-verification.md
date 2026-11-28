@@ -1,91 +1,104 @@
 # /portfolio verification
 
 **Route:** `https://www.merkurov.love/portfolio`  
-**Build output:** static (`○ /portfolio`) for the web page; `GET /portfolio/pdf` is a dynamic Node route.
-**PDF edition:** A4, 11 pages, generated server-side as a real PDF file and inspected page by page.
+**Build output:** static (`○ /portfolio`) for the web page; `GET /portfolio/pdf` is
+a separate dynamic Node route owned by the PDF export task.
 
-## What was built
+## What this edition changes
 
-- A single English editorial page at `app/portfolio/page.tsx`.
-- One static content source at `lib/portfolio/content.ts`; the PDF layout reads the same content and the same 14 original Supabase Storage images.
-- One client action, `components/portfolio/SaveAsPdfButton.tsx`, which requests `GET /portfolio/pdf` instead of calling `window.print()`.
-- A dedicated A4 composition in `lib/portfolio/pdf.ts` built with `pdf-lib`; no browser print stylesheet and no print dialog.
-- `app/portfolio/pdf/route.ts` serves `application/pdf` with
-  `Anton-Merkurov-Selected-Works-2026.pdf`. Desktop receives an attachment;
-  iOS/iPadOS receives an inline PDF in a new tab so Safari's Share → Save to
-  Files flow is available.
-- Image fetches are time-limited, content-type checked, downsampled with
-  `sharp` for a predictable file size, and embedded at their source aspect
-  ratio. A failed image keeps its reserved frame, shows an honest placeholder
-  and makes the response uncacheable instead of breaking the edition.
-- The site header is suppressed only on `/portfolio`; the page carries its own cover index (including a Home link), project links and the shared site footer.
+- The page is now an artist dossier rather than a list of media. The cover
+  identifies Anton Merkurov first and places Heart & Angel at the centre of the
+  practice.
+- The statement names one research question: _How does a private image become a
+  shared place?_
+- Heart & Angel has four documented chapters (image, object, public space,
+  digital environment) and a documentation key that separates original
+  artworks, editions/objects, documentary images of public interventions,
+  digital works and documentary photographs.
+- Every one of the 14 images has a structured record: descriptive title, kind,
+  series, documented medium and context, and image credit. Dates, dimensions and
+  locations are omitted when they are not documented; nothing is estimated.
+- The Temple is described only through implemented features and is explicitly
+  separated from A Shared World, which remains **In development**.
+- After the Monument is presented as a **Research direction** grounded in the
+  existing Heritage Archive materials (Dynamo reliefs, Kyiv monument, 2021
+  death-mask digitisation). It is not presented as a completed project.
+- The biography no longer asserts a dual-city residence. It states only
+  documented facts and keeps the family/archive context to one sentence.
+- A selected chronology is labelled “Selected projects and practice”, not an
+  exhibition history. It contains no invented exhibitions, awards, collections,
+  partnerships, sales or metrics.
+- Three residency research propositions are marked **Proposal** and include a
+  question, possible method and possible outcome.
+- The online PDF edition still reads the same content source and inherits the
+  corrected biography and captions. It is not re-laid-out here, so it does not
+  yet include the new After the Monument, chronology or residency sections; the
+  separate PDF task owns those A4 pages.
 
 ## Content checks
 
-- Heart & Angel is presented as the centre: `IMAGE → OBJECT → PUBLIC SPACE → DIGITAL ENVIRONMENT → SACRED SPACE → SHARED WORLD`.
-- Painting, drawing, made-and-sold objects, public-space interventions, digital artifacts and the Temple use original repository / Supabase assets. All 14 artwork URLs were checked and return HTTP 200.
-- The Temple is described as a sacred digital space with the central heart, Vigil, light, traces and Chronicles.
-- The multiplayer world is labelled **In development** and has no invented product screenshot.
-- UNFRAMED, Heritage Archive and Media Archive are present as short secondary projects.
-- Biography is limited to repository-backed facts: artist, art dealer, media/communication expert, analyst and writer; great-grandson of Sergey Dmitrievich Merkurov (1881–1952); born in Moscow and living between Moscow and London; Heart & Angel from 2015; Sergey Merkurov Museum in Gyumri and archive work.
-- The Media Archive is described without the historical, unverified counts.
+- The retired dual-city residence claim is absent from
+  `lib/portfolio/content.ts` and from the rendered page.
+- `lib/portfolio/__tests__/content.test.ts` validates:
+  - every image has a record with a valid kind, descriptive title and credit;
+  - all five documentation kinds are represented;
+  - Heart & Angel is dated from 2015 and A Shared World is marked in development;
+  - After the Monument is a research direction with a question, methods and
+    outcomes;
+  - there are exactly three residency proposals, each marked Proposal;
+  - every chronology entry has a first-party source path;
+  - no unsupported audience metrics appear in the Temple copy.
+- `app/portfolio/__tests__/page.test.tsx` renders the page and checks the
+  register has 14 items, the After the Monument section is labelled correctly,
+  the three proposals are present, and no `undefined`/retired residence claim
+  leaks into the page.
 
-## PDF export checks
+## Links and integrity
 
-- Save as PDF never calls `window.print()`; a Playwright test records `window.print` calls and asserts zero.
-- The button triggers a real download named
-  `Anton-Merkurov-Selected-Works-2026.pdf` with `application/pdf`; Playwright
-  reads the bytes and verifies the `%PDF` signature plus A4 dimensions.
-- The 11-page composition uses fixed A4 margins, a running header/footer,
-  an editorial grid, captions next to their images, widow/orphan guards and
-  explicit page breaks. It is not a print of the responsive page.
-- All 14 originals are present. Wide, portrait and square images; the Temple
-  triptych; graffiti; and long text sections were reviewed in the rendered
-  pages for clipping, stretching, overlaps and empty pages.
-- 17 external URI annotations are present (email, rituals, projects and
-  social links) plus 5 internal cover-navigation destinations. Link text is
-  extracted from the PDF and the URIs are asserted in tests.
-- The generated file is approximately 1.8 MB.
-- The page-by-page contact sheet is `artifacts/portfolio/pdf-preview.jpg`.
+- The page continues to link only to existing first-party routes: `/`,
+  `/heartandangel`, `/temple`, `/unframed`, `/heritage`, `/media`, `/lobby`,
+  the ritual routes, and the public Instagram/Telegram accounts.
+- `PRACTICE_CHRONOLOGY` entries link to `/portfolio#…`, `/heritage#…` and
+  `/heartandangel`, all present in the repository.
+- The PDF route and its tests are untouched by this task. The PDF still renders
+  from `lib/portfolio/content.ts` and therefore inherits the corrected
+  biography and captions.
 
-## Device status
+## Visual and responsive checks
 
-Desktop, tablet and mobile web layouts were exercised with Playwright
-Chromium. The iPad branch (new tab + inline PDF) was exercised with an
-emulated iPad user agent in Chromium. A real Safari/iPadOS device and the
-WebKit engine were not available in this environment, so those remain
-unverified.
-
-## Main changed files
-
-- `app/portfolio/page.tsx` (existing content surface; unchanged)
-- `app/portfolio/portfolio.module.css` (browser print stylesheet removed)
-- `app/portfolio/__tests__/page.test.tsx`
-- `app/portfolio/pdf/route.ts`
-- `app/portfolio/pdf/__tests__/route.test.ts`
-- `components/portfolio/SaveAsPdfButton.tsx`
-- `components/portfolio/__tests__/SaveAsPdfButton.test.tsx`
-- `lib/portfolio/pdf.ts`
-- `lib/portfolio/pdf-meta.ts`
-- `lib/portfolio/__tests__/pdf.test.ts`
-- `lib/portfolio/content.ts` (existing single content source; unchanged)
-- `tests/portfolio.spec.ts`
-- `package.json`, `pnpm-lock.yaml` (`pdf-lib`)
-- `docs/portfolio-verification.md`
-- `artifacts/portfolio/pdf-preview.jpg` (11-page contact sheet)
-- Existing web screenshots: `artifacts/portfolio/web-desktop.jpg`,
-  `artifacts/portfolio/web-tablet.jpg`, `artifacts/portfolio/web-mobile.jpg`
+- Desktop (1440), tablet (768) and mobile (390) layouts are exercised by
+  `tests/portfolio.spec.ts`, including horizontal-overflow checks and the new
+  sections.
+- The documentation register and chronology collapse to a single column on
+  narrow screens. The objects chapter is intentionally smaller than the
+  painting/drawing and public-space chapters so merchandise photography does
+  not dominate.
+- Screenshots before and after are stored in `artifacts/portfolio/`:
+  - `editorial-before-desktop.jpg` (a copy of the pre-change `web-desktop.jpg`)
+  - `web-tablet.jpg` and `web-mobile.jpg` (pre-change tablet/mobile captures)
+  - `editorial-after-desktop.jpg`
+  - `editorial-after-tablet.jpg`
+  - `editorial-after-mobile.jpg`
 
 ## Checks run
 
-| Check                                                                                     | Result                                                                    |
-| ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| `pnpm typecheck`                                                                          | passed                                                                    |
-| `pnpm exec eslint` on changed source/tests                                                | passed with 0 errors                                                      |
-| `pnpm exec jest ... --runInBand` for the PDF/route/button/page tests                      | 23 tests passed                                                           |
-| `pnpm exec playwright test portfolio.spec.ts --config=tests/pierrot.playwright.config.ts` | 7 tests passed                                                            |
-| `pnpm verify`                                                                             | passed                                                                    |
-| `pnpm build`                                                                              | passed with placeholder Supabase env required by existing routes          |
-| PDF render and page-by-page contact sheet                                                 | 11 pages; 14 images; no blank or clipped pages; 17 URI + 5 internal links |
-| Web screenshots at 1440 / 768 / 390                                                       | 0 horizontal overflow; all artwork images loaded                          |
-| Real Safari/iPad smoke test                                                               | not run; WebKit host dependencies unavailable                             |
+| Check                                                                                     | Result                                                            |
+| ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| `pnpm typecheck`                                                                          | passed                                                            |
+| `pnpm exec eslint` on changed source/tests                                                | passed (0 errors)                                                 |
+| `pnpm lint`                                                                               | passed (0 errors; existing repository warnings remain)            |
+| `pnpm exec jest app/portfolio lib/portfolio --runInBand`                                  | 30 tests passed                                                   |
+| `pnpm test --runInBand`                                                                   | 5,038 tests passed; 668 suites passed, 1 suite skipped            |
+| `pnpm exec playwright test portfolio.spec.ts --config=tests/pierrot.playwright.config.ts` | 7 tests passed                                                    |
+| `pnpm build`                                                                              | passed with placeholder Supabase env required by existing routes  |
+| Content-integrity and optional-metadata tests                                             | passed                                                            |
+| Desktop / tablet / mobile screenshots                                                     | captured; 0 horizontal overflow                                   |
+| `pnpm lint:css`                                                                           | skipped: `stylelint` is not installed in this workspace           |
+| Real Safari/iPad smoke test                                                               | not run; WebKit host dependencies unavailable in this environment |
+
+## Owner review
+
+The claim/source ledger is in `docs/portfolio-editorial-ledger.md`. Material
+questions for the owner are listed there, including missing work metadata,
+the exact status of After the Monument, and the same retired residence wording
+that still appears on `/isakeyforall` and `/unframed` outside this task's scope.

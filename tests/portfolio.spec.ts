@@ -25,8 +25,23 @@ test.describe('/portfolio', () => {
       await expect(
         page.getByRole('button', { name: 'Save this portfolio as a PDF' })
       ).toBeVisible();
-      await expect(page.getByRole('heading', { name: 'Heart & Angel' })).toBeVisible();
-      await expect(page.getByRole('heading', { name: 'The Temple' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Heart & Angel', exact: true })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'The Temple', exact: true })).toBeVisible();
+      await expect(
+        page.getByRole('heading', { name: 'After the Monument', exact: true })
+      ).toBeVisible();
+      await expect(
+        page.getByRole('heading', { name: 'Work and image register', exact: true })
+      ).toBeVisible();
+      await expect(
+        page.getByRole('heading', { name: 'Research propositions', exact: true })
+      ).toBeVisible();
+      await expect(
+        page.getByRole('heading', { name: 'Selected projects and practice', exact: true })
+      ).toBeVisible();
+
+      const text = await page.locator('body').innerText();
+      expect(text).not.toMatch(/between Moscow and London|Moscow and London|London and Moscow/i);
 
       const overflow = await page.evaluate(
         () => document.documentElement.scrollWidth - window.innerWidth

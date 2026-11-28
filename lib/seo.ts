@@ -284,7 +284,7 @@ export const ROUTE_COPY: Record<
   '/portfolio': {
     title: 'Anton Merkurov — Selected Works | Artist Portfolio',
     description:
-      'Selected works by Anton Merkurov: painting, drawing, objects, public space, digital environments and the Temple, the evolving universe of Heart & Angel.',
+      'Artist portfolio of Anton Merkurov: Heart & Angel, the Temple, documented works and public-space interventions, selected projects and residency research propositions.',
     image:
       'https://txvkqcitalfbjytmnawq.supabase.co/storage/v1/object/public/heartandangel/World.png',
     imageAlt: 'Heart & Angel — the World, by Anton Merkurov',
