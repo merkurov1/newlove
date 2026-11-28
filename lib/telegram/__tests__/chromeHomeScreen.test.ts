@@ -8,7 +8,6 @@ import {
   resolveHomeScreenPrompt,
 } from '../homeScreen';
 import { resolveTelegramChrome } from '../chrome';
-import { readGroupContextHint } from '../groupContextHint';
 
 describe('Home Screen prompt', () => {
   it('never prompts outside Telegram or when unsupported', () => {
@@ -66,29 +65,5 @@ describe('route-scoped Telegram chrome', () => {
   it('leaves unrelated routes on their own chrome', () => {
     expect(resolveTelegramChrome('/admin').tone).toBe('default');
     expect(resolveTelegramChrome('/').colors.background).toBe('#141210');
-  });
-});
-
-describe('group context UI hint', () => {
-  it('detects a signed group launch without treating it as auth', () => {
-    const initData = new URLSearchParams({
-      chat_type: 'supergroup',
-      chat_instance: '1234567890',
-      chat: JSON.stringify({ id: -100123, title: 'The Vigil' }),
-    }).toString();
-
-    expect(readGroupContextHint(initData)).toEqual({
-      available: true,
-      chatType: 'supergroup',
-      title: 'The Vigil',
-    });
-  });
-
-  it('returns unavailable for DM, malformed and empty payloads', () => {
-    expect(readGroupContextHint('')).toMatchObject({ available: false });
-    expect(
-      readGroupContextHint(new URLSearchParams({ chat_type: 'private' }).toString())
-    ).toMatchObject({ available: false });
-    expect(readGroupContextHint('%%%not-query')).toMatchObject({ available: false });
   });
 });

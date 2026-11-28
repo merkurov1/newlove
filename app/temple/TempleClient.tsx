@@ -22,7 +22,6 @@ import {
   Moon,
   Trash2,
   X,
-  Users,
   Activity,
   Heart,
   Send,
@@ -34,7 +33,6 @@ import { registerTelegramBackHandler } from '@/lib/telegram/backHandler';
 import { hapticImpact, hapticSelection } from '@/lib/telegram/webApp';
 import { useTelegramBottomButton } from '@/components/telegram/useTelegramBottomButton';
 import AddToHomePrompt from '@/components/temple/AddToHomePrompt';
-import SharedVigil from '@/components/temple/SharedVigil';
 import RitualLink from '@/components/temple/RitualLink';
 import TempleChronicles from '@/components/temple/TempleChronicles';
 import { useDialogFocus } from '@/components/temple/useDialogFocus';
@@ -49,6 +47,7 @@ import {
   formatVigilCooldown,
 } from '@/lib/vigil/cooldown';
 import { resolveVigilFlame } from '@/lib/vigil/flame';
+import { VIGIL_CANONICAL_HEART_ID } from '@/lib/vigil/heart';
 import { useVigilSupporters } from '@/hooks/useVigilSupporters';
 import useTempleIdentity from '@/hooks/useTempleIdentity';
 import { useTempleFeed } from '@/hooks/useTempleFeed';
@@ -704,7 +703,7 @@ export default function TempleClient({
             : {}),
         },
         body: JSON.stringify({
-          id: 1,
+          id: VIGIL_CANONICAL_HEART_ID,
           show_identity: readPublicIdentityPreference(),
         }),
       });
@@ -1257,34 +1256,6 @@ export default function TempleClient({
                 </p>
               )}
             </section>
-
-            {isTelegramApp && (
-              <section
-                className={`${styles.section} ${styles.communitySection}`}
-                aria-labelledby="shared-vigil-title"
-                data-testid="shared-vigil-group"
-              >
-                <div className={styles.communityCard}>
-                  <div className={styles.groupHeading}>
-                    <span className={styles.groupIcon} aria-hidden="true">
-                      <Users size={15} />
-                    </span>
-                    <div>
-                      <h2
-                        id="shared-vigil-title"
-                        className={styles.groupTitle}
-                      >
-                        Shared Vigil
-                      </h2>
-                      <p className={styles.groupNote}>
-                        A small circle of keepers in your group chat.
-                      </p>
-                    </div>
-                  </div>
-                  <SharedVigil />
-                </div>
-              </section>
-            )}
 
             <AddToHomePrompt className={styles.homeHintSection} />
 

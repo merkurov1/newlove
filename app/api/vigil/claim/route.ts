@@ -1,11 +1,12 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { checkRateLimit, getClientIp } from '@/lib/rateLimit';
-import { publishVigilChannelPost } from '@/lib/vigil/channelPost';
+import { notifyVigilChannelSpark } from '@/lib/vigil/channelNotification';
 import {
   claimVigilSpark,
   getVigilSparkStatus,
 } from '@/lib/vigil/claim';
+import { VIGIL_CANONICAL_HEART_ID } from '@/lib/vigil/heart';
 import { resolveVigilIdentity } from '@/lib/vigil/identity';
 import {
   appendTempleAnalyticsCookies,
@@ -99,19 +100,19 @@ export async function POST(req: Request) {
     const body = await req.json().catch(() => ({}));
     const { id, intention } = body || {};
 
-    if (id === undefined || id === null) {
-      return NextResponse.json({ error: 'missing params' }, { status: 400 });
+    // `id` is a legacy client field. It may be present for compatibility, but
+    // its value never selects a heart: every accepted spark targets the one
+    // canonical Temple heart. A malformed supplied value is still rejected so
+    // older clients get a clear error instead of silently lighting a heart.
+    if (id !== undefined && id !== null) {
+      const requestedHeartId = Number(id);
+
+      if (!Number.isInteger(requestedHeartId) || requestedHeartId < 1) {
+        return NextResponse.json({ error: 'invalid heart id' }, { status: 400 });
+      }
     }
 
-    const heartId = Number(id);
-
-    // There is no product cap on the number of hearts. The id must still be a
-    // positive integer; existence is enforced by the heart row/claim update,
-    // and abuse remains bounded by the per-identity 24h cooldown and the per-IP
-    // limiter above.
-    if (!Number.isInteger(heartId) || heartId < 1) {
-      return NextResponse.json({ error: 'invalid heart id' }, { status: 400 });
-    }
+    const heartId = VIGIL_CANONICAL_HEART_ID;
 
     if (
       typeof intention === 'string' &&
@@ -165,9 +166,13 @@ export async function POST(req: Request) {
       );
     }
 
-    // The spark is already committed. The channel post is a best-effort
-    // announcement and must never turn a successful Vigil into an error.
-    await publishVigilChannelPost().catch(() => undefined);
+    // The spark is already committed. The announcement is durable (outbox
+    // when the additive migration is present) and must never turn a successful
+    // Vigil into an error. One accepted spark creates exactly one event key.
+    await notifyVigilChannelSpark(supabaseAdmin, {
+      identityKey: identity.key,
+      sparkAt: result.lastSparkAt,
+    }).catch(() => undefined);
 
     // Conversion analytics is server-derived from the accepted claim, never
     // from a browser event. The key is stable for the same spark window.

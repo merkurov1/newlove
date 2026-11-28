@@ -21,13 +21,16 @@ inventing a second Vigil, a second notification channel, or mandatory login.
 - **Guest route preserved.** An anonymous tap follows the existing `/vigil`
   anchor. The ritual then uses the existing sign-in / Telegram Mini App
   identity flow; no new guest identity or mandatory registration was added.
-- **Telegram announcement preserved.** A successful claim calls the existing
-  `publishVigilChannelPost` once. A cooldown, auth failure, validation error or
-  thrown request never reaches that call. The post is deliberately anonymous
-  and best-effort so a Telegram outage cannot undo a spark.
-- **Shared Vigil is separate.** `components/temple/SharedVigil.tsx` uses
-  `/api/telegram/group-vigil` and private group tables. It is not used by the
-  ordinary Vigil claim, cooldown or heart. It was left untouched.
+- **Telegram announcement preserved and made durable.** A successful claim
+  creates one deterministic outbox event and calls the existing
+  `publishVigilChannelPost` once. A Telegram failure leaves the event pending
+  for retry instead of losing it; a cooldown, auth failure or validation error
+  never creates an event. The post stays anonymous and cannot undo a spark.
+- **One Vigil only.** The separate Shared/group Vigil was removed: there is no
+  `SharedVigil` UI, `/api/telegram/group-vigil` route, `groupVigil` /
+  `groupContextHint` module, group table or join/leave/status concept. Telegram
+  `initData`, `chat_instance`/`chat_type` parsing and Mini App routing remain
+  for authentication and presentation only; they never scope the Vigil.
 
 ## Defects fixed
 
@@ -97,15 +100,50 @@ missing objects and is safe to run before or after the historical source file:
 
 No table or historical row is deleted, and `temple_log` is not rewritten.
 
-## Heart count
+Two further additive migrations support this change:
 
-The original manual table (`sql/vigil_hearts.sql`) defined
-`check (id >= 1 and id <= 5)` and the claim route rejected `heartId > 5`. Those
-were obsolete product limits, not an abuse guard. The five legacy
-`vigil_hearts` rows are data and are preserved. The cap is removed by
+- `migrations/2026-11-28_vigil_channel_outbox.sql` — the private announcement
+  outbox described above;
+- `migrations/2026-11-28_temple_identity_links.sql` — explicit verified identity
+  links plus the cooldown-carry helper. It redefines the existing claim trigger
+  only to skip lifetime increments during a cooldown carry; normal claims are
+  unchanged.
+
+The unapplied Shared Vigil migration
+`2026-11-24_telegram_group_vigil.sql` was deleted from the repository and was
+never applied.
+
+## One canonical heart
+
+`lib/vigil/heart.ts` defines `VIGIL_CANONICAL_HEART_ID = 1`. The claim endpoint
+accepts a legacy `id` field for compatibility but never uses its value to pick a
+heart: every accepted spark updates row `id = 1`. The Temple home heart, `/vigil`
+and the Telegram Mini App all read the same `/api/vigil/state` and post the same
+canonical id, so there are no per-entry, group-scoped or per-chat counters.
+
+Legacy `vigil_hearts` rows (including the original five seeded rows) are data,
+not a product cap. They are preserved and never deleted by this change. The
+obsolete five-heart cap remains removed by
 `migrations/2026-11-27_temple_privacy_hardening.sql`, while the per-identity
-24h cooldown and per-IP limiter remain in force. A regression test covers a
-heart id above five.
+24h cooldown and per-IP limiter remain in force. A regression test asserts that
+a caller-supplied id `6` still updates only heart `1`.
+
+## Explicit identity linking
+
+Telegram (`tg:<id>`) and Supabase (`sb:<uuid>`) identities stay separate unless
+the person explicitly links them. `POST /api/temple/identity/link` requires
+`confirm: true`, fresh HMAC-signed Telegram `initData` (5-minute window) and a
+valid Supabase Auth access token **in the same request**. The server derives both
+provider ids from those proofs; body-supplied ids, usernames, display names and
+emails are ignored.
+
+An active link uses the canonical cooldown key `lnk:<link id>`. On link, the
+canonical row inherits the later of the two legacy `last_spark_at` values; on
+unlink, the additive `carry_vigil_cooldown` function copies it back to both
+legacy keys before revoking the link. Linking, unlinking and relinking therefore
+cannot grant an extra spark. Historical claims, hearts and log rows are never
+merged or rewritten. If the linking migration is absent, the endpoint is
+unavailable and the legacy namespaced behaviour continues unchanged.
 
 Private columns (`owner_id`, `intention`) are no longer readable by public
 clients: the migration grants only `id, owner_name, last_lit_at, is_locked,
@@ -114,17 +152,60 @@ from the public Realtime publication. The public-safe
 `temple_chronicle_signals` stream remains the realtime hint.
 
 
-## Telegram channel check
+## Telegram channel outbox
 
-`app/api/vigil/claim/route.ts` awaits `publishVigilChannelPost()` only after
-`claimVigilSpark` returns `allowed: true`. The existing unit tests cover:
+`migrations/2026-11-28_vigil_channel_outbox.sql` adds a private, service-role
+table keyed by one deterministic `event_key` per accepted spark. Delivery
+claims the row with `status = 'pending' -> 'sending'`; a second worker or retry
+therefore cannot send a duplicate. Success records the Telegram message id; a
+Telegram failure returns the row to `pending` with backoff. A spark is already
+committed before the outbox is touched, so no Telegram failure rolls it back.
 
-- one call on a successful claim;
-- no call for an unauthenticated claim;
-- no call for a 429 cooldown;
-- a thrown Telegram error still returns a successful Vigil.
+`/api/cron/vigil-outbox` (scheduled every five minutes) retries due events. If
+the outbox migration has not been applied yet, the claim route deliberately
+keeps the previous single best-effort `publishVigilChannelPost` call. The
+existing channel id, anonymous copy and
+`https://t.me/Love_Temple_bot?profile` link are unchanged.
 
-The existing channel id and anonymous message format were preserved.
+The unit tests cover:
+
+- one event key and one channel message per accepted spark;
+- no message for an unauthenticated or cooldown claim;
+- retry after Telegram failure with no duplicate after success;
+- a thrown Telegram error still returns a successful Vigil;
+- fallback behaviour when the outbox migration is absent.
+
+## Production E2E status
+
+The repository work verifies the code paths with unit/integration tests and a
+production build. A real production E2E run was **not** executed in this
+environment: it requires owner-interactive Telegram and Supabase sessions, and
+the execution contract forbids production auth/management calls and handling
+production credentials. The following therefore remain explicitly partial and
+must be run by the owner after deployment:
+
+1. guest Send Spark → registration → safe return to `/vigil`;
+2. registered web spark and the 24h cooldown;
+3. Telegram Mini App guest and registered auth through signed `initData`;
+4. Sign in and the same rolling cooldown across both surfaces;
+5. one-tap Temple heart on `/temple` without leaving the page.
+
+PR #174's merge commit (`5908c1cf`) is an ancestor of the current `main`
+(verified with `git merge-base --is-ancestor`); this is repository evidence, not
+production deployment evidence.
+
+Read-only production checks on 2026-11-28 (no credentials, no mutation):
+
+- `/temple`, `/vigil`, `/api/vigil/state` and anonymous `GET /api/vigil/claim`
+  respond;
+- `/api/vigil/state` reports `analyticsAvailable: false`, so the metrics
+  migration is still not live in production;
+- `/api/telegram/group-vigil` still answers (HTTP 405 to GET), which means the
+  deployed build predates this removal. Production will only reflect the
+  Shared Vigil removal after the normal deployment of this PR.
+
+These observations prove reachability only. They are **not** the required
+guest/registered/Telegram/cooldown production E2E.
 
 ## Verification
 
@@ -133,8 +214,16 @@ Local results for this change:
 ```bash
 pnpm typecheck                 # passed
 pnpm lint                      # passed (0 errors; pre-existing warnings)
-pnpm test --runInBand          # 577 suites / 4181 tests passed
+pnpm test --runInBand          # 636 suites / 4825 tests passed, 1 suite skipped
+NEXT_PUBLIC_SUPABASE_URL=https://example.supabase.co \
+  NEXT_PUBLIC_SUPABASE_ANON_KEY=test-anon-key \
+  SUPABASE_SERVICE_ROLE_KEY=test-service-role-key \
+  TEMPLE_BOT_TOKEN=123456:test pnpm build   # passed with dummy build-only env
 ```
+
+A plain `pnpm build` without Supabase environment variables fails while
+collecting `/api/cast/capture` (`supabaseUrl is required`); the same pre-existing
+environment requirement is unrelated to the Vigil changes.
 
 Focused Playwright checks (Chromium against the local dev server and Supabase
 stub):

@@ -99,6 +99,49 @@ describe('Telegram initData verification', () => {
     ).toEqual({ ok: false, reason: 'invalid_user' });
   });
 
+  it('parses signed chat context without making it an identity or Vigil scope', () => {
+    const result = verifyTelegramInitData(
+      signedInitData({
+        ...validFields(),
+        chat_type: 'supergroup',
+        chat_instance: '-9876543210',
+        chat: JSON.stringify({
+          id: -1001234567890,
+          type: 'supergroup',
+          title: 'The Vigil',
+        }),
+      }),
+      BOT_TOKEN
+    );
+
+    expect(result).toMatchObject({
+      ok: true,
+      user: { id: '97518066' },
+      chat: {
+        id: '-1001234567890',
+        instance: '-9876543210',
+        type: 'supergroup',
+      },
+    });
+
+    const direct = verifyTelegramInitData(
+      signedInitData(validFields()),
+      BOT_TOKEN
+    );
+
+    expect(direct.ok && direct.chat).toBeNull();
+  });
+
+  it('does not accept client-injected chat context after signing', () => {
+    const signed = signedInitData(validFields());
+    const tampered = `${signed}&chat_type=supergroup&chat_instance=-9876543210`;
+
+    expect(verifyTelegramInitData(tampered, BOT_TOKEN)).toEqual({
+      ok: false,
+      reason: 'invalid_hash',
+    });
+  });
+
   it('fails closed when initData or the bot token is missing', () => {
     expect(verifyTelegramInitData('', BOT_TOKEN)).toEqual({
       ok: false,

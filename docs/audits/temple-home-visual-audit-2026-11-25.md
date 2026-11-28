@@ -27,8 +27,8 @@ approved ritual grid: four columns on desktop, two on tablet, one on mobile.
    padding and the gap before the title by roughly 20–30% without shrinking the
    heart tap target.
 3. **Simplify the Support card hierarchy.** The card currently combines a
-   primary CTA, three amount buttons, status copy, `SharedVigil` and
-   `AddToHomePrompt`. Proposed: keep one primary action plus the amount row,
+   primary CTA, three amount buttons, status copy, `SharedVigil` (since removed)
+   and `AddToHomePrompt`. Proposed: keep one primary action plus the amount row,
    and move secondary prompts to a quieter disclosure below the card.
 4. **Improve trace legibility.** The trace identity column is fixed at `6.7rem`
    while the timestamp is `8px`. Proposed: widen the identity column slightly

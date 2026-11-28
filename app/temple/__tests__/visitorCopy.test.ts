@@ -18,7 +18,6 @@ const VISITOR_FILES = [
   'components/temple/AbsolutionModal.tsx',
   'components/temple/AddToHomePrompt.tsx',
   'components/temple/RitualModal.tsx',
-  'components/temple/SharedVigil.tsx',
   'components/temple/TempleChronicles.tsx',
 ];
 

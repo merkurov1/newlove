@@ -2,19 +2,20 @@
 
 | Field                 | Value                                                                                                                                                                                                                                                           |
 | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Status                | **Proposed — discovery/design only. Not approved, not implemented.**                                                                                                                                                                                            |
+| Status                | **Partially implemented (2026-11-28) — explicit both-proofs link/unlink. The multi-step intent ceremony and bot confirmation below are not implemented.**                                                                                                          |
 | Date                  | 2026-11-25                                                                                                                                                                                                                                                      |
 | Task                  | `382c7953-42a7-4696-8919-d15926f4a81a` (after priorities 1215 and 1210)                                                                                                                                                                                         |
 | Scope                 | Architecture decision, threat model, data-model options, test plan, migration-risk assessment                                                                                                                                                                   |
 | Deciders              | Repository owner / Temple product owner                                                                                                                                                                                                                         |
 | Related               | `docs/temple/RITUAL_AUTH_MATRIX.md`, `docs/architecture/AUTH_IDENTITY_AND_SESSIONS.md`, `lib/temple/identity.ts`, `lib/vigil/claim.ts`, `lib/vigil/cooldown.ts`, `lib/session.ts`, `lib/telegram/initData.ts`, `migrations/2026-11-16_vigil_spark_cooldown.sql` |
-| Implementation status | **None.** No linking endpoint, no schema change, no migration, no auth-provider change, no production data change                                                                                                                                               |
+| Implementation status | **Minimal implementation.** `POST /api/temple/identity/link` + `migrations/2026-11-28_temple_identity_links.sql` require fresh signed Telegram `initData` and a valid Supabase token in one confirmed request. No auth-provider change, no automatic merge, no history rewrite. The richer intent/bot-confirmation ceremony in §5 remains future work. |
 
-> **Decision in one sentence:** adopt **Option A — an internal participant (principal) with
-> separate provider identities** — implemented later as an additive overlay behind a feature
-> flag, with a three-step ceremony that requires fresh proof of control of **both** the Telegram
-> account and the Supabase Auth account. Nothing in this ADR authorises code, migrations, or
-> production changes; those require separate approval.
+> **Decision in one sentence:** adopt **an internal participant (principal) with separate
+> provider identities** — implemented as an additive overlay, with proof of control of **both**
+> the Telegram account and the Supabase Auth account. The shipped MVP uses the simpler
+> direct-pair fallback (Option B) with a same-request both-proofs ceremony; the full intent and
+> bot-confirmation ceremony remains future work. No automatic merge and no history rewrite are
+> permitted.
 
 **Summary for the owner**
 

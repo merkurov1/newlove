@@ -28,6 +28,18 @@ describe('Vigil cooldown', () => {
     ).toBe(VIGIL_COOLDOWN_MS);
   });
 
+  it('opens exactly at 24 hours, not one millisecond earlier', () => {
+    expect(
+      vigilCooldownRemainingMs('2026-11-03T12:00:00.001Z', now)
+    ).toBe(1);
+    expect(
+      vigilCooldownRemainingMs('2026-11-03T12:00:00.000Z', now)
+    ).toBe(0);
+    expect(
+      vigilCooldownRemainingMs('2026-11-03T11:59:59.999Z', now)
+    ).toBe(0);
+  });
+
   it('formats minute-level remaining time for the interface', () => {
     expect(formatVigilCooldown(24 * 60 * 60 * 1000)).toBe('24h');
     expect(formatVigilCooldown(2 * 60 * 60 * 1000 + 5 * 60 * 1000)).toBe(

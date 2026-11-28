@@ -5,6 +5,7 @@ import {
   formatVigilCooldown,
   vigilCooldownRemainingMs,
 } from '@/lib/vigil/cooldown';
+import { VIGIL_CANONICAL_HEART_ID } from '@/lib/vigil/heart';
 import type { VigilIdentity } from '@/lib/vigil/identity';
 
 assertServerOnly('lib/vigil/claim');
@@ -69,14 +70,19 @@ export async function getVigilSparkStatus(
  * `last_spark_at`; PostgreSQL serialises them on the row and only the first
  * update matches `last_spark_at <= now - 24h`. No client-supplied name, log row
  * or timestamp participates in the decision.
+ *
+ * `_requestedHeartId` is accepted only for backwards-compatible call sites.
+ * It is deliberately ignored: every spark targets the one canonical Temple
+ * heart, so no client can create or light a separate per-entry Vigil.
  */
 export async function claimVigilSpark(
   supabaseAdmin: SupabaseClient,
   identity: VigilIdentity,
-  heartId: number,
+  _requestedHeartId?: number,
   intention?: string | null,
   publicIdentity: boolean = false
 ): Promise<VigilClaimResult> {
+  const heartId = VIGIL_CANONICAL_HEART_ID;
   const now = Date.now();
   const nowISO = new Date(now).toISOString();
   const cutoffISO = new Date(now - VIGIL_COOLDOWN_MS).toISOString();
