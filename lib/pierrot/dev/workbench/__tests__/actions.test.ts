@@ -48,6 +48,7 @@ jest.mock('../store', () => ({
   isActionsRoutingSchemaReady: jest.fn(async () => true),
   isQueuePaused: jest.fn(async () => false),
   listQueuedTasksForDispatch: jest.fn(async () => []),
+  readQueuedTasksForDispatch: jest.fn(),
   patchTask: jest.fn(async () => ({})),
   promoteStandaloneReadyTasks: jest.fn(async () => 0),
   reserveTaskForActionsDispatch: jest.fn(),
@@ -116,6 +117,12 @@ beforeEach(() => {
     activeAttemptForTask: false,
   });
   asMock(store.appendEvent).mockResolvedValue(undefined);
+  // The dispatcher uses the strict read; delegate to the legacy list mock so
+  // each test only needs to describe the queued page it cares about.
+  asMock(store.readQueuedTasksForDispatch).mockImplementation(async (limit: number) => ({
+    tasks: await asMock(store.listQueuedTasksForDispatch)(limit),
+    error: null,
+  }));
   asMock(store.patchTask).mockResolvedValue(queuedTask);
   asMock(store.promoteStandaloneReadyTasks).mockResolvedValue(0);
   asMock(store.reserveTaskForActionsDispatch).mockResolvedValue({
@@ -407,6 +414,46 @@ describe('dispatch concurrency and retry', () => {
       expect.objectContaining({ outcome: 'retry', resetAttempts: true })
     );
     expect(github.dispatchRepositoryEvent).toHaveBeenCalledTimes(2);
+  });
+
+  it('persists a bounded exponential backoff for a transient GitHub failure', async () => {
+    asMock(store.reserveTaskForActionsDispatch).mockResolvedValue({
+      ...queuedTask,
+      assignedExecutor: 'actions',
+      actionsDispatchRequestedAt: '2026-11-19T01:00:00.000Z',
+      actionsDispatchStatus: 'requested',
+      actionsDispatchAttempts: 2,
+    });
+    asMock(github.dispatchRepositoryEvent).mockRejectedValue(
+      new github.WorkbenchGitHubError('GITHUB_SERVER_ERROR', 'GitHub is unavailable.', 502)
+    );
+
+    await expect(
+      dispatchTaskToActions({ taskId: TASK_ID, source: 'worker:complete' })
+    ).rejects.toMatchObject({ code: 'ACTIONS_DISPATCH_FAILED' });
+
+    const completion = asMock(store.completeTaskActionsDispatch).mock.calls[0][0] as {
+      outcome: string;
+      reasonCode: string;
+      retryAt: string | null;
+      expectedRequestedAt: string | null;
+      terminal: boolean;
+    };
+    expect(completion).toMatchObject({
+      outcome: 'retry',
+      reasonCode: 'DISPATCH_API_TRANSIENT',
+      expectedRequestedAt: '2026-11-19T01:00:00.000Z',
+      terminal: false,
+    });
+    // Second attempt uses the configured exponential base (60s * 2^1).
+    expect(completion.retryAt).not.toBeNull();
+    const delayMs = Date.parse(completion.retryAt || '') - Date.now();
+    expect(delayMs).toBeGreaterThan(90_000);
+    expect(delayMs).toBeLessThanOrEqual(150_000);
+    expect(store.patchTask).toHaveBeenCalledWith(TASK_ID, {
+      last_error_code: 'ACTIONS_DISPATCH_FAILED',
+      last_error_message: expect.stringContaining('GitHub is unavailable'),
+    });
   });
 
   it('does not retry a task without a recorded dispatch failure', async () => {
@@ -885,5 +932,91 @@ describe('execution retry backoff', () => {
     const result = await retryActionsDispatch({ taskId: TASK_ID, source: 'admin:retry' });
 
     expect(result.dispatched).toBe(true);
+  });
+});
+
+describe('dispatch watchdog diagnostics', () => {
+  it('distinguishes an unreadable queue from an empty queue', async () => {
+    asMock(store.readQueuedTasksForDispatch).mockResolvedValue({
+      tasks: [],
+      error: 'PGRST000: the queued page could not be read',
+    });
+
+    await expect(
+      dispatchNextQueuedTask({ source: 'cron:pierrot-dev-dispatch' })
+    ).rejects.toMatchObject({ code: 'QUEUE_READ_FAILED', status: 503 });
+
+    expect(github.dispatchRepositoryEvent).not.toHaveBeenCalled();
+    expect(store.appendEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'task.actions_dispatch_watchdog',
+        level: 'error',
+        payload: expect.objectContaining({
+          code: 'QUEUE_READ_FAILED',
+          source: 'cron:pierrot-dev-dispatch',
+        }),
+      })
+    );
+  });
+
+  it('persists a watchdog heartbeat when queued work is waiting on backoff', async () => {
+    asMock(store.readQueuedTasksForDispatch).mockResolvedValue({
+      tasks: [
+        {
+          ...queuedTask,
+          retryAfterAt: new Date(Date.now() + 60_000).toISOString(),
+        },
+      ],
+      error: null,
+    });
+
+    const result = await dispatchNextQueuedTask({ source: 'cron:pierrot-dev-dispatch' });
+
+    expect(result.dispatched).toBe(false);
+    expect(result.code).toBe('RETRY_BACKOFF');
+    expect(github.dispatchRepositoryEvent).not.toHaveBeenCalled();
+    expect(store.appendEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'task.actions_dispatch_watchdog',
+        level: 'warn',
+        payload: expect.objectContaining({
+          code: 'RETRY_BACKOFF',
+          queued: 1,
+          backoff: 1,
+          pending: 1,
+        }),
+      })
+    );
+  });
+
+  it('does not write a watchdog heartbeat for a genuinely empty queue', async () => {
+    asMock(store.readQueuedTasksForDispatch).mockResolvedValue({ tasks: [], error: null });
+
+    const result = await dispatchNextQueuedTask({ source: 'cron:pierrot-dev-dispatch' });
+
+    expect(result.code).toBe('NO_QUEUED_WORK');
+    expect(store.appendEvent).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'task.actions_dispatch_watchdog' })
+    );
+  });
+
+  it('reports an already-reserved run without launching a second workflow', async () => {
+    asMock(store.readQueuedTasksForDispatch).mockResolvedValue({
+      tasks: [
+        {
+          ...queuedTask,
+          actionsDispatchRequestedAt: new Date().toISOString(),
+          actionsDispatchStatus: 'retry_scheduled',
+          actionsDispatchNextRetryAt: new Date(Date.now() + 60_000).toISOString(),
+        },
+      ],
+      error: null,
+    });
+
+    const result = await dispatchNextQueuedTask({ source: 'cron:pierrot-dev-dispatch' });
+
+    expect(result.dispatched).toBe(false);
+    expect(github.dispatchRepositoryEvent).not.toHaveBeenCalled();
+    expect(store.reserveTaskForActionsDispatch).not.toHaveBeenCalled();
   });
 });

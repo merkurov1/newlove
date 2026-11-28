@@ -28,10 +28,13 @@ import {
   registerWorker,
 } from '@/lib/pierrot/dev/workbench/store';
 import {
-  dispatchNextQueuedTask,
   recordActionsClaimMiss,
   recordActionsClaimSuccess,
 } from '@/lib/pierrot/dev/workbench/actions';
+import {
+  type NextDispatchTrigger,
+  triggerNextTaskDispatch,
+} from '@/lib/pierrot/dev/workbench/dispatchTrigger';
 import {
   WORKER_LEASE_SECONDS,
   WORKER_MAX_POLL_INTERVAL_MS,
@@ -409,17 +412,33 @@ export async function POST(req: Request) {
               ? Math.max(0, Math.trunc(raw.runtimeMs))
               : null,
         };
-        const completed = await completeAttempt(workerId, attemptId, result);
-        // Queue progression: one Actions run = one task, so the next eligible
-        // task must be dispatched server-side. This is best effort and happens
-        // after the response; the database reservation prevents duplicates.
-        after(async () => {
-          await dispatchNextQueuedTask({ source: 'worker:complete' }).catch(() => {});
-        });
+        let completed: Awaited<ReturnType<typeof completeAttempt>> | null = null;
+        let nextDispatch: NextDispatchTrigger | null = null;
+        try {
+          completed = await completeAttempt(workerId, attemptId, result);
+        } finally {
+          // Queue progression: one Actions run = one task, so the next eligible
+          // task must be dispatched server-side. Await a bounded, classified
+          // trigger *before* responding: a post-response callback is not
+          // durable on every hosting target. The atomic reservation remains
+          // the duplicate-launch guard, and failures are persisted instead of
+          // being swallowed. Running from `finally` also covers a completion
+          // that committed the attempt but failed later while creating its PR.
+          nextDispatch = await triggerNextTaskDispatch({
+            source: 'worker:complete',
+            taskId: completed?.task?.id || null,
+            attemptId,
+            workerId,
+          });
+        }
+        if (!completed) {
+          return json({ error: 'The attempt completion was not recorded.' }, 500);
+        }
         return json({
           ok: true,
           attempt: completed.attempt,
           task: completed.task,
+          nextDispatch,
           pollIntervalMs: WORKER_POLL_INTERVAL_MS,
         });
       }
@@ -427,29 +446,40 @@ export async function POST(req: Request) {
       case 'fail': {
         const attemptId = text(body.attemptId, 64);
         if (!attemptId) return json({ error: 'attemptId is required.' }, 400);
-        const attempt = await failAttempt({
-          workerId,
-          attemptId,
-          errorCode: text(body.errorCode, 120) || 'EXECUTION_FAILED',
-          errorMessage: text(body.errorMessage, 2000) || 'Execution failed.',
-          timedOut: body.timedOut === true,
-          exitCode: typeof body.exitCode === 'number' ? body.exitCode : null,
-          logExcerpt:
-            typeof body.logExcerpt === 'string' ? body.logExcerpt.slice(0, 60_000) : undefined,
-          changedFiles: stringArray(body.changedFiles, 200),
-          headSha: text(body.headSha, 40) || null,
-          usage: safeObject(body.usage, 16_000),
-          runtimeMs:
-            typeof body.runtimeMs === 'number' && Number.isFinite(body.runtimeMs)
-              ? Math.max(0, Math.trunc(body.runtimeMs))
-              : null,
-          modelStarted: body.modelStarted !== false,
-          verification: safeObject(body.verification, 32_000),
-        });
-        after(async () => {
-          await dispatchNextQueuedTask({ source: 'worker:fail' }).catch(() => {});
-        });
-        return json({ ok: true, attempt });
+        let attempt: Awaited<ReturnType<typeof failAttempt>> | null = null;
+        let nextDispatch: NextDispatchTrigger | null = null;
+        try {
+          attempt = await failAttempt({
+            workerId,
+            attemptId,
+            errorCode: text(body.errorCode, 120) || 'EXECUTION_FAILED',
+            errorMessage: text(body.errorMessage, 2000) || 'Execution failed.',
+            timedOut: body.timedOut === true,
+            exitCode: typeof body.exitCode === 'number' ? body.exitCode : null,
+            logExcerpt:
+              typeof body.logExcerpt === 'string' ? body.logExcerpt.slice(0, 60_000) : undefined,
+            changedFiles: stringArray(body.changedFiles, 200),
+            headSha: text(body.headSha, 40) || null,
+            usage: safeObject(body.usage, 16_000),
+            runtimeMs:
+              typeof body.runtimeMs === 'number' && Number.isFinite(body.runtimeMs)
+                ? Math.max(0, Math.trunc(body.runtimeMs))
+                : null,
+            modelStarted: body.modelStarted !== false,
+            verification: safeObject(body.verification, 32_000),
+          });
+        } finally {
+          // A failed attempt may have requeued itself with a bounded backoff or
+          // released the global slot. Trigger progression before responding so
+          // a dropped post-response callback cannot strand the queue.
+          nextDispatch = await triggerNextTaskDispatch({
+            source: 'worker:fail',
+            taskId: attempt?.taskId || null,
+            attemptId,
+            workerId,
+          });
+        }
+        return json({ ok: true, attempt, nextDispatch });
       }
 
       case 'release': {
@@ -460,12 +490,18 @@ export async function POST(req: Request) {
           attemptId,
           text(body.reason, 2000) || 'Worker stopped before completion.'
         );
-        if (released) {
-          after(async () => {
-            await dispatchNextQueuedTask({ source: 'worker:release' }).catch(() => {});
-          });
-        }
-        return json({ ok: released });
+        // Only a release that actually returned the task to the queue frees the
+        // global slot. A late release callback after a successful completion is
+        // an idempotent no-op and must not launch another run.
+        const nextDispatch = released
+          ? await triggerNextTaskDispatch({
+              source: 'worker:release',
+              taskId: null,
+              attemptId,
+              workerId,
+            })
+          : null;
+        return json({ ok: released, nextDispatch });
       }
 
       case 'idle': {

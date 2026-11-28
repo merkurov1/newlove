@@ -259,6 +259,40 @@ a correlation id, a bounded attempt counter and the next retry time.
   shows dispatch state/reason/next retry and offers a safe owner retry when the
   reservation is failed or no longer claimable.
 
+### 3.2.1 Completion-triggered progression is request-bound, not `after()`-only
+
+The worker API used to register queue progression in Next.js `after(...)` and
+discard every rejection with `.catch(() => {})`. `after()` extends a serverless
+invocation only when the hosting platform supplies `waitUntil`; on platforms
+without it, or when the invocation's duration budget is exhausted, the callback
+may never run. That is indistinguishable from "the queue has no work".
+
+Queue progression is now awaited inside the worker request before it responds:
+
+- **complete**, **fail** and an effective **release** each call
+  `triggerNextTaskDispatch`, which invokes the same bounded
+  `dispatchNextQueuedTask` pump used by Admin and cron.
+- The trigger is capped at 20 seconds. The timeout stops _waiting_; the atomic
+  reservation and the watchdog reconcile any late outcome.
+- Every outcome is appended to the durable event log:
+  `task.dispatch_triggered`, `task.dispatch_not_triggered` (classified no-op
+  such as `NO_QUEUED_WORK`, `QUEUE_PAUSED`, `ACTIVE_ATTEMPT`) or
+  `task.dispatch_trigger_failed` (unclassified error/timeout, including the
+  reason code and retry time when available).
+- A completion that committed its attempt but later failed while creating the
+  pull request still triggers progression from `finally`; the dispatcher's
+  active-attempt guard makes that safe when the attempt did not commit.
+- A late duplicate `release` after a successful completion is a no-op and does
+  not launch another run.
+- The completion response itself stays successful if progression failed: the
+  attempt is already durable and the watchdog owns recovery.
+
+The pump also refuses to conflate a queue read failure with an empty queue. It
+returns `QUEUE_READ_FAILED` (and writes a `task.actions_dispatch_watchdog`
+error event) instead of `NO_QUEUED_WORK`. When queued work remains but the pass
+intentionally dispatches nothing, the same watchdog event records the outcome,
+queue depth, pending/stale/backoff counts and the oldest queue timestamp.
+
 ### 3.3 Rebase after the PR #57 duplicate-dispatch hardening
 
 This recovery work was rebased onto main after PR #57. The conflicts were
