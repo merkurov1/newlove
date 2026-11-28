@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 
 import PortfolioPage, { metadata } from '../page';
 
@@ -89,24 +89,15 @@ describe('/portfolio', () => {
     expect(screen.queryByText(/screenshot/i)).not.toBeInTheDocument();
   });
 
-  it('exposes only the native print action as a button', () => {
-    const print = jest.fn();
-    Object.defineProperty(window, 'print', {
-      configurable: true,
-      value: print,
-    });
-
+  it('exposes exactly one Save as PDF action', () => {
     render(<PortfolioPage />);
 
     const buttons = screen.getAllByRole('button');
     expect(buttons).toHaveLength(1);
     expect(buttons[0]).toHaveAccessibleName('Save this portfolio as a PDF');
-
-    fireEvent.click(buttons[0]);
-    expect(print).toHaveBeenCalledTimes(1);
   });
 
-  it('eager-loads every artwork so the print dialog receives the whole edition', () => {
+  it('eager-loads every artwork on the editorial page', () => {
     render(<PortfolioPage />);
 
     const artworks = screen
@@ -122,18 +113,26 @@ describe('/portfolio', () => {
     }
   });
 
-  it('ships a dedicated A4 print stylesheet with page-break and chrome rules', () => {
+  it('keeps the web stylesheet free of a competing browser print edition', () => {
     const css = fs.readFileSync(
       path.join(process.cwd(), 'app', 'portfolio', 'portfolio.module.css'),
       'utf8'
     );
 
-    expect(css).toContain('@media print');
-    expect(css).toContain('size: A4');
-    expect(css).toContain('break-inside: avoid');
-    expect(css).toContain('page-break-before: always');
-    expect(css).toContain('.site-header');
-    expect(css).toContain('.site-footer');
+    expect(css).not.toContain('@media print');
+    expect(css).not.toContain('size: A4');
+    expect(css).not.toContain('page-break-before');
     expect(css).toContain('.portfolio-save-pdf');
+  });
+
+  it('uses the standalone PDF route instead of window.print', () => {
+    const button = fs.readFileSync(
+      path.join(process.cwd(), 'components', 'portfolio', 'SaveAsPdfButton.tsx'),
+      'utf8'
+    );
+
+    expect(button).toContain("from '@/lib/portfolio/pdf-meta'");
+    expect(button).not.toContain('window.print');
+    expect(button).toContain('PORTFOLIO_PDF_PATH');
   });
 });

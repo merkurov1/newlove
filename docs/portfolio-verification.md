@@ -1,15 +1,23 @@
 # /portfolio verification
 
 **Route:** `https://www.merkurov.love/portfolio`  
-**Build output:** static (`○ /portfolio`) in `next build`  
-**Print edition:** A4, 10 pages, exported with Chromium's print pipeline and inspected page by page.
+**Build output:** static (`○ /portfolio`) for the web page; `GET /portfolio/pdf` is a dynamic Node route.
+**PDF edition:** A4, 11 pages, generated server-side as a real PDF file and inspected page by page.
 
 ## What was built
 
 - A single English editorial page at `app/portfolio/page.tsx`.
-- One static content source at `lib/portfolio/content.ts`.
-- One client action, `components/portfolio/SaveAsPdfButton.tsx`, which calls `window.print()`.
-- A dedicated print stylesheet in `app/portfolio/portfolio.module.css` with `@page`, page-break, orphan/widow, image and chrome rules.
+- One static content source at `lib/portfolio/content.ts`; the PDF layout reads the same content and the same 14 original Supabase Storage images.
+- One client action, `components/portfolio/SaveAsPdfButton.tsx`, which requests `GET /portfolio/pdf` instead of calling `window.print()`.
+- A dedicated A4 composition in `lib/portfolio/pdf.ts` built with `pdf-lib`; no browser print stylesheet and no print dialog.
+- `app/portfolio/pdf/route.ts` serves `application/pdf` with
+  `Anton-Merkurov-Selected-Works-2026.pdf`. Desktop receives an attachment;
+  iOS/iPadOS receives an inline PDF in a new tab so Safari's Share → Save to
+  Files flow is available.
+- Image fetches are time-limited, content-type checked, downsampled with
+  `sharp` for a predictable file size, and embedded at their source aspect
+  ratio. A failed image keeps its reserved frame, shows an honest placeholder
+  and makes the response uncacheable instead of breaking the edition.
 - The site header is suppressed only on `/portfolio`; the page carries its own cover index (including a Home link), project links and the shared site footer.
 
 ## Content checks
@@ -22,51 +30,62 @@
 - Biography is limited to repository-backed facts: artist, art dealer, media/communication expert, analyst and writer; great-grandson of Sergey Dmitrievich Merkurov (1881–1952); born in Moscow and living between Moscow and London; Heart & Angel from 2015; Sergey Merkurov Museum in Gyumri and archive work.
 - The Media Archive is described without the historical, unverified counts.
 
-## Print checks
+## PDF export checks
 
-- Browser print dialog is the only button in the page content.
-- All artwork images are eager-loaded and preloaded for the primary visual, so the print dialog always receives the complete edition even when the visitor has not scrolled to the lower chapters. A Jest regression test asserts this.
-- Site header, site footer and the Save as PDF button are hidden in print.
-- The exported PDF was rendered page by page and contains no blank pages, no clipped text or images, no orphaned chapter labels and no split figure compositions.
-- Page 8 and page 10 intentionally carry white space after their closing sections; neither is an empty page.
-- 17 link annotations are present in the exported PDF (rituals, projects, contact email and social links).
-- The PDF is approximately 14.6 MB because Chrome embeds the artwork as lossless images at print resolution. If a form imposes a 10 MB limit, export with "Background graphics" disabled (≈11 MB) or compress the file before upload.
+- Save as PDF never calls `window.print()`; a Playwright test records `window.print` calls and asserts zero.
+- The button triggers a real download named
+  `Anton-Merkurov-Selected-Works-2026.pdf` with `application/pdf`; Playwright
+  reads the bytes and verifies the `%PDF` signature plus A4 dimensions.
+- The 11-page composition uses fixed A4 margins, a running header/footer,
+  an editorial grid, captions next to their images, widow/orphan guards and
+  explicit page breaks. It is not a print of the responsive page.
+- All 14 originals are present. Wide, portrait and square images; the Temple
+  triptych; graffiti; and long text sections were reviewed in the rendered
+  pages for clipping, stretching, overlaps and empty pages.
+- 17 external URI annotations are present (email, rituals, projects and
+  social links) plus 5 internal cover-navigation destinations. Link text is
+  extracted from the PDF and the URIs are asserted in tests.
+- The generated file is approximately 1.8 MB.
+- The page-by-page contact sheet is `artifacts/portfolio/pdf-preview.jpg`.
 
-## Changed files
+## Device status
 
-- `app/portfolio/page.tsx`
-- `app/portfolio/portfolio.module.css`
+Desktop, tablet and mobile web layouts were exercised with Playwright
+Chromium. The iPad branch (new tab + inline PDF) was exercised with an
+emulated iPad user agent in Chromium. A real Safari/iPadOS device and the
+WebKit engine were not available in this environment, so those remain
+unverified.
+
+## Main changed files
+
+- `app/portfolio/page.tsx` (existing content surface; unchanged)
+- `app/portfolio/portfolio.module.css` (browser print stylesheet removed)
 - `app/portfolio/__tests__/page.test.tsx`
+- `app/portfolio/pdf/route.ts`
+- `app/portfolio/pdf/__tests__/route.test.ts`
 - `components/portfolio/SaveAsPdfButton.tsx`
-- `lib/portfolio/content.ts`
-- `lib/seo.ts` (route copy and sitemap entry)
-- `lib/llms.ts` (public route description)
+- `components/portfolio/__tests__/SaveAsPdfButton.test.tsx`
+- `lib/portfolio/pdf.ts`
+- `lib/portfolio/pdf-meta.ts`
+- `lib/portfolio/__tests__/pdf.test.ts`
+- `lib/portfolio/content.ts` (existing single content source; unchanged)
 - `tests/portfolio.spec.ts`
-- `tests/pierrot.playwright.config.ts`
+- `package.json`, `pnpm-lock.yaml` (`pdf-lib`)
 - `docs/portfolio-verification.md`
-- `artifacts/portfolio/web-desktop.jpg`
-- `artifacts/portfolio/web-tablet.jpg`
-- `artifacts/portfolio/web-mobile.jpg`
-- `artifacts/portfolio/pdf-preview.jpg`
-
-## Artifacts
-
-- `artifacts/portfolio/web-desktop.jpg`
-- `artifacts/portfolio/web-tablet.jpg`
-- `artifacts/portfolio/web-mobile.jpg`
-- `artifacts/portfolio/pdf-preview.jpg` (all 10 A4 pages)
+- `artifacts/portfolio/pdf-preview.jpg` (11-page contact sheet)
+- Existing web screenshots: `artifacts/portfolio/web-desktop.jpg`,
+  `artifacts/portfolio/web-tablet.jpg`, `artifacts/portfolio/web-mobile.jpg`
 
 ## Checks run
 
-| Check                                                                                                                      | Result                                                                           |
-| -------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| `pnpm typecheck`                                                                                                           | passed                                                                           |
-| `pnpm exec eslint` on changed source/tests                                                                                 | passed with 0 errors (3 pre-existing `any` warnings in `lib/llms.ts`)            |
-| `pnpm exec jest app/portfolio/__tests__/page.test.tsx lib/__tests__/seo.test.ts lib/__tests__/sitemap.test.ts --runInBand` | 26 tests passed                                                                  |
-| `pnpm exec playwright test --config=tests/pierrot.playwright.config.ts portfolio.spec.ts`                                  | 4 tests passed                                                                   |
-| `pnpm build`                                                                                                               | passed with placeholder Supabase env; `/portfolio` is static                     |
-| Browser HTML check                                                                                                         | 200; canonical, title, description, Open Graph image, `loading="eager"` verified |
-| PDF export and page-by-page render                                                                                         | 10 pages; 14 images; no blank or clipped pages; 17 links                         |
-| Web screenshots at 1440 / 768 / 390                                                                                        | 0 horizontal overflow; all artwork images loaded                                 |
-| `pnpm lint:css`                                                                                                            | not run; `stylelint` is not installed in this workspace                          |
-| Automated axe scan                                                                                                         | not run; `axe-core` is not installed in this workspace                           |
+| Check                                                                                     | Result                                                                    |
+| ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `pnpm typecheck`                                                                          | passed                                                                    |
+| `pnpm exec eslint` on changed source/tests                                                | passed with 0 errors                                                      |
+| `pnpm exec jest ... --runInBand` for the PDF/route/button/page tests                      | 23 tests passed                                                           |
+| `pnpm exec playwright test portfolio.spec.ts --config=tests/pierrot.playwright.config.ts` | 7 tests passed                                                            |
+| `pnpm verify`                                                                             | passed                                                                    |
+| `pnpm build`                                                                              | passed with placeholder Supabase env required by existing routes          |
+| PDF render and page-by-page contact sheet                                                 | 11 pages; 14 images; no blank or clipped pages; 17 URI + 5 internal links |
+| Web screenshots at 1440 / 768 / 390                                                       | 0 horizontal overflow; all artwork images loaded                          |
+| Real Safari/iPad smoke test                                                               | not run; WebKit host dependencies unavailable                             |
