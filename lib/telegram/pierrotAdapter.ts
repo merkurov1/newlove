@@ -35,15 +35,19 @@ function digest(value: string): string {
  */
 export function createTelegramPierrotIds(
   chatId: string | number,
-  messageId: string | number
+  messageId: string | number,
+  scope?: string | number | null
 ): TelegramPierrotIds {
   const chat = String(chatId);
   const message = String(messageId);
+  // A private-chat topic is a separate conversation. The default (no scope)
+  // keeps the existing chat-level ids byte-for-byte compatible.
+  const scopeKey = scope === undefined || scope === null || scope === '' ? '' : `:scope:${scope}`;
 
   return {
-    conversationId: `tgc_${digest(`conversation:${chat}`)}`,
-    sessionId: `tgs_${digest(`session:${chat}`)}`,
-    userMessageId: `tgu_${digest(`message:${chat}:${message}`)}`,
+    conversationId: `tgc_${digest(`conversation:${chat}${scopeKey}`)}`,
+    sessionId: `tgs_${digest(`session:${chat}${scopeKey}`)}`,
+    userMessageId: `tgu_${digest(`message:${chat}${scopeKey}:${message}`)}`,
   };
 }
 
