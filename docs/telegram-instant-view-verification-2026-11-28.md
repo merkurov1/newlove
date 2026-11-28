@@ -16,12 +16,33 @@ was incorrectly reported as a production mismatch. The inspector now:
 1. reads `/my/` with the encrypted owner session;
 2. finds the saved `merkurov.love` template link;
 3. opens the template detail page and one of its tracked sample URLs;
-4. extracts the hash from the nested **View in Telegram** link;
+4. extracts the hash only from the editor's actual **View in Telegram** anchor
+   (`#url-share`), whose nested `t.me/iv` page URL must belong to
+   `merkurov.love`; another owner template's share link is ignored;
 5. follows only same-origin editor redirects and never forwards the cookie to
    another host;
-6. compares the editor hash with the server secret only on the server.
+6. compares the editor hash with the server secret only on the server;
+7. falls back to a generic hash scan only when the page has no share link and
+   no competing owner template, so an unrelated hash can never be reported as
+   our mismatch.
 
-The repository `merkurov.love.iv` was not modified.
+The expected DOM was checked against Telegram's live public sample workspace
+(`/samples/medium.com/?url=…`) on 2026-11-28. It renders exactly:
+
+```html
+<a
+  href="https://t.me/share/url?url=https%3A%2F%2Ft.me%2Fiv%3F…%26rhash%3D…"
+  target="_blank"
+  id="url-share"
+  class="btn btn-link btn-lg disabled"
+>
+  View in Telegram
+</a>
+```
+
+This read-only check used a public sample template hash only; no owner session,
+production secret or production hash was read. The repository
+`merkurov.love.iv` was not modified.
 
 ## Diagnostic states
 
@@ -41,18 +62,21 @@ and contains no hash.
 
 ## Automated evidence
 
-- `pnpm typecheck` — passed.
-- `pnpm lint` — passed (0 errors; repository-wide pre-existing warnings only).
-- `pnpm test --runInBand` — 635 suites passed, 10 tests skipped; the touched
-  Telegram/Flow/admin suites were re-run after the final change and also passed.
-- `pnpm build` — passed with build-only placeholder Supabase variables. A bare
-  `pnpm build` fails in the unrelated `/api/cast/capture` route when
-  `NEXT_PUBLIC_SUPABASE_URL` is unset; CI provides the real build configuration.
+- `pnpm typecheck` — passed (exit 0).
+- `pnpm lint` — passed (exit 0; 0 errors, repository-wide pre-existing warnings only).
+- `pnpm test --runInBand` — passed: 635 suites passed, 1 skipped; 4824 tests
+  passed, 10 skipped in 111.9 s.
+- `pnpm build` — passed (exit 0) with build-only placeholder Supabase/config
+  variables. A bare `pnpm build` fails in the unrelated `/api/cast/capture`
+  route when `NEXT_PUBLIC_SUPABASE_URL` is unset; CI provides the real build
+  configuration.
 - Regression coverage includes:
   - listing without a hash → detail/preview with an encoded hash → verified;
   - exact match; mismatch; missing server secret;
   - detail page without a hash → `unknown`, not `mismatch`;
-  - another owner template's hash is never compared with our secret;
+  - the real `#url-share` / double-encoded **View in Telegram** markup;
+  - another owner template's share link or hash is never compared with our
+    secret, on the listing or the detail page;
   - unavailable and unauthenticated detail pages;
   - expired editor session;
   - cross-origin redirect without cookie forwarding;
@@ -63,21 +87,26 @@ and contains no hash.
 
 ## Read-only production checks performed
 
-The public canonical pages were fetched and checked for the hooks required by
-the template:
+The public canonical pages were fetched again on 2026-11-28 and checked for
+the hooks required by the template:
 
-| Case             | URL slug                            | Result                                                    |
-| ---------------- | ----------------------------------- | --------------------------------------------------------- |
-| Text / note      | `zdravstvui-…-be53b`                | 200, `article[data-flow-item]`, title, hero, canonical OK |
-| Markdown article | `pierrot-fkbcj`                     | 200, article/title/hero, links, canonical OK              |
-| Image + caption  | `heart-angel-40s5l`                 | 200, 16 image hooks, figure/caption, canonical OK         |
-| Link post        | `the-road-to-the-temple-ja1n6`      | 200, article/title/hero, link card, canonical OK          |
-| Video / embed    | `deepseek-merkurov-x-pierrot-bv2zi` | 200, video iframe, figure, canonical OK                   |
+| Case             | URL slug                            | Result                                                                                          |
+| ---------------- | ----------------------------------- | ----------------------------------------------------------------------------------------------- |
+| Text / note      | `zdravstvui-…-be53b`                | 200, `article[data-flow-item]`, title, hero, canonical OK                                       |
+| Markdown article | `pierrot-fkbcj`                     | 200, article/title/hero, 5 images, 3 links, canonical OK                                        |
+| Image post       | `heart-angel-40s5l`                 | 200, article/title/hero, 2 figures/images, canonical OK; this post has empty per-image captions |
+| Link post        | `the-road-to-the-temple-ja1n6`      | 200, article/title/hero, outbound links, canonical OK                                           |
+| Video / embed    | `deepseek-merkurov-x-pierrot-bv2zi` | 200, video iframe, figure + figcaption, canonical OK                                            |
 
-The public Telegram channel preview (`t.me/s/unframed_am`) currently contains
-canonical `merkurov.love/flow/…` links and no `t.me/iv` links. This is consistent
-with the production hash not yet being present/matching at the time of this
-attempt; it is not proof either way and no production secret was read or
+The renderer emits `<figcaption>` for an image whose caption is non-empty
+(`app/flow/[slug]/page.tsx`); none of the currently public image posts sampled
+has a non-empty caption, so that specific visual case still needs Telegram
+client confirmation.
+
+The public Telegram channel preview (`t.me/s/unframed_am`) was re-checked on
+2026-11-28: 17 `merkurov.love/flow/…` mentions and 0 `t.me/iv` links. This is
+consistent with the production hash not yet being present/matching at the time
+of this attempt; it is not proof either way and no production secret was read or
 changed.
 
 ## What remains owner-only / not verified here

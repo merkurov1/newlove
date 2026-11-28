@@ -306,6 +306,124 @@ function extractRhashValues(html: string): string[] {
   return [...found];
 }
 
+function tagAttributes(tag: string): Record<string, string> {
+  const attributes: Record<string, string> = {};
+
+  for (const match of tag.matchAll(
+    /\b([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g
+  )) {
+    attributes[match[1].toLowerCase()] = decodeHtmlEntities(match[2] ?? match[3] ?? '');
+  }
+
+  return attributes;
+}
+
+function isPublicMerkurovUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && /^(?:www\.)?merkurov\.love$/i.test(url.hostname);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Read the hash from the editor's actual **View in Telegram** anchor.
+ *
+ * Verified against the live editor workspace markup:
+ *
+ *   <a href="https://t.me/share/url?url=https%3A%2F%2Ft.me%2Fiv%3F…%26rhash%3D…"
+ *      id="url-share" …>View in Telegram</a>
+ *
+ * Only a share link whose nested page URL belongs to merkurov.love is
+ * accepted. Another template in the same owner account therefore cannot
+ * contribute its hash to the comparison.
+ */
+function flowShareRhash(raw: string): string | null {
+  const decoded = decodeHtmlEntities(raw).trim();
+  let url: URL;
+
+  try {
+    url = new URL(decoded, EDITOR_ORIGIN);
+  } catch {
+    return null;
+  }
+
+  const isTelegramHost =
+    url.hostname === 't.me' || url.hostname === 'telegram.me' || url.hostname === 'www.telegram.me';
+
+  if (!isTelegramHost) return null;
+
+  const candidates: URL[] = [];
+  if (url.pathname === '/iv' || url.pathname === '/iv/') candidates.push(url);
+
+  const nested = url.searchParams.get('url');
+  if (nested) {
+    try {
+      candidates.push(new URL(decodeParam(nested)));
+    } catch {
+      // Not a nested URL: the direct t.me/iv candidate may still apply.
+    }
+  }
+
+  for (const candidate of candidates) {
+    const page = candidate.searchParams.get('url');
+    const hash = candidate.searchParams.get('rhash');
+
+    if (!page || !hash || !RHASH_VALUE.test(hash)) continue;
+    if (!isPublicMerkurovUrl(page)) continue;
+
+    return hash.toLowerCase();
+  }
+
+  return null;
+}
+
+function extractShareRhashState(html: string): {
+  hashes: string[];
+  sawShareLink: boolean;
+} {
+  const found = new Set<string>();
+  let sawShareLink = false;
+
+  // The workspace renders exactly one #url-share element for the selected
+  // page. Prefer it over every loose hash-like string on the page.
+  for (const match of html.matchAll(/<[^>]*\bid\s*=\s*(?:"url-share"|'url-share')[^>]*>/gi)) {
+    sawShareLink = true;
+    const href = tagAttributes(match[0]).href;
+    const hash = href ? flowShareRhash(href) : null;
+    if (hash) found.add(hash);
+  }
+
+  if (!sawShareLink) {
+    for (const match of html.matchAll(/<a\b[^>]*>[\s\S]*?<\/a>/gi)) {
+      if (!/View in Telegram/i.test(match[0])) continue;
+
+      sawShareLink = true;
+      const openingTag = match[0].slice(0, match[0].indexOf('>') + 1);
+      const href = tagAttributes(openingTag).href;
+      const hash = href ? flowShareRhash(href) : null;
+      if (hash) found.add(hash);
+    }
+  }
+
+  return { hashes: [...found], sawShareLink };
+}
+
+/**
+ * Prefer the confirmed share-link source. Only fall back to a generic scan on
+ * a page that has no share link and no competing owner template, so a foreign
+ * hash can never be reported as our mismatch.
+ */
+function extractPageRhashValues(html: string): string[] {
+  const share = extractShareRhashState(html);
+  if (share.hashes.length) return share.hashes;
+  if (share.sawShareLink) return [];
+  if (hasOtherTemplateLinks(html)) return [];
+
+  return extractRhashValues(html);
+}
+
 /**
  * The owner account may contain templates for several domains. Only consider
  * hashes close to a `merkurov.love` occurrence so another template's hash can
@@ -603,7 +721,7 @@ async function inspectTemplateState(
       anyLoaded = true;
       detailUrl = detailUrl ?? publicTemplateUrl(template);
 
-      const pageHashes = extractRhashValues(page.html);
+      const pageHashes = extractPageRhashValues(page.html);
       if (pageHashes.length) {
         hashes = pageHashes;
         break;
@@ -626,7 +744,7 @@ async function inspectTemplateState(
         anyLoaded = true;
         detailUrl = detailUrl ?? publicTemplateUrl(preview);
 
-        const previewHashes = extractRhashValues(previewPage.html);
+        const previewHashes = extractPageRhashValues(previewPage.html);
         if (previewHashes.length) {
           hashes = previewHashes;
           break;

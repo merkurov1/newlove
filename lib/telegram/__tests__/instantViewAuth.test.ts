@@ -501,6 +501,58 @@ describe('official Instant View editor authorization', () => {
     expect(status.template?.hashMatchesEnv).toBeNull();
   });
 
+  it('ignores another owner template share link on the detail page and still verifies ours', async () => {
+    process.env.TELEGRAM_INSTANT_VIEW_TEMPLATE_HASH = HASH;
+    const store = new MemoryStore();
+    await connectStore(store);
+    const foreignShare = `https://t.me/share/url?url=https%3A%2F%2Ft.me%2Fiv%3Furl%3Dhttps%253A%252F%252Fother.example%252Fpost%26rhash%3Ddeadbeefdeadbeef`;
+    const { fetcher, calls } = mockFetch((call) => {
+      if (call.url === 'https://instantview.telegram.org/my/') {
+        return html(listingWithoutRhash());
+      }
+      if (call.url === 'https://instantview.telegram.org/my/merkurov.love/') {
+        return html(
+          `${detailWithTrackedFlow()}
+           <a href="${foreignShare}" id="url-share">View in Telegram</a>`
+        );
+      }
+      return html(workspaceWithShareHash(HASH));
+    });
+
+    const status = await inspectInstantViewEditor({ fetch: fetcher, store });
+
+    expect(status.template?.hashStatus).toBe('verified');
+    expect(status.template?.hashMatchesEnv).toBe(true);
+    expect(calls.map((call) => call.url)).toContain(
+      'https://instantview.telegram.org/my/merkurov.love/?url=https%3A%2F%2Fwww.merkurov.love%2Fflow%2Fexample'
+    );
+  });
+
+  it('reports unknown when the only share link belongs to another domain', async () => {
+    process.env.TELEGRAM_INSTANT_VIEW_TEMPLATE_HASH = HASH;
+    const store = new MemoryStore();
+    await connectStore(store);
+    const foreignShare = `https://t.me/share/url?url=https%3A%2F%2Ft.me%2Fiv%3Furl%3Dhttps%253A%252F%252Fother.example%252Fpost%26rhash%3Ddeadbeefdeadbeef`;
+    const { fetcher } = mockFetch((call) => {
+      if (call.url === 'https://instantview.telegram.org/my/') {
+        return html(listingWithoutRhash());
+      }
+      return html(
+        `<!doctype html><html><body>
+          <nav><a href="/my/">My Templates</a></nav>
+          <a href="${foreignShare}" id="url-share">View in Telegram</a>
+        </body></html>`
+      );
+    });
+
+    const status = await inspectInstantViewEditor({ fetch: fetcher, store });
+
+    expect(status.template?.rhashPresent).toBe(false);
+    expect(status.template?.hashStatus).toBe('unknown');
+    expect(status.template?.hashMatchesEnv).toBeNull();
+    expect(status.template?.detailStatus).toBe('loaded');
+  });
+
   it('keeps the session and reports unknown when the template detail is unavailable', async () => {
     process.env.TELEGRAM_INSTANT_VIEW_TEMPLATE_HASH = HASH;
     const store = new MemoryStore();

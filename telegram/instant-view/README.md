@@ -107,10 +107,12 @@ const status = await inspectInstantViewEditor();
 worker no longer receives `401` once the owner has connected. If the listing
 page does not expose a hash, it follows the saved template detail/preview link
 (and one of its tracked sample URLs) and reads the real **View in Telegram**
-link. The editor encodes that link as
+link (`#url-share`). The editor encodes that link as
 `https://t.me/share/url?url=…t.me/iv…%26rhash%3D…`, so the hash is parsed from
-the nested encoded URL, not from the listing HTML. It never writes to the
-editor and never rewrites the template.
+the nested encoded URL, not from the listing HTML. Only a share link whose
+nested page URL belongs to `merkurov.love` is accepted, so another template in
+the same owner account can never contribute its hash to the comparison. It
+never writes to the editor and never rewrites the template.
 
 The owner diagnostics distinguish four hash outcomes:
 
