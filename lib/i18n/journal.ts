@@ -305,6 +305,7 @@ export function journalMetadata(lang: JournalLanguage): Metadata {
     locale: LANGUAGE_META[lang].ogLocale,
     alternateLocale: lang === 'en' ? 'ru_RU' : 'en_US',
     languages: languageAlternates('journal'),
+    rssPath: '/feed.xml',
   });
 }
 

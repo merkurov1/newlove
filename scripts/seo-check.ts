@@ -9,6 +9,7 @@
  *   self-referencing canonical, parseable JSON-LD, reachable og:image.
  */
 import * as cheerio from 'cheerio';
+import { validateJsonLdBlocks } from '../lib/seo/schemaValidation.ts';
 
 const BASE_URL = (process.env.SEO_BASE_URL || 'http://localhost:3000').replace(/\/$/, '');
 const CONCURRENCY = Number(process.env.SEO_CONCURRENCY || 6);
@@ -40,6 +41,15 @@ function absolute(value: string, base: string): string {
     return new URL(value, base).toString();
   } catch {
     return value;
+  }
+}
+
+function isAbsoluteUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' || url.protocol === 'http:';
+  } catch {
+    return false;
   }
 }
 
@@ -91,6 +101,7 @@ async function checkUrl(url: string): Promise<Result> {
   const canonical = $('link[rel="canonical"]').attr('href')?.trim() || '';
   const ogImage = $('meta[property="og:image"]').attr('content')?.trim() || '';
   const jsonLdBlocks = $('script[type="application/ld+json"]');
+  const parsedJsonLd: unknown[] = [];
 
   if (response.status !== 200) failures.push(`status ${response.status}`);
   if (h1Count !== 1) failures.push(`h1 count ${h1Count}`);
@@ -98,6 +109,13 @@ async function checkUrl(url: string): Promise<Result> {
   if (!description) failures.push('missing description');
   if (!canonical) failures.push('missing canonical');
   if (!ogImage) failures.push('missing og:image');
+
+  const robots = $('meta[name="robots"]').attr('content')?.trim() || '';
+  if (!robots) {
+    warnings.push('missing robots meta');
+  } else if (!/index/i.test(robots) || /noindex/i.test(robots)) {
+    failures.push(`sitemap URL is not indexable: robots=${robots}`);
+  }
 
   if (canonical) {
     const canonicalUrl = new URL(canonical, url);
@@ -124,9 +142,34 @@ async function checkUrl(url: string): Promise<Result> {
       const parsed = JSON.parse(raw);
       if (!parsed || typeof parsed !== 'object') {
         failures.push(`JSON-LD #${index + 1} is not an object`);
+        return;
       }
+      parsedJsonLd.push(parsed);
     } catch (error) {
       failures.push(`JSON-LD #${index + 1} parse error: ${(error as Error).message}`);
+    }
+  });
+
+  if (parsedJsonLd.length > 0) {
+    for (const issue of validateJsonLdBlocks(parsedJsonLd, canonical || url)) {
+      const message = `schema ${issue.path}: ${issue.message}`;
+      if (issue.level === 'error') failures.push(message);
+      else warnings.push(message);
+    }
+  }
+
+  const hreflangValues: string[] = [];
+  $('link[hreflang]').each((_, node) => {
+    const lang = $(node).attr('hreflang')?.trim();
+    const href = $(node).attr('href')?.trim();
+    if (!lang || !href) {
+      warnings.push('incomplete hreflang link');
+      return;
+    }
+    if (hreflangValues.includes(lang)) failures.push(`duplicate hreflang ${lang}`);
+    hreflangValues.push(lang);
+    if (!isAbsoluteUrl(href) && !href.startsWith('/')) {
+      warnings.push(`hreflang ${lang} is not absolute: ${href}`);
     }
   });
 

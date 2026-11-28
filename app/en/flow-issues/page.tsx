@@ -1,6 +1,8 @@
 import type { Metadata } from 'next';
 import FlowIssuesArchive from '@/components/flow-issues/FlowIssuesArchive';
-import { listPublicFlowIssues } from '@/lib/flow-issue/public';
+import { JsonLd } from '@/components/seo/JsonLd';
+import { breadcrumbJsonLd, collectionPageJsonLd } from '@/lib/structuredData';
+import { listPublicFlowIssues, issuePageTitle } from '@/lib/flow-issue/public';
 import { flowIssuePath } from '@/lib/flow-issue/urls';
 import { sanitizeMetadata } from '@/lib/metadataSanitize';
 
@@ -22,12 +24,32 @@ export default async function EnFlowIssuesPage() {
   const issues = await listPublicFlowIssues('en');
 
   return (
-    <FlowIssuesArchive
-      issues={issues}
-      lang="en"
-      hrefFor={(issue) => flowIssuePath(issue.slug, issue.lang)}
-      alternateHref="/flow-issues"
-      alternateLabel="Русский"
-    />
+    <>
+      <JsonLd
+        data={collectionPageJsonLd({
+          path: '/en/flow-issues',
+          name: 'Flow Issues',
+          description: 'The Flow issue archive: notes, links, images and signals gathered into periods.',
+          items: issues.slice(0, 100).map((issue) => ({
+            name: issuePageTitle(issue),
+            url: flowIssuePath(issue.slug, issue.lang),
+          })),
+          inLanguage: 'en',
+        })}
+      />
+      <JsonLd
+        data={breadcrumbJsonLd([
+          { name: 'Home', path: '/' },
+          { name: 'Flow Issues', path: '/en/flow-issues' },
+        ])}
+      />
+      <FlowIssuesArchive
+        issues={issues}
+        lang="en"
+        hrefFor={(issue) => flowIssuePath(issue.slug, issue.lang)}
+        alternateHref="/flow-issues"
+        alternateLabel="Русский"
+      />
+    </>
   );
 }

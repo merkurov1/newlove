@@ -121,16 +121,18 @@ export function pageMetadata(input: PageMetadataInput): Metadata {
       )
     : undefined;
 
+  const feedTypes = {
+    ...(input.rssPath ? { 'application/rss+xml': absoluteUrl(input.rssPath) } : {}),
+    ...(input.jsonFeedPath ? { 'application/feed+json': absoluteUrl(input.jsonFeedPath) } : {}),
+  };
+
   return {
     title: { absolute: input.title },
     description: input.description,
     alternates: {
       canonical: url,
       ...(languages ? { languages } : {}),
-      types: {
-        'application/rss+xml': absoluteUrl(input.rssPath || '/feed.xml'),
-        ...(input.jsonFeedPath ? { 'application/feed+json': absoluteUrl(input.jsonFeedPath) } : {}),
-      },
+      ...(Object.keys(feedTypes).length ? { types: feedTypes } : {}),
     },
     authors: input.authors?.map((name) => ({ name, url: SITE_URL })),
     keywords: input.keywords,

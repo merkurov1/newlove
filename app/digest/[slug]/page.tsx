@@ -105,7 +105,6 @@ export default async function DigestPage({ params }: { params: Promise<{ slug: s
       <JsonLd
         data={breadcrumbJsonLd([
           { name: 'Home', path: '/' },
-          { name: 'Digest', path: digestPath },
           { name: digest.title || 'Digest', path: digestPath },
         ])}
       />

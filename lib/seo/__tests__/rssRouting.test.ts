@@ -40,11 +40,17 @@ describe('RSS routing', () => {
     expect(routeFileExists('flow/rss')).toBe(true);
   });
 
-  it('advertises the Journal feed by default and the Flow feed on Flow pages', () => {
+  it('advertises feeds only where the page declares one', () => {
+    const withoutFeed = pageMetadata({
+      title: 'Art Engine',
+      description: 'No feed page',
+      path: '/art-engine',
+    });
     const journal = pageMetadata({
       title: 'Journal',
       description: 'Journal feed discovery',
       path: '/journal',
+      rssPath: '/feed.xml',
     });
     const flow = pageMetadata({
       title: 'Flow',
@@ -54,6 +60,7 @@ describe('RSS routing', () => {
       jsonFeedPath: '/flow/feed.json',
     });
 
+    expect(withoutFeed.alternates?.types).toBeUndefined();
     expect(journal.alternates?.types).toMatchObject({
       'application/rss+xml': `${ORIGIN}/feed.xml`,
     });

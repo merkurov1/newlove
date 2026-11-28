@@ -1,7 +1,7 @@
 import React from 'react';
 import { act, render, screen, waitFor } from '@testing-library/react';
 
-import FlowPage from '../page';
+import FlowFeedClient from '../FlowFeedClient';
 import Header from '@/components/Header';
 import { PierrotProvider } from '@/components/pierrot/PierrotContext';
 import { resetBottomButtonOwnership } from '@/lib/telegram/bottomButton';
@@ -117,7 +117,7 @@ function app() {
   return (
     <PierrotProvider>
       <Header />
-      <FlowPage />
+      <FlowFeedClient initialItems={[]} initialHasMore={false} />
     </PierrotProvider>
   );
 }
@@ -136,6 +136,23 @@ afterEach(() => {
 });
 
 describe('Telegram Flow layout', () => {
+  it('renders server-provided initial items without waiting for /api/flow/items', () => {
+    const fetchMock = installFetch(false, []);
+
+    render(
+      <PierrotProvider>
+        <Header />
+        <FlowFeedClient initialItems={[FLOW_ITEM]} initialHasMore={false} />
+      </PierrotProvider>
+    );
+
+    expect(screen.getByText('Existing Flow entry')).toBeInTheDocument();
+    expect(
+      fetchMock.mock.calls.some(([input]) => String(input).startsWith('/api/flow/items'))
+    ).toBe(false);
+    expect(document.querySelectorAll('h1')).toHaveLength(1);
+  });
+
   it('omits the Flow-specific Temple/WRITE header row while keeping the owner BottomButton working', async () => {
     const button = installBottomButton();
     installFetch(true);

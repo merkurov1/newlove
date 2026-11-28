@@ -43,4 +43,29 @@ describe('page metadata canonical and multilingual rules', () => {
   it('does not double-prefix absolute URLs', () => {
     expect(absoluteUrl('https://example.com/a')).toBe('https://example.com/a');
   });
+
+  it('does not advertise an RSS feed on pages that have no feed', () => {
+    const metadata = pageMetadata({
+      title: 'Art Engine',
+      description: 'Description',
+      path: '/art-engine',
+    });
+
+    expect(metadata.alternates?.types).toBeUndefined();
+  });
+
+  it('advertises the explicit feed for pages that own one', () => {
+    const metadata = pageMetadata({
+      title: 'Flow',
+      description: 'Description',
+      path: '/flow',
+      rssPath: '/flow/rss',
+      jsonFeedPath: '/flow/feed.json',
+    });
+
+    expect(metadata.alternates?.types).toEqual({
+      'application/rss+xml': `${SITE_URL}/flow/rss`,
+      'application/feed+json': `${SITE_URL}/flow/feed.json`,
+    });
+  });
 });

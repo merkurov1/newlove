@@ -1,5 +1,6 @@
 import { safeData } from '@/lib/safeSerialize';
 import { pageMetadata, description as seoDescription, truncate, DEFAULT_OG_IMAGE } from '@/lib/seo';
+import { articleJsonLd, breadcrumbJsonLd } from '@/lib/structuredData';
 import { notFound } from 'next/navigation';
 import Markdown from 'markdown-to-jsx';
 import Link from 'next/link';
@@ -110,6 +111,7 @@ function getStructuredData(
   description: string
 ) {
   const baseUrl = 'https://www.merkurov.love';
+  const path = `/${content.slug}`;
   let jsonLd: any = null;
   let breadcrumbSchema: any = null;
 
@@ -118,55 +120,28 @@ function getStructuredData(
     const articleTitle = content.title || '';
     const fullTitle = [artist, articleTitle].filter(Boolean).join(' — ');
 
-    jsonLd = {
-      '@context': 'https://schema.org',
-      '@type': 'Article',
+    jsonLd = articleJsonLd({
+      path,
       headline: fullTitle || content.title,
-      author: {
-        '@type': 'Person',
-        name: content.author?.name || 'Anton Merkurov',
-        url: baseUrl,
-      },
+      description,
       datePublished: content.publishedAt,
       dateModified: content.updatedAt || content.publishedAt,
-      image: previewImage ? [previewImage] : ['https://txvkqcitalfbjytmnawq.supabase.co/storage/v1/object/public/media/og-image.png'],
-      description: description,
-      mainEntityOfPage: {
-        '@type': 'WebPage',
-        '@id': `${baseUrl}/${content.slug}`,
-      },
-      publisher: {
-        '@id': 'https://www.merkurov.love/#person',
-      },
-      articleSection: content.tags?.[0]?.name || 'Editorial',
-      keywords: content.tags?.map((t: any) => t.name).join(', ') || '',
+      image: previewImage || DEFAULT_OG_IMAGE,
+      authorName: content.author?.name || 'Anton Merkurov',
+      section: content.tags?.[0]?.name || 'Editorial',
       inLanguage: content.lang || 'en',
-    };
+    });
 
-    breadcrumbSchema = {
-      '@context': 'https://schema.org',
-      '@type': 'BreadcrumbList',
-      itemListElement: [
-        {
-          '@type': 'ListItem',
-          position: 1,
-          name: 'Главная',
-          item: baseUrl,
-        },
-        {
-          '@type': 'ListItem',
-          position: 2,
-          name: 'Selection',
-          item: `${baseUrl}/selection`,
-        },
-        {
-          '@type': 'ListItem',
-          position: 3,
-          name: content.title,
-          item: `${baseUrl}/${content.slug}`,
-        },
-      ],
-    };
+    // Root-level artwork essays are indexed by /selection: that page queries
+    // every published article and links each one at its root URL. Selection is
+    // therefore the real collection parent even though the article URL is not
+    // nested under /selection. The breadcrumb must not invent a /selection/<slug>
+    // URL, and its first label stays English on an English page.
+    breadcrumbSchema = breadcrumbJsonLd([
+      { name: 'Home', path: '/' },
+      { name: 'Selection', path: '/selection' },
+      { name: content.title, path },
+    ]);
   } else if (type === 'project') {
     const isServicePage = content.slug === 'advising';
     const isAboutPage = content.slug === 'isakeyforall';
@@ -224,24 +199,10 @@ function getStructuredData(
       };
     }
 
-    breadcrumbSchema = {
-      '@context': 'https://schema.org',
-      '@type': 'BreadcrumbList',
-      itemListElement: [
-        {
-          '@type': 'ListItem',
-          position: 1,
-          name: 'Главная',
-          item: baseUrl,
-        },
-        {
-          '@type': 'ListItem',
-          position: 2,
-          name: content.title,
-          item: `${baseUrl}/${content.slug}`,
-        },
-      ],
-    };
+    breadcrumbSchema = breadcrumbJsonLd([
+      { name: 'Home', path: '/' },
+      { name: content.title, path },
+    ]);
   }
 
   return { jsonLd, breadcrumbSchema };

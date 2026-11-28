@@ -455,9 +455,9 @@ export default function ArtEngineWorkspace({
       >
         <header className="flex flex-col gap-4 pb-4 pt-2 sm:flex-row sm:items-end sm:justify-between">
           <div className="min-w-0">
-            <h1 className="font-serif text-3xl font-light tracking-tight text-[#211F1F] sm:text-4xl">
+            <h2 className="font-serif text-3xl font-light tracking-tight text-[#211F1F] sm:text-4xl">
               Art Engine
-            </h1>
+            </h2>
             {embeddedInDialog && (
               <p className="mt-1 font-mono text-[9px] uppercase tracking-[0.14em] text-[#8A8175]">
                 Pierrot · Art Engine mode
@@ -736,9 +736,9 @@ function FailedAttemptDetail({ attempt, onBack }: { attempt: AttemptSummary; onB
         >
           {attempt.status}
         </span>
-        <h1 className="mt-4 font-serif text-3xl font-light text-[#211F1F]">
+        <h2 className="mt-4 font-serif text-3xl font-light text-[#211F1F]">
           Attempt {attempt.id.slice(0, 8)}
-        </h1>
+        </h2>
         <p className="mt-2 break-all font-mono text-[10px] leading-relaxed text-[#8A8175]">
           {attempt.url}
         </p>
