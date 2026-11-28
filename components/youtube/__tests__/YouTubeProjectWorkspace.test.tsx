@@ -68,6 +68,8 @@ function statusPayload(project: string) {
       connectUrl: `/api/admin/youtube/channels/connect?project=${project}`,
       redirectUri: 'https://example.test/api/auth/youtube-channels/callback',
       scopes: ['https://www.googleapis.com/auth/youtube.readonly'],
+      oauthConfigured: true,
+      missingEnv: [] as string[],
     },
   };
 }
@@ -83,6 +85,172 @@ function installFetch(project: string) {
 
       if (url === '/api/admin/youtube/channels' && init?.method === 'POST') {
         return response({ ok: true, action: 'bind' });
+      }
+
+      return response({ error: 'not_found' }, false, 404);
+    }
+  );
+
+  global.fetch = fetchMock as unknown as typeof fetch;
+  return fetchMock;
+}
+
+const MULTI_CONNECTIONS = [
+  {
+    id: 'connection-art',
+    googleAccountEmail: 'merckurov@gmail.com',
+    googleAccountName: 'Merkurov',
+    status: 'connected',
+    scopes: [
+      'https://www.googleapis.com/auth/youtube.readonly',
+      'https://www.googleapis.com/auth/youtube.force-ssl',
+    ],
+    connectedAt: '2026-01-01T00:00:00.000Z',
+    lastErrorCode: null,
+    lastErrorMessage: null,
+    hasRefreshToken: true,
+    canEdit: true,
+  },
+  {
+    id: 'connection-unframed',
+    googleAccountEmail: 'unframed@example.com',
+    googleAccountName: 'UNFRAMED',
+    status: 'connected',
+    scopes: ['https://www.googleapis.com/auth/youtube.readonly'],
+    connectedAt: '2026-01-02T00:00:00.000Z',
+    lastErrorCode: null,
+    lastErrorMessage: null,
+    hasRefreshToken: true,
+    canEdit: false,
+  },
+];
+
+const MULTI_CHANNELS = [
+  {
+    id: 'channel-art',
+    connectionId: 'connection-art',
+    channelId: 'UC_art',
+    title: 'Merkurov Art',
+    handle: '@merkurov-art',
+    thumbnailUrl: null,
+    status: 'active',
+    subscriberCount: 10,
+    viewCount: 100,
+    videoCount: 5,
+  },
+  {
+    id: 'channel-unframed',
+    connectionId: 'connection-unframed',
+    channelId: 'UC_unframed',
+    title: 'UNFRAMED',
+    handle: '@unframed-tv',
+    thumbnailUrl: null,
+    status: 'active',
+    subscriberCount: 20,
+    viewCount: 200,
+    videoCount: 6,
+  },
+  {
+    id: 'channel-heart',
+    connectionId: 'connection-unframed',
+    channelId: 'UC_heart',
+    title: 'Heart & Angel',
+    handle: '@heartandangel',
+    thumbnailUrl: null,
+    status: 'active',
+    subscriberCount: 30,
+    viewCount: 300,
+    videoCount: 7,
+  },
+];
+
+const MULTI_ACTIVE: Record<string, { binding: unknown; channel: unknown; connection: unknown }> = {
+  'art-engine': {
+    binding: {
+      id: 'binding-art',
+      projectSlug: 'art-engine',
+      channelRecordId: 'channel-art',
+      channelId: 'UC_art',
+      isActive: true,
+    },
+    channel: MULTI_CHANNELS[0],
+    connection: MULTI_CONNECTIONS[0],
+  },
+  unframed: {
+    binding: {
+      id: 'binding-unframed',
+      projectSlug: 'unframed',
+      channelRecordId: 'channel-unframed',
+      channelId: 'UC_unframed',
+      isActive: true,
+    },
+    channel: MULTI_CHANNELS[1],
+    connection: MULTI_CONNECTIONS[1],
+  },
+  pierrot: {
+    binding: {
+      id: 'binding-pierrot',
+      projectSlug: 'pierrot',
+      channelRecordId: 'channel-unframed',
+      channelId: 'UC_unframed',
+      isActive: true,
+    },
+    channel: MULTI_CHANNELS[1],
+    connection: MULTI_CONNECTIONS[1],
+  },
+};
+
+function multiProjectPayload(project: string) {
+  const activeByProject = Object.fromEntries(
+    Object.entries(MULTI_ACTIVE).filter(([slug]) => slug !== project)
+  );
+
+  return {
+    schemaReady: true,
+    project,
+    projects: PROJECTS,
+    connections: MULTI_CONNECTIONS,
+    channels: MULTI_CHANNELS,
+    bindings: Object.values(MULTI_ACTIVE).map((item) => item.binding),
+    activeByProject,
+    active: MULTI_ACTIVE[project] ?? null,
+    config: {
+      connectUrl: `/api/admin/youtube/channels/connect?project=${project}`,
+      redirectUri: 'https://example.test/api/auth/youtube-management/callback',
+      scopes: [
+        'https://www.googleapis.com/auth/youtube.readonly',
+        'https://www.googleapis.com/auth/youtube.force-ssl',
+      ],
+      editScope: 'https://www.googleapis.com/auth/youtube.force-ssl',
+      oauthConfigured: true,
+      missingEnv: [],
+    },
+  };
+}
+
+function installMultiProjectFetch() {
+  const fetchMock = jest.fn(
+    async (input: RequestInfo | URL): Promise<Response> => {
+      const url = new URL(String(input), 'https://example.test');
+
+      if (url.pathname === '/api/admin/youtube/channels') {
+        return response(multiProjectPayload(url.searchParams.get('project') || 'art-engine'));
+      }
+
+      if (url.pathname.endsWith('/analytics')) {
+        return response({ report: { bound: false, reason: 'unbound in test' } });
+      }
+
+      if (url.pathname.endsWith('/videos')) {
+        return response({
+          page: {
+            channel: { id: 'UC_test', title: null, handle: null },
+            items: [],
+            nextPageToken: null,
+            pageToken: null,
+            totalResults: 0,
+          },
+        });
       }
 
       return response({ error: 'not_found' }, false, 404);
@@ -371,6 +539,129 @@ describe('YouTube workspace multi-account states', () => {
   });
 });
 
+describe('YouTube project switching uses the project binding', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('selects the active connection and channel for each project and clears an unbound project', async () => {
+    installMultiProjectFetch();
+
+    const { rerender } = render(<YouTubeProjectWorkspace project="art-engine" />);
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('Google-аккаунт')).toHaveValue('connection-art');
+    });
+    expect(screen.getByLabelText('Канал')).toHaveValue('channel-art');
+    expect(screen.getAllByText('merckurov@gmail.com').length).toBeGreaterThan(0);
+
+    rerender(<YouTubeProjectWorkspace project="unframed" />);
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('Google-аккаунт')).toHaveValue('connection-unframed');
+    });
+    expect(screen.getByLabelText('Канал')).toHaveValue('channel-unframed');
+    expect(screen.getAllByText('unframed@example.com').length).toBeGreaterThan(0);
+
+    rerender(<YouTubeProjectWorkspace project="heart-and-angel" />);
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('Google-аккаунт')).toHaveValue('');
+    });
+    expect(screen.getByLabelText('Канал')).toHaveValue('');
+    expect(screen.getByText('Проект не привязан к каналу')).toBeInTheDocument();
+    expect(screen.getByText(/У проекта/)).toHaveTextContent('Heart & Angel');
+
+    // Switching back must restore the first project's own binding, not the
+    // previously viewed project's selection.
+    rerender(<YouTubeProjectWorkspace project="art-engine" />);
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('Google-аккаунт')).toHaveValue('connection-art');
+    });
+    expect(screen.getByLabelText('Канал')).toHaveValue('channel-art');
+  });
+
+  it('does not apply a stale status response after a fast project switch', async () => {
+    const pending: Array<{
+      project: string;
+      resolve: (value: Response) => void;
+    }> = [];
+
+    global.fetch = jest.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input), 'https://example.test');
+
+      if (url.pathname === '/api/admin/youtube/channels') {
+        const project = url.searchParams.get('project') || 'art-engine';
+        return new Promise<Response>((resolve) => {
+          pending.push({ project, resolve });
+        });
+      }
+
+      if (url.pathname.endsWith('/analytics')) {
+        return response({ report: { bound: false, reason: 'unbound in test' } });
+      }
+
+      if (url.pathname.endsWith('/videos')) {
+        return response({
+          page: {
+            channel: { id: 'UC_test', title: null, handle: null },
+            items: [],
+            nextPageToken: null,
+            pageToken: null,
+            totalResults: 0,
+          },
+        });
+      }
+
+      return response({ error: 'not_found' }, false, 404);
+    }) as unknown as typeof fetch;
+
+    const { rerender } = render(<YouTubeProjectWorkspace project="art-engine" />);
+    await waitFor(() => expect(pending.some((item) => item.project === 'art-engine')).toBe(true));
+
+    rerender(<YouTubeProjectWorkspace project="unframed" />);
+    await waitFor(() => expect(pending.some((item) => item.project === 'unframed')).toBe(true));
+
+    // Resolve the newer project first, then the stale one. The stale response
+    // must not overwrite the selection for the currently visible project.
+    pending
+      .find((item) => item.project === 'unframed')
+      ?.resolve(response(multiProjectPayload('unframed')));
+    await waitFor(() => {
+      expect(screen.getByLabelText('Google-аккаунт')).toHaveValue('connection-unframed');
+    });
+
+    pending
+      .find((item) => item.project === 'art-engine')
+      ?.resolve(response(multiProjectPayload('art-engine')));
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('Google-аккаунт')).toHaveValue('connection-unframed');
+    });
+  });
+
+  it('shows the exact missing OAuth env names and disables connect', async () => {
+    const payload = statusPayload('art-engine');
+    payload.config.oauthConfigured = false;
+    payload.config.missingEnv = ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET'];
+
+    global.fetch = jest.fn(async (input: RequestInfo | URL) => {
+      if (String(input) === '/api/admin/youtube/channels?project=art-engine') {
+        return response(payload);
+      }
+      return response({ error: 'not_found' }, false, 404);
+    }) as unknown as typeof fetch;
+
+    render(<YouTubeProjectWorkspace project="art-engine" />);
+
+    expect(
+      await screen.findByText(/GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET/)
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Подключить Google-аккаунт' })).toBeDisabled();
+  });
+});
+
 describe.each(PROJECTS)('YouTube project workspace · $slug', ({ slug }) => {
   let fetchMock: jest.Mock;
 
@@ -392,13 +683,26 @@ describe.each(PROJECTS)('YouTube project workspace · $slug', ({ slug }) => {
       expect.objectContaining({ cache: 'no-store' })
     );
 
-    // Discovery result: the signed-in account and its channel are visible.
+    // Discovery result: the signed-in account is visible, but its channels are
+    // not shown until the owner explicitly selects that account.
     expect(await screen.findByRole('option', { name: 'owner@example.com' })).toBeInTheDocument();
-    expect(await screen.findByRole('option', { name: /Merkurov Art/ })).toBeInTheDocument();
 
     const bind = await screen.findByRole('button', { name: 'Привязать канал к проекту' });
-    expect(bind).toBeEnabled();
+    // An unbound project must not preselect a global connection/channel: the
+    // owner explicitly chooses what to bind.
+    expect(bind).toBeDisabled();
 
+    fireEvent.change(screen.getByLabelText('Google-аккаунт'), {
+      target: { value: 'connection-1' },
+    });
+
+    expect(await screen.findByRole('option', { name: /Merkurov Art/ })).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Канал'), {
+      target: { value: 'channel-record-1' },
+    });
+
+    expect(bind).toBeEnabled();
     fireEvent.click(bind);
 
     await waitFor(() => {

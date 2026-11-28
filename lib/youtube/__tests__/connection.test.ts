@@ -73,14 +73,9 @@ describe('YouTube OAuth scope validation', () => {
       YOUTUBE_FORCE_SSL_SCOPE,
     ]);
     expect(hasYouTubeManagementScopes(REQUIRED_SCOPES)).toBe(false);
-    expect(missingYouTubeManagementScopes(REQUIRED_SCOPES)).toEqual([
-      YOUTUBE_UPLOAD_SCOPE,
-      YOUTUBE_FORCE_SSL_SCOPE,
-    ]);
+    expect(missingYouTubeManagementScopes(REQUIRED_SCOPES)).toEqual([YOUTUBE_FORCE_SSL_SCOPE]);
     expect(hasYouTubeScopes(YOUTUBE_MANAGEMENT_SCOPES)).toBe(false);
-    expect(missingYouTubeManagementScopes([YOUTUBE_FORCE_SSL_SCOPE])).toEqual([
-      YOUTUBE_UPLOAD_SCOPE,
-    ]);
+    expect(missingYouTubeManagementScopes([YOUTUBE_FORCE_SSL_SCOPE])).toEqual([]);
   });
 });
 
@@ -216,7 +211,7 @@ describe('on-demand YouTube token refresh', () => {
       manager.getAccessToken([YOUTUBE_READONLY_SCOPE, ...YOUTUBE_MANAGEMENT_SCOPES])
     ).rejects.toMatchObject({
       code: 'insufficient_permissions',
-      requiredScopes: [YOUTUBE_UPLOAD_SCOPE, YOUTUBE_FORCE_SSL_SCOPE],
+      requiredScopes: [YOUTUBE_FORCE_SSL_SCOPE],
     });
   });
 

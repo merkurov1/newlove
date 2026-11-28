@@ -70,7 +70,7 @@ const SECRET = 'test-sync-secret';
 const REQUIRED_SCOPES = [
   'https://www.googleapis.com/auth/youtube.readonly',
   'https://www.googleapis.com/auth/yt-analytics.readonly',
-  'https://www.googleapis.com/auth/youtube.upload',
+  'https://www.googleapis.com/auth/youtube.force-ssl',
 ];
 
 const originalEnv = { ...process.env };
@@ -263,9 +263,33 @@ describe('YouTube multi-channel OAuth callback', () => {
     expect(target.searchParams.get('youtube_channels')).toBe('error');
     expect(target.searchParams.get('reason')).toBe('missing_scopes');
     expect(target.searchParams.get('missing')).toContain('yt-analytics.readonly');
-    expect(target.searchParams.get('missing')).toContain('youtube.upload');
+    expect(target.searchParams.get('missing')).toContain('youtube.force-ssl');
     expect(channels.saveOAuthConnection).not.toHaveBeenCalled();
     expect(channels.replaceConnectionChannels).not.toHaveBeenCalled();
+  });
+
+  it('rejects youtube.upload as a substitute for the videos.update scope', async () => {
+    oauth.exchangeGoogleCode.mockResolvedValueOnce({
+      accessToken: 'access-token-secret',
+      refreshToken: 'refresh-token-secret',
+      expiresAt: null,
+      scope: [
+        'https://www.googleapis.com/auth/youtube.readonly',
+        'https://www.googleapis.com/auth/yt-analytics.readonly',
+        'https://www.googleapis.com/auth/youtube.upload',
+      ].join(' '),
+      tokenType: 'Bearer',
+    });
+
+    const response = await handleYouTubeChannelsCallback(
+      callbackRequest({ code: 'authorization-code' })
+    );
+    const target = location(response);
+
+    expect(target.searchParams.get('youtube_channels')).toBe('error');
+    expect(target.searchParams.get('reason')).toBe('missing_scopes');
+    expect(target.searchParams.get('missing')).toBe('youtube.force-ssl');
+    expect(channels.saveOAuthConnection).not.toHaveBeenCalled();
   });
 
   it('accepts a broader Google grant that aliases the narrower requested scopes', async () => {

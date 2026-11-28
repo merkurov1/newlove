@@ -41,29 +41,35 @@ export const YOUTUBE_ANALYTICS_READONLY_SCOPE =
 /**
  * Incremental, least-privilege scopes for YouTube channel management.
  *
- * `youtube.upload` covers videos, thumbnails, playlists and playlist items.
- * `youtube.force-ssl` is the narrowest Google scope that permits comment and
- * caption management. These scopes are only requested by the dedicated
- * management consent flow, never by the analytics connection.
+ * `youtube.upload` covers video/thumbnail upload only and is NOT accepted by
+ * `videos.update`; Google requires `youtube.force-ssl` (or the broader
+ * `youtube`) for metadata edits. Because the product needs force-ssl for the
+ * metadata editor and force-ssl also authorises `videos.insert`, requesting
+ * `youtube.upload` would add no capability. The constant remains for
+ * documentation and legacy stored-scope checks, but no consent flow requests
+ * it.
  */
 export const YOUTUBE_UPLOAD_SCOPE = 'https://www.googleapis.com/auth/youtube.upload';
 export const YOUTUBE_FORCE_SSL_SCOPE = 'https://www.googleapis.com/auth/youtube.force-ssl';
 
 export const GOOGLE_IDENTITY_SCOPES = ['openid', 'email'] as const;
 
-export const YOUTUBE_MANAGEMENT_SCOPES = [YOUTUBE_UPLOAD_SCOPE, YOUTUBE_FORCE_SSL_SCOPE] as const;
+export const YOUTUBE_MANAGEMENT_SCOPES = [YOUTUBE_FORCE_SSL_SCOPE] as const;
 
 /**
  * Scopes for the multi-channel connection: identity to show the Google
- * account, read-only YouTube + Analytics for reporting, and `youtube.upload`
- * for `videos.update` (metadata edits only). No upload flow is implemented in
- * this scope and `youtube.force-ssl` (comments/captions) is not requested.
+ * account, read-only YouTube + Analytics for reporting, and `youtube.force-ssl`
+ * for the explicitly supported metadata editor (`videos.update` of title,
+ * description and tags). `youtube.upload` is not requested because the
+ * multi-channel product has no video-upload flow. `youtube.force-ssl` is the
+ * narrowest Google scope that authorises `videos.update`; it also technically
+ * covers comments/captions, which this workspace does not edit.
  */
 export const YOUTUBE_CHANNEL_CONNECTION_SCOPES = [
   ...GOOGLE_IDENTITY_SCOPES,
   YOUTUBE_READONLY_SCOPE,
   YOUTUBE_ANALYTICS_READONLY_SCOPE,
-  YOUTUBE_UPLOAD_SCOPE,
+  YOUTUBE_FORCE_SSL_SCOPE,
 ] as const;
 
 /**

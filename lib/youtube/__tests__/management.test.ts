@@ -61,15 +61,25 @@ const video = {
 
 describe('YouTube management capability scopes', () => {
   it('maps every action to the least-privilege scope', () => {
-    expect(requiredScopeForAction('video.upload')).toBe(YOUTUBE_UPLOAD_SCOPE);
-    expect(requiredScopeForAction('playlist.create')).toBe(YOUTUBE_UPLOAD_SCOPE);
+    expect(requiredScopeForAction('video.upload')).toBe(YOUTUBE_FORCE_SSL_SCOPE);
+    expect(requiredScopeForAction('video.update')).toBe(YOUTUBE_FORCE_SSL_SCOPE);
+    expect(requiredScopeForAction('video.metadata.update')).toBe(YOUTUBE_FORCE_SSL_SCOPE);
+    expect(requiredScopeForAction('playlist.create')).toBe(YOUTUBE_FORCE_SSL_SCOPE);
     expect(requiredScopeForAction('comment.reply')).toBe(YOUTUBE_FORCE_SSL_SCOPE);
     expect(requiredScopeForAction('caption.upload')).toBe(YOUTUBE_FORCE_SSL_SCOPE);
 
-    expect(() => assertManagementScope('video.upload', [YOUTUBE_FORCE_SSL_SCOPE])).toThrow(
+    expect(() => assertManagementScope('video.update', [YOUTUBE_UPLOAD_SCOPE])).toThrow(
       YouTubeError
     );
-    expect(() => assertManagementScope('video.upload', [YOUTUBE_UPLOAD_SCOPE])).not.toThrow();
+    expect(() =>
+      assertManagementScope('video.update', [YOUTUBE_FORCE_SSL_SCOPE])
+    ).not.toThrow();
+    expect(() => assertManagementScope('video.upload', [YOUTUBE_UPLOAD_SCOPE])).toThrow(
+      YouTubeError
+    );
+    expect(() =>
+      assertManagementScope('video.upload', [YOUTUBE_FORCE_SSL_SCOPE])
+    ).not.toThrow();
   });
 
   it('catalogues destructive actions separately from ordinary writes', () => {

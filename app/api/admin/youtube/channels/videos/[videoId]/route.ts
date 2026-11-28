@@ -8,6 +8,7 @@ import {
   resolveProjectAccessToken,
 } from '@/lib/youtube/catalog';
 import { isYouTubeProjectSlug } from '@/lib/youtube/channels';
+import { YOUTUBE_FORCE_SSL_SCOPE, youtubeScopeSatisfies } from '@/lib/youtube/config';
 import {
   analyzeVideoMetadata,
   buildMetadataDiff,
@@ -160,7 +161,7 @@ export async function GET(request: Request, context: Context) {
   const store = getServerSupabaseClient({ useServiceRole: true });
 
   try {
-    const { video, channel } = await getProjectVideo({
+    const { video, channel, connection } = await getProjectVideo({
       store,
       ownerId: user.id,
       projectSlug: project,
@@ -172,6 +173,7 @@ export async function GET(request: Request, context: Context) {
       ok: true,
       project,
       channel: { id: channel.channelId, title: channel.title, handle: channel.handle },
+      canEdit: youtubeScopeSatisfies(connection.scopes, YOUTUBE_FORCE_SSL_SCOPE),
       video,
       fingerprint: metadataFingerprint(video),
       analysis,
@@ -220,7 +222,7 @@ export async function POST(request: Request, context: Context) {
     typeof body.confirmationToken === 'string' ? body.confirmationToken : null;
 
   try {
-    const { video, channel } = await getProjectVideo({
+    const { video, channel, connection } = await getProjectVideo({
       store,
       ownerId: user.id,
       projectSlug: project,
@@ -235,6 +237,23 @@ export async function POST(request: Request, context: Context) {
         videoId,
         fingerprint,
         analysis: analyzeVideoMetadata({ video, projectSlug: project }),
+      });
+    }
+
+    // Preview/analyse are read-only and work with youtube.readonly. A real
+    // metadata write needs youtube.force-ssl: Google does not accept
+    // youtube.upload for videos.update. Fail before issuing a confirmation
+    // token so the owner sees the exact missing capability.
+    if (
+      action === 'update' &&
+      !youtubeScopeSatisfies(connection.scopes, YOUTUBE_FORCE_SSL_SCOPE)
+    ) {
+      throw new YouTubeError({
+        code: 'insufficient_permissions',
+        message:
+          'Google-аккаунт не разрешил редактирование метаданных (youtube.force-ssl). Переподключите его, чтобы использовать редактор; чтение и предпросмотр доступны без этого права.',
+        requiredScopes: [YOUTUBE_FORCE_SSL_SCOPE],
+        stage: 'edit_scope_check',
       });
     }
 

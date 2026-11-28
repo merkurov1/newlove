@@ -7,6 +7,7 @@ import {
 } from '@/lib/analytics/website/providers/oauth';
 import { openSecret, sealSecret, type SealedSecret } from '@/lib/analytics/website/tokenCrypto';
 
+import { YOUTUBE_FORCE_SSL_SCOPE, youtubeScopeSatisfies } from './config';
 import { YouTubeError } from './types';
 
 assertServerOnly('lib/youtube/channels');
@@ -60,6 +61,8 @@ export type SafeOAuthConnection = {
   lastErrorCode: string | null;
   lastErrorMessage: string | null;
   hasRefreshToken: boolean;
+  /** Whether the grant can call `videos.update` (youtube.force-ssl). */
+  canEdit: boolean;
 };
 
 export type YouTubeChannelRecord = {
@@ -221,20 +224,23 @@ export async function youtubeMultichannelSchemaReady(store: SupabaseClient): Pro
 }
 
 export function mapSafeConnection(row: Record<string, unknown>): SafeOAuthConnection {
+  const scopes = Array.isArray(row.scopes)
+    ? row.scopes.filter((value): value is string => typeof value === 'string')
+    : [];
+
   return {
     id: text(row.id),
     googleAccountId: text(row.google_account_id) || null,
     googleAccountEmail: text(row.google_account_email),
     googleAccountName: text(row.google_account_name) || null,
     status: text(row.status) || 'error',
-    scopes: Array.isArray(row.scopes)
-      ? row.scopes.filter((value): value is string => typeof value === 'string')
-      : [],
+    scopes,
     connectedAt: text(row.connected_at) || null,
     lastCheckedAt: text(row.last_checked_at) || null,
     lastErrorCode: text(row.last_error_code) || null,
     lastErrorMessage: text(row.last_error_message) || null,
     hasRefreshToken: Boolean(row.token_ciphertext),
+    canEdit: youtubeScopeSatisfies(scopes, YOUTUBE_FORCE_SSL_SCOPE),
   };
 }
 

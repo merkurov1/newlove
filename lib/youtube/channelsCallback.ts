@@ -19,8 +19,8 @@ import {
 } from '@/lib/youtube/channels';
 import {
   YOUTUBE_ANALYTICS_READONLY_SCOPE,
+  YOUTUBE_FORCE_SSL_SCOPE,
   YOUTUBE_READONLY_SCOPE,
-  YOUTUBE_UPLOAD_SCOPE,
   missingYouTubeScopes,
 } from '@/lib/youtube/config';
 
@@ -38,10 +38,13 @@ type OAuthState = {
   exp: number;
 };
 
+// `youtube.force-ssl` is Google's narrowest supported scope for
+// `videos.update` (metadata edits). `youtube.upload` is intentionally absent:
+// it does not authorise `videos.update` and this flow has no upload feature.
 const REQUIRED_SCOPES = [
   YOUTUBE_READONLY_SCOPE,
   YOUTUBE_ANALYTICS_READONLY_SCOPE,
-  YOUTUBE_UPLOAD_SCOPE,
+  YOUTUBE_FORCE_SSL_SCOPE,
 ];
 
 function redirect(

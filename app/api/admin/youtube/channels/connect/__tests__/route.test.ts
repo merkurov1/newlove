@@ -88,8 +88,10 @@ describe('GET /api/admin/youtube/channels/connect', () => {
     expect(url.searchParams.get('state')).toEqual(expect.any(String));
     expect(url.searchParams.get('scope')).toContain('youtube.readonly');
     expect(url.searchParams.get('scope')).toContain('yt-analytics.readonly');
-    expect(url.searchParams.get('scope')).toContain('youtube.upload');
-    expect(url.searchParams.get('scope')).not.toContain('youtube.force-ssl');
+    // videos.update requires force-ssl; youtube.upload is not accepted for it.
+    expect(url.searchParams.get('scope')).toContain('youtube.force-ssl');
+    expect(url.searchParams.get('scope')).not.toContain('youtube.upload');
+    expect(url.searchParams.get('prompt')).toBe('consent select_account');
     expect(response.headers.get('set-cookie')).toContain('pierrot_youtube_channels_oauth');
   });
 
