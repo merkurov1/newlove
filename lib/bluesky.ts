@@ -430,12 +430,29 @@ async function buildBlueskyEmbed(
   presentation: BlueskyPresentation,
   warnings: string[]
 ): Promise<any> {
-  if (presentation.embedType === 'images' && presentation.nativeImageUrl && presentation.imageAlt) {
-    const uploaded = await uploadImage(agent, presentation.nativeImageUrl, THUMB_LIMIT);
+  if (presentation.embedType === 'images') {
+    const nativeImages =
+      Array.isArray(presentation.nativeImages) && presentation.nativeImages.length > 0
+        ? presentation.nativeImages
+        : presentation.nativeImageUrl && presentation.imageAlt
+          ? [{ url: presentation.nativeImageUrl, alt: presentation.imageAlt }]
+          : [];
+    const images: Array<Record<string, any>> = [];
 
-    if (uploaded.image) {
+    for (const nativeImage of nativeImages) {
+      const uploaded = await uploadImage(agent, nativeImage.url, THUMB_LIMIT);
+
+      if (!uploaded.image) {
+        const warning = `Native image upload failed for ${nativeImage.url}: ${
+          uploaded.error ?? 'unknown_error'
+        }`;
+        warnings.push(warning);
+        console.warn('[bluesky:image]', warning);
+        continue;
+      }
+
       const image: Record<string, any> = {
-        alt: presentation.imageAlt,
+        alt: nativeImage.alt,
         image: uploaded.image.blob,
       };
 
@@ -446,23 +463,22 @@ async function buildBlueskyEmbed(
         };
       }
 
-      return {
-        $type: 'app.bsky.embed.images',
-        images: [image],
-      };
+      images.push(image);
     }
 
-    const warning = `Native image upload failed for ${
-      presentation.nativeImageUrl
-    }: ${uploaded.error ?? 'unknown_error'}`;
-    warnings.push(warning);
-    console.warn('[bluesky:image]', warning);
+    if (images.length > 0) {
+      return {
+        $type: 'app.bsky.embed.images',
+        images,
+      };
+    }
 
     // Do not retry the same failed URL as a card thumbnail. Only a different
     // fallback image (for example a generated Flow card) is worth uploading.
     let thumb: any | null = null;
+    const failedUrls = new Set(nativeImages.map((image) => image.url));
     const fallbackImage =
-      presentation.cardImage && presentation.cardImage !== presentation.nativeImageUrl
+      presentation.cardImage && !failedUrls.has(presentation.cardImage)
         ? presentation.cardImage
         : null;
 
@@ -589,6 +605,7 @@ export async function publishBlueskyPresentation(
     graphemes: richText.graphemeLength,
     facets: facets.length,
     embedType: embed.$type,
+    nativeImages: presentation.nativeImages?.length ?? 0,
     cardTitle: presentation.cardTitle,
     linkLabel: presentation.linkLabel,
     warnings,
@@ -644,7 +661,7 @@ export async function publishToBluesky(input: PublishInput): Promise<BlueskyPubl
       flowUrl: shareUrl,
     });
 
-    return publishBlueskyPresentation(presentation, { agent, warnings });
+    return await publishBlueskyPresentation(presentation, { agent, warnings });
   } catch (error) {
     const message = blueskyErrorMessage(error);
     console.error('[bluesky] Publish failed:', {

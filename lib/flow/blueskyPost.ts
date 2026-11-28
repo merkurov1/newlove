@@ -120,9 +120,16 @@ export function appendBlueskyLinkLabel(input: {
   maxGraphemes?: number;
   label?: string;
   separator?: string;
+  /**
+   * Optional meaningful title that must survive truncation. It is placed
+   * before the body, separated by a blank line, and only the body is shortened
+   * when the post reaches the platform limit.
+   */
+  title?: string | null;
 }): {
   text: string;
   body: string;
+  title: string;
   label: string;
   facets: BlueskyLinkFacet[];
   truncated: boolean;
@@ -132,7 +139,19 @@ export function appendBlueskyLinkLabel(input: {
   const rawLabel = input.label?.trim() || blueskyFlowLinkLabel(input.language);
   const label = graphemeLength(rawLabel) <= max ? rawLabel : truncateGraphemes(rawLabel, max, '');
   const cleanBody = input.body.trim();
-  const available = max - graphemeLength(label) - graphemeLength(separator);
+  const rawTitle = input.title?.trim() ?? '';
+  const baseAvailable = max - graphemeLength(label) - graphemeLength(separator);
+
+  const titleAllowance = rawTitle
+    ? Math.max(0, baseAvailable - graphemeLength(separator))
+    : 0;
+  const title =
+    rawTitle && titleAllowance > 0
+      ? graphemeLength(rawTitle) <= titleAllowance
+        ? rawTitle
+        : truncateAtWord(rawTitle, titleAllowance)
+      : '';
+  const available = baseAvailable - (title ? graphemeLength(title) + graphemeLength(separator) : 0);
 
   const body =
     cleanBody && available > 0
@@ -141,24 +160,58 @@ export function appendBlueskyLinkLabel(input: {
         : truncateAtWord(cleanBody, available)
       : '';
 
-  const prefix = body ? `${body}${separator}` : '';
+  const content = [title, body].filter(Boolean).join(separator);
+  const prefix = content ? `${content}${separator}` : '';
   const text = `${prefix}${label}`;
   const facet = linkFacet(prefix, label, input.url.trim());
 
   return {
     text,
-    body,
+    body: content,
+    title,
     label,
     facets: facet ? [facet] : [],
-    truncated: Boolean(cleanBody) && body !== cleanBody,
+    truncated:
+      (Boolean(cleanBody) && body !== cleanBody) ||
+      (Boolean(rawTitle) && title !== rawTitle),
   };
 }
 
 /** Fit card-only copy into the post limit without adding a text link. */
 export function fitBlueskyPostText(
   body: string,
-  max = BLUESKY_MAX_GRAPHEMES
+  max = BLUESKY_MAX_GRAPHEMES,
+  title?: string | null
 ): { text: string; body: string; truncated: boolean } {
+  const cleanTitle = title?.trim() ?? '';
+  const separator = '\n\n';
+
+  if (cleanTitle) {
+    const titleAllowance = Math.max(0, max - graphemeLength(separator));
+    const titleText =
+      graphemeLength(cleanTitle) <= titleAllowance
+        ? cleanTitle
+        : truncateAtWord(cleanTitle, titleAllowance);
+    const available =
+      max - graphemeLength(titleText) - (titleText ? graphemeLength(separator) : 0);
+    const cleanBody = body.trim();
+    const bodyText =
+      cleanBody && available > 0
+        ? graphemeLength(cleanBody) <= available
+          ? cleanBody
+          : truncateAtWord(cleanBody, available)
+        : '';
+    const content = [titleText, bodyText].filter(Boolean).join(separator);
+
+    return {
+      text: content,
+      body: content,
+      truncated:
+        (Boolean(cleanBody) && bodyText !== cleanBody) ||
+        (Boolean(cleanTitle) && titleText !== cleanTitle),
+    };
+  }
+
   const clean = body.trim();
   if (!clean) return { text: '', body: '', truncated: false };
   if (graphemeLength(clean) <= max) {
