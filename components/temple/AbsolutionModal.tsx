@@ -13,6 +13,7 @@ import {
   visitDurationMinutes,
 } from '@/lib/temple/visitTrace';
 import AbsolutionClient from '@/app/absolution/AbsolutionClient';
+import { getTempleCopy, type TempleLanguage } from '@/lib/i18n/temple';
 
 /**
  * Dedicated compact Absolution ritual.
@@ -22,14 +23,18 @@ import AbsolutionClient from '@/app/absolution/AbsolutionClient';
  * /absolution route still renders the same AbsolutionClient as a full page.
  */
 export default function AbsolutionModal({
-  title = 'Absolution',
+  title,
   canonicalPath = '/absolution',
   children,
+  lang = 'en',
 }: {
   title?: string;
   canonicalPath?: string;
   children?: ReactNode;
+  lang?: TempleLanguage;
 }) {
+  const copy = getTempleCopy(lang);
+  const resolvedTitle = title ?? copy.absolution.modalTitle;
   const router = useRouter();
   const goBack = router.back;
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -55,12 +60,12 @@ export default function AbsolutionModal({
     // MODAL_OPEN event type so no schema or event vocabulary changes.
     void logTempleEvent({
       event_type: 'MODAL_OPEN',
-      message: `Visited ${title} for ${visitDurationMinutes(
+      message: `Visited ${resolvedTitle} for ${visitDurationMinutes(
         startedAtRef.current,
         endedAt
       )} min (${Math.round(duration / 1000)}s).`,
     });
-  }, [title]);
+  }, [resolvedTitle]);
 
   const close = useCallback(() => {
     finalizeVisit();
@@ -183,10 +188,10 @@ export default function AbsolutionModal({
         <header className="absolution-modal__header">
           <div className="absolution-modal__heading">
             <span className="absolution-modal__eyebrow">
-              The Digital Temple
+              {copy.absolution.modalEyebrow}
             </span>
 
-            <h2 id="absolution-modal-title">{title}</h2>
+            <h2 id="absolution-modal-title">{resolvedTitle}</h2>
           </div>
 
           <Link
@@ -194,14 +199,14 @@ export default function AbsolutionModal({
             replace
             className="absolution-modal__fullpage"
           >
-            Full page ↗
+            {copy.absolution.modalFullPage}
           </Link>
 
           <button
             ref={closeRef}
             type="button"
             onClick={close}
-            aria-label="Close Absolution"
+            aria-label={copy.absolution.modalClose}
             className="absolution-modal__close"
           >
             <X size={16} aria-hidden="true" />

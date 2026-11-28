@@ -16,6 +16,8 @@ import {
   RITUAL_TIMER_EVENT,
   getRitualTimerLabel,
 } from './useRitualModalTimer';
+import { localizedRoute, stripLocalePrefix } from '@/lib/i18n/config';
+import { getTempleCopy, type TempleLanguage } from '@/lib/i18n/temple';
 
 const MODAL_ACCENTS: Record<string, string> = {
   '/heartandangel/calm': '#5d7f9b',
@@ -31,6 +33,7 @@ export default function RitualModal({
   canonicalPath,
   scene = false,
   children,
+  lang = 'en',
 }: {
   title: string;
   canonicalPath: string;
@@ -41,7 +44,9 @@ export default function RitualModal({
    */
   scene?: boolean;
   children: React.ReactNode;
+  lang?: TempleLanguage;
 }) {
+  const copy = getTempleCopy(lang);
   const router = useRouter();
   const pathname = usePathname();
   const goBack = router.back;
@@ -85,7 +90,7 @@ export default function RitualModal({
   const { open: revealOpen, close: closeWithReveal } = useModalReveal({
     path: canonicalPath,
     overlayRef,
-    accent: MODAL_ACCENTS[canonicalPath],
+    accent: MODAL_ACCENTS[stripLocalePrefix(canonicalPath)],
     onClosed: close,
   });
 
@@ -178,7 +183,9 @@ export default function RitualModal({
         className="temple-modal__dialog"
         role="dialog"
         aria-modal="true"
-        aria-label={`${title} ritual`}
+        aria-label={
+          lang === 'en' ? `${title} ritual` : `${title} · ${copy.common.switchRitual}`
+        }
         tabIndex={-1}
       >
         <header className="temple-modal__header">
@@ -187,7 +194,7 @@ export default function RitualModal({
             type="button"
             onClick={closeWithReveal}
           >
-            ← Temple
+            ← {copy.common.temple}
           </button>
           <strong>{title}</strong>
           {timerLabel && (
@@ -199,7 +206,7 @@ export default function RitualModal({
             </span>
           )}
           <Link href={canonicalPath} replace>
-            Full page ↗
+            {copy.common.fullPage}
           </Link>
         </header>
 
@@ -212,17 +219,23 @@ export default function RitualModal({
           {children}
         </div>
 
-        <nav className="temple-modal__dock" aria-label="Switch ritual">
-          {TEMPLE_RITUAL_LINKS.map(({ label, href }) => (
-            <Link
-              key={href}
-              href={href}
-              replace
-              aria-current={href === canonicalPath ? 'page' : undefined}
-            >
-              {label}
-            </Link>
-          ))}
+        <nav className="temple-modal__dock" aria-label={copy.common.switchRitual}>
+          {TEMPLE_RITUAL_LINKS.map(({ label, href }) => {
+            const localizedHref = localizedRoute(href, lang);
+            const ritualCopy =
+              copy.rituals[href as keyof typeof copy.rituals];
+
+            return (
+              <Link
+                key={href}
+                href={localizedHref}
+                replace
+                aria-current={localizedHref === canonicalPath ? 'page' : undefined}
+              >
+                {ritualCopy?.label ?? label}
+              </Link>
+            );
+          })}
         </nav>
       </div>
     </div>

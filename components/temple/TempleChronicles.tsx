@@ -26,7 +26,19 @@ import {
   readPublicIdentityPreference,
   writePublicIdentityPreference,
 } from '@/lib/temple/publicIdentity';
+import {
+  getTempleCopy,
+  templeRitualAction,
+  templeRitualLabel,
+  type TempleLanguage,
+} from '@/lib/i18n/temple';
 import styles from '@/app/temple/temple.module.css';
+
+const TIME_LOCALES: Record<TempleLanguage, string> = {
+  en: 'en-GB',
+  ru: 'ru-RU',
+  de: 'de-DE',
+};
 
 type IconComponent = React.ComponentType<{
   size?: number;
@@ -58,13 +70,13 @@ function visualsFor(event: TempleChronicleEvent) {
   );
 }
 
-function formatEventTime(iso: string): string {
+function formatEventTime(iso: string, lang: TempleLanguage): string {
   const date = new Date(iso);
 
   if (Number.isNaN(date.getTime())) return '';
 
   // Fixed UTC output keeps server and client HTML identical.
-  return new Intl.DateTimeFormat('en-GB', {
+  return new Intl.DateTimeFormat(TIME_LOCALES[lang], {
     hour: '2-digit',
     minute: '2-digit',
     hour12: false,
@@ -72,12 +84,21 @@ function formatEventTime(iso: string): string {
   }).format(date);
 }
 
-function EventRow({ event }: { event: TempleChronicleEvent }) {
+function EventRow({
+  event,
+  lang,
+}: {
+  event: TempleChronicleEvent;
+  lang: TempleLanguage;
+}) {
   const visuals = visualsFor(event);
   const Icon = visuals.icon;
+  const ritualLabel = templeRitualLabel(lang, event.ritual) || event.ritualLabel;
+  const description =
+    lang === 'en' ? event.description : templeRitualAction(lang, event.ritual);
   const fullText = [
-    event.ritualLabel,
-    event.description,
+    ritualLabel,
+    description,
     event.visitor ?? null,
   ]
     .filter(Boolean)
@@ -99,9 +120,9 @@ function EventRow({ event }: { event: TempleChronicleEvent }) {
 
       <span className={styles.chronicleEventBody}>
         <span className={styles.chronicleEventRitual}>
-          {event.ritualLabel}
+          {ritualLabel}
         </span>
-        <span className={styles.chronicleEventText}>{event.description}</span>
+        <span className={styles.chronicleEventText}>{description}</span>
         {event.visitor && (
           <span className={styles.chronicleEventVisitor}>
             · {event.visitor}
@@ -113,19 +134,25 @@ function EventRow({ event }: { event: TempleChronicleEvent }) {
         dateTime={event.occurredAt}
         className={styles.chronicleEventTime}
       >
-        {formatEventTime(event.occurredAt)}
+        {formatEventTime(event.occurredAt, lang)}
       </time>
     </li>
   );
 }
 
-function DayGroup({ day }: { day: TempleChronicleDay }) {
+function DayGroup({
+  day,
+  lang,
+}: {
+  day: TempleChronicleDay;
+  lang: TempleLanguage;
+}) {
   return (
     <section className={styles.chronicleDay} aria-label={day.label}>
       <h4 className={styles.chronicleDayTitle}>{day.label}</h4>
       <ol className={styles.chronicleList}>
         {day.events.map((event) => (
-          <EventRow key={event.id} event={event} />
+          <EventRow key={event.id} event={event} lang={lang} />
         ))}
       </ol>
     </section>
@@ -134,9 +161,12 @@ function DayGroup({ day }: { day: TempleChronicleDay }) {
 
 export default function TempleChronicles({
   initialAggregates = null,
+  lang = 'en',
 }: {
   initialAggregates?: TemplePublicAggregates | null;
+  lang?: TempleLanguage;
 }) {
+  const copy = getTempleCopy(lang).chronicles;
   const {
     events,
     aggregates,
@@ -155,8 +185,8 @@ export default function TempleChronicles({
   }, []);
 
   const days = useMemo(
-    () => groupTempleChronicleEvents(events),
-    [events]
+    () => groupTempleChronicleEvents(events, TIME_LOCALES[lang]),
+    [events, lang]
   );
 
   const memory = aggregates ?? initialAggregates;
@@ -176,15 +206,13 @@ export default function TempleChronicles({
     <div className={styles.chronicleBody}>
       <section
         className={styles.statGrid}
-        aria-label="Temple memory in the last 30 days"
+        aria-label={copy.memoryAria}
       >
         <div className={styles.stat}>
           <Activity size={18} aria-hidden="true" />
           <span className={styles.statValue}>{completedRituals}</span>
-          <span className={styles.statLabel}>Rituals kept</span>
-          <span className={styles.statNote}>
-            In the last 30 days
-          </span>
+          <span className={styles.statLabel}>{copy.ritualsKept}</span>
+          <span className={styles.statNote}>{copy.last30Days}</span>
         </div>
 
         <div className={styles.stat}>
@@ -194,19 +222,15 @@ export default function TempleChronicles({
             aria-hidden="true"
           />
           <span className={styles.statValue}>{vigilSparks}</span>
-          <span className={styles.statLabel}>Vigil sparks</span>
-          <span className={styles.statNote}>
-            Shared heart, last 30 days
-          </span>
+          <span className={styles.statLabel}>{copy.vigilSparks}</span>
+          <span className={styles.statNote}>{copy.sharedHeart30}</span>
         </div>
 
         <div className={styles.stat}>
           <Users size={18} aria-hidden="true" />
           <span className={styles.statValue}>{namedVisitors}</span>
-          <span className={styles.statLabel}>Named pilgrims</span>
-          <span className={styles.statNote}>
-            Only visitors who chose to be named
-          </span>
+          <span className={styles.statLabel}>{copy.namedPilgrims}</span>
+          <span className={styles.statNote}>{copy.onlyNamed}</span>
         </div>
       </section>
 
@@ -219,9 +243,7 @@ export default function TempleChronicles({
           }
           aria-hidden="true"
         />
-        {live
-          ? 'The chronicle is live.'
-          : 'The chronicle refreshes as the Temple changes.'}
+        {live ? copy.live : copy.refreshing}
       </p>
 
       <label className={styles.chronicleIdentity}>
@@ -230,42 +252,37 @@ export default function TempleChronicles({
           checked={publicIdentity}
           onChange={handleIdentityToggle}
         />
-        <span>
-          Show my name beside future rituals. Off by default.
-        </span>
+        <span>{copy.identityToggle}</span>
       </label>
 
       {status === 'stale' && events.length > 0 && (
         <p className={styles.chronicleNotice} role="status">
-          Showing the entries already received. The chronicle will catch up
-          shortly.
+          {copy.stale}
         </p>
       )}
 
       {status === 'error' && events.length === 0 && (
         <p className={styles.chronicleEmpty} role="status">
-          The chronicle is resting for a moment. Please try again shortly.
+          {copy.resting}
         </p>
       )}
 
       {status === 'loading' && events.length === 0 && (
         <p className={styles.chronicleEmpty} role="status">
-          Opening the chronicle…
+          {copy.opening}
         </p>
       )}
 
       {status !== 'loading' &&
         status !== 'error' &&
         events.length === 0 && (
-          <p className={styles.chronicleEmpty}>
-            The chronicle is still empty. The first ritual will open it.
-          </p>
+          <p className={styles.chronicleEmpty}>{copy.empty}</p>
         )}
 
       {days.length > 0 && (
         <div className={styles.chronicleTimeline}>
           {days.map((day) => (
-            <DayGroup key={day.key} day={day} />
+            <DayGroup key={day.key} day={day} lang={lang} />
           ))}
         </div>
       )}
@@ -277,14 +294,13 @@ export default function TempleChronicles({
           onClick={() => void loadMore()}
           disabled={loadingMore}
         >
-          {loadingMore ? 'Reading older entries…' : 'Read older entries'}
+          {loadingMore ? copy.readingOlder : copy.readOlder}
         </button>
       )}
 
       {error && events.length > 0 && status !== 'stale' && (
         <p className={styles.chronicleNotice} role="status">
-          The newest entries are still on their way. The older ones remain
-          here.
+          {copy.newestOnWay}
         </p>
       )}
     </div>

@@ -38,6 +38,16 @@ describe('localised section routing', () => {
     expect(languageAlternates('journal')).not.toHaveProperty('de');
   });
 
+  it('treats the Temple as one section with real RU and DE subroutes', () => {
+    expect(SECTION_LANGUAGES.temple).toEqual(['en', 'ru', 'de']);
+    expect(languageAlternates('temple')).toEqual({
+      'x-default': '/temple',
+      en: '/temple',
+      ru: '/ru/temple',
+      de: '/de/temple',
+    });
+  });
+
   it('keeps English unprefixed and prefixes every other language', () => {
     for (const section of SECTIONS) {
       expect(localizedPath(section, 'en')).toBe(SECTION_PATHS[section]);

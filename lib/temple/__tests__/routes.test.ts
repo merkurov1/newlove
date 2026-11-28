@@ -30,6 +30,16 @@ describe('Temple route classification', () => {
     expect(isTelegramNavigationHidden('/temple/support')).toBe(true);
   });
 
+  it('applies the same immersive classification to localized Temple routes', () => {
+    expect(isImmersiveRoute('/ru/temple')).toBe(true);
+    expect(isImmersiveRoute('/de/vigil')).toBe(true);
+    expect(isRitualRoute('/ru/absolution')).toBe(true);
+    expect(isTelegramNavigationHidden('/de/cast')).toBe(true);
+    expect(isTempleAudioRoute('/ru/temple/support')).toBe(true);
+    expect(isTempleAudioRoute('/de/heartandangel/letitgo')).toBe(true);
+    expect(isImmersiveRoute('/ru/journal')).toBe(false);
+  });
+
   it('keeps the shared Temple audio across every ritual route', () => {
     expect(isTempleAudioRoute('/temple')).toBe(true);
     expect(isTempleAudioRoute('/temple/support')).toBe(true);

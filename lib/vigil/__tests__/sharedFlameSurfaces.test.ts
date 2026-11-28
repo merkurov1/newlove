@@ -16,6 +16,7 @@ describe('shared Vigil flame surface contract', () => {
   const experience = read('app/vigil/VigilExperience.tsx');
   const publicState = read('lib/vigil/publicState.ts');
   const stateRoute = read('app/api/vigil/state/route.ts');
+  const dictionary = read('lib/i18n/temple.ts');
 
   it('makes /api/vigil/state the shared authoritative source', () => {
     expect(stateRoute).toContain('getVigilPublicState');
@@ -85,14 +86,16 @@ describe('shared Vigil flame surface contract', () => {
     expect(publicState).toContain('METRICS_VIEW');
     expect(publicState).toContain('buildVigilMetrics');
     expect(home).toContain('lifetimeTotal');
-    expect(home).toContain('formatVigilLifetimeLabel');
+    expect(home).toContain('copy.templeHome.lifetimeSparks');
     expect(controller).toContain('lifetimeTotal');
-    expect(experience).toContain('formatVigilLifetimeLabel');
+    expect(experience).toContain('lifetimeTotal');
+    expect(dictionary).toContain('lifetimeSparks');
   });
 
   it('confirms success only after the server response', () => {
-    expect(home).toContain('added to the shared heart');
-    expect(controller).toContain('added to the shared heart');
+    expect(home).toContain('copy.templeHome.sparkReceived');
+    expect(controller).toContain('messages.success');
     expect(experience).toContain('vigil-success');
+    expect(dictionary).toContain('added to the shared heart');
   });
 });

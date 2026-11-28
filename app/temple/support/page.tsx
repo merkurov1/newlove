@@ -1,21 +1,9 @@
 import type { Metadata } from 'next';
 import TempleSupportClient from './TempleSupportClient';
+import { templeSupportMetadata } from '@/lib/i18n/templeSeo';
 
-const SUPPORT_URL = 'https://www.merkurov.love/temple/support';
-
-export const metadata: Metadata = {
-  title: 'Support the Temple — Digital Temple',
-  description:
-    'Choose an amount and continue to secure checkout for the Digital Temple.',
-  alternates: {
-    canonical: SUPPORT_URL,
-  },
-  robots: {
-    index: false,
-    follow: false,
-  },
-};
+export const metadata: Metadata = templeSupportMetadata('en');
 
 export default function TempleSupportPage() {
-  return <TempleSupportClient />;
+  return <TempleSupportClient lang="en" />;
 }

@@ -96,6 +96,23 @@ describe('Telegram navigation route model', () => {
     );
   });
 
+  it('keeps the selected locale in Temple navigation and active state', () => {
+    const ru = resolveTelegramNavigation('/ru/temple');
+    const de = resolveTelegramNavigation('/de/cast');
+
+    expect(ru.activeHref).toBe('/ru/temple');
+    expect(ru.title).toBe('Храм');
+    expect(
+      ru.groups.flatMap((group) => group.links.map((link) => link.href))
+    ).toEqual(expect.arrayContaining(['/ru/temple', '/ru/heartandangel/calm']));
+
+    expect(de.activeHref).toBe('/de/cast');
+    expect(de.title).toBe('Tempel');
+    expect(
+      de.groups.flatMap((group) => group.links.map((link) => link.label))
+    ).toContain('Loslassen');
+  });
+
   it('marks Temple home active on nested Temple routes', () => {
     expect(resolveTelegramNavigation('/temple').activeHref).toBe(TELEGRAM_NAV_TEMPLE_HREF);
     expect(resolveTelegramNavigation('/temple/whispers').activeHref).toBe(TELEGRAM_NAV_TEMPLE_HREF);

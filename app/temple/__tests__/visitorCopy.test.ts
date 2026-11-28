@@ -19,6 +19,7 @@ const VISITOR_FILES = [
   'components/temple/AddToHomePrompt.tsx',
   'components/temple/RitualModal.tsx',
   'components/temple/TempleChronicles.tsx',
+  'lib/i18n/temple.ts',
 ];
 
 /**
@@ -65,10 +66,17 @@ describe('Temple visitor copy inventory', () => {
       path.join(ROOT, 'components/temple/TempleChronicles.tsx'),
       'utf8'
     );
+    const dictionary = fs.readFileSync(
+      path.join(ROOT, 'lib/i18n/temple.ts'),
+      'utf8'
+    );
 
-    expect(temple).toContain('Your visit stays with the Temple');
-    expect(temple).toContain('No traces yet. The first ritual will leave a mark.');
-    expect(chronicles).toContain('The chronicle is still empty.');
-    expect(chronicles).toContain('Rituals kept');
+    expect(temple).toContain('copy.templeHome.visitStays');
+    expect(temple).toContain('copy.templeHome.chronicleEmpty');
+    expect(chronicles).toContain('copy.empty');
+    expect(dictionary).toContain('Your visit stays with the Temple');
+    expect(dictionary).toContain('No traces yet. The first ritual will leave a mark.');
+    expect(dictionary).toContain('The chronicle is still empty.');
+    expect(dictionary).toContain('Rituals kept');
   });
 });

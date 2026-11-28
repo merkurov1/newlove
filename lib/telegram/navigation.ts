@@ -13,6 +13,19 @@
  */
 
 import { TEMPLE_RITUAL_LINKS } from '@/lib/temple/ritualMenu';
+import {
+  DEFAULT_LANGUAGE,
+  languageFromPathname,
+  localizedRoute,
+  type Language,
+} from '@/lib/i18n/config';
+import { getTempleCopy, type TempleLanguage } from '@/lib/i18n/temple';
+
+/** The Temple navigation only has real RU and DE variants. */
+function templeNavigationLanguage(pathname: string): TempleLanguage {
+  const language = languageFromPathname(pathname);
+  return language === 'ru' || language === 'de' ? language : 'en';
+}
 
 export const TELEGRAM_NAV_WORLD_HREF = '/heartandangel/world';
 export const TELEGRAM_NAV_TEMPLE_HREF = '/temple';
@@ -190,7 +203,12 @@ export function isTelegramFlowRoute(pathname: string): boolean {
 }
 
 export function isTelegramTempleRoute(pathname: string): boolean {
-  const current = normalizeTelegramNavigationPath(pathname);
+  const language = templeNavigationLanguage(pathname);
+  const current = normalizeTelegramNavigationPath(
+    language === 'en'
+      ? pathname
+      : pathname.replace(new RegExp(`^/${language}(?=/|$)`), '') || '/'
+  );
 
   return ['/temple', '/vigil', '/cast', '/absolution', '/tribute', '/heartandangel'].some(
     (route) => current === route || current.startsWith(`${route}/`)
@@ -268,29 +286,114 @@ export function resolveTelegramNavigationContext(pathname: string): TelegramNavi
   return isTelegramFlowRoute(pathname) ? 'flow' : 'temple';
 }
 
-function matchesLink(pathname: string, link: TelegramNavigationLink): boolean {
-  return [link.href, ...(link.match ?? [])].some((route) => isRouteOrChild(pathname, route));
+function matchesLink(
+  pathname: string,
+  link: TelegramNavigationLink,
+  language: Language
+): boolean {
+  return [link.href, ...(link.match ?? [])].some(
+    (route) =>
+      isRouteOrChild(pathname, route) ||
+      isRouteOrChild(pathname, localizedRoute(route, language))
+  );
 }
 
 export function findActiveTelegramNavigationHref(
   pathname: string,
   definition: NavigationDefinition
 ): string | null {
+  const language = templeNavigationLanguage(pathname);
+
   for (const group of definition.groups) {
     for (const link of group.links) {
-      if (matchesLink(pathname, link)) return link.href;
+      if (matchesLink(pathname, link, language)) return link.href;
     }
   }
 
   return null;
 }
 
+function localizeTempleLink(
+  link: TelegramNavigationLink,
+  language: TempleLanguage
+): TelegramNavigationLink {
+  if (language === 'en') return link;
+
+  const copy = getTempleCopy(language);
+  const ritual = copy.rituals[link.href as keyof typeof copy.rituals];
+
+  if (ritual) {
+    return {
+      ...link,
+      href: localizedRoute(link.href, language),
+      label: ritual.label,
+      description: ritual.descriptor,
+    };
+  }
+
+  if (link.href === '/temple') {
+    return {
+      ...link,
+      href: localizedRoute(link.href, language),
+      label: copy.common.temple,
+      description: copy.telegramNav.templeDescription,
+    };
+  }
+
+  if (link.href === '/heartandangel/world') {
+    // World has no localized page yet: keep the working English route and
+    // localize only the label, instead of advertising a URL that 404s.
+    return {
+      ...link,
+      label: copy.common.world,
+      description: copy.telegramNav.worldDescription,
+    };
+  }
+
+  return link;
+}
+
 export function resolveTelegramNavigation(pathname: string): TelegramNavigationModel {
   const context = resolveTelegramNavigationContext(pathname);
+  const language = templeNavigationLanguage(pathname);
   const definition = context === 'flow' ? FLOW_NAVIGATION : TEMPLE_NAVIGATION;
+  const canonicalActive = findActiveTelegramNavigationHref(pathname, definition);
+
+  if (language === DEFAULT_LANGUAGE) {
+    return {
+      ...definition,
+      activeHref: canonicalActive,
+    };
+  }
+
+  const copy = getTempleCopy(language);
+  const groups = definition.groups.map((group) => ({
+    ...group,
+    label:
+      context === 'temple'
+        ? group.id === 'place'
+          ? copy.telegramNav.place
+          : copy.telegramNav.rituals
+        : group.label,
+    links:
+      context === 'temple'
+        ? group.links.map((link) => localizeTempleLink(link, language))
+        : group.links,
+  }));
 
   return {
     ...definition,
-    activeHref: findActiveTelegramNavigationHref(pathname, definition),
+    triggerLabel:
+      context === 'temple' ? copy.telegramNav.title : definition.triggerLabel,
+    triggerAriaLabel:
+      context === 'temple' ? copy.telegramNav.open : definition.triggerAriaLabel,
+    eyebrow: context === 'temple' ? copy.common.heartAndAngel : definition.eyebrow,
+    title: context === 'temple' ? copy.telegramNav.title : definition.title,
+    note: context === 'temple' ? copy.telegramNav.note : definition.note,
+    groups,
+    activeHref:
+      canonicalActive && context === 'temple'
+        ? localizedRoute(canonicalActive, language)
+        : canonicalActive,
   };
 }

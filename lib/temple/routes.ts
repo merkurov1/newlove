@@ -1,3 +1,5 @@
+import { stripLocalePrefix } from '@/lib/i18n/config';
+
 /**
  * Shared route classification for the Temple / Heart & Angel shell.
  *
@@ -47,7 +49,9 @@ export const CUSTOM_FOOTER_ROUTES = [
 ] as const;
 
 export function normalizeRoute(pathname: string): string {
-  return pathname.replace(/\/$/, '') || '/';
+  // Locale prefixes (/ru, /de, …) are a presentation detail. Route
+  // classification must behave identically for /temple and /ru/temple.
+  return stripLocalePrefix(pathname).replace(/\/$/, '') || '/';
 }
 
 /**

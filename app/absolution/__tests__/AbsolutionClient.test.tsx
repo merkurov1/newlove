@@ -263,4 +263,26 @@ describe('Absolution ceremony and trace status', () => {
       screen.queryByRole('link', { name: /Back to Temple/i })
     ).not.toBeInTheDocument();
   });
+
+  it('renders the Russian ritual and certificate controls', () => {
+    render(<AbsolutionClient lang="ru" />);
+
+    expect(screen.getByRole('heading', { name: 'ОТПУЩЕНИЕ' })).toBeInTheDocument();
+    expect(screen.getByText('Бремя, которое вы отпускаете')).toBeInTheDocument();
+    expect(screen.getByText(/Приватно по замыслу/)).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /ПОЛУЧИТЬ ОТПУЩЕНИЕ/ })
+    ).toBeInTheDocument();
+  });
+
+  it('renders the German ritual without English system copy', () => {
+    render(<AbsolutionClient lang="de" />);
+
+    expect(screen.getByRole('heading', { name: 'ABSOLUTION' })).toBeInTheDocument();
+    expect(screen.getByText('Ihre Last, die Sie loslassen')).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /ABSOLUTION EMPFANGEN/ })
+    ).toBeInTheDocument();
+    expect(screen.queryByText('Your Burden to Release')).not.toBeInTheDocument();
+  });
 });

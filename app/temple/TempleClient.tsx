@@ -41,7 +41,6 @@ import { sendTempleAnalyticsEvent } from '@/lib/temple/analyticsClient';
 import { consumeLeftWithoutTrace } from '@/lib/temple/visitTrace';
 import { TEMPLE_RITUAL_LINKS } from '@/lib/temple/ritualMenu';
 import { TEMPLE_HOME_ASSETS } from '@/lib/temple/homeAssets';
-import { formatVigilLifetimeLabel } from '@/lib/vigil/analytics';
 import { resolveTempleHeartGlow } from './heartGlow';
 import {
   VIGIL_COOLDOWN_MS,
@@ -52,6 +51,17 @@ import { VIGIL_CANONICAL_HEART_ID } from '@/lib/vigil/heart';
 import { useVigilSupporters } from '@/hooks/useVigilSupporters';
 import useTempleIdentity from '@/hooks/useTempleIdentity';
 import { useTempleFeed } from '@/hooks/useTempleFeed';
+import SectionLanguageSwitcher from '@/components/i18n/SectionLanguageSwitcher';
+import HtmlLanguage from '@/components/i18n/HtmlLanguage';
+import {
+  localizedRoute,
+  localizedTemplePath,
+  stripLocalePrefix,
+} from '@/lib/i18n/config';
+import {
+  getTempleCopy,
+  type TempleLanguage,
+} from '@/lib/i18n/temple';
 import { supabase } from '@/lib/supabase-browser';
 import {
   TEMPLE_TRACE_LIMIT,
@@ -190,42 +200,44 @@ interface TemplePost {
   accent?: string;
 }
 
-function getEventVisuals(eventType: string) {
+function getEventVisuals(eventType: string, copy: ReturnType<typeof getTempleCopy>) {
+  const labels = copy.traceActions;
+
   switch (eventType?.toUpperCase()) {
     case 'VIGIL':
     case 'VIGIL_SPARK':
       return {
         icon: Flame,
         accent: '#b77c1f',
-        label: 'Vigil',
+        label: labels.VIGIL_LABEL,
       };
 
     case 'ASH':
       return {
         icon: Trash2,
         accent: '#a24c55',
-        label: 'Let It Go',
+        label: labels.ASH_LABEL,
       };
 
     case 'CAST':
       return {
         icon: Compass,
         accent: '#5f699f',
-        label: 'Cast',
+        label: labels.CAST_LABEL,
       };
 
     case 'ABSOLUTION':
       return {
         icon: ShieldCheck,
         accent: '#4f7a58',
-        label: 'Absolution',
+        label: labels.ABSOLUTION_LABEL,
       };
 
     case 'TRIBUTE':
       return {
         icon: Heart,
         accent: '#a9752c',
-        label: 'Tribute',
+        label: labels.TRIBUTE_LABEL,
       };
 
     case 'HEARTANDANGEL':
@@ -234,21 +246,21 @@ function getEventVisuals(eventType: string) {
       return {
         icon: Moon,
         accent: '#7d62a1',
-        label: 'Calm',
+        label: labels.CALM_LABEL,
       };
 
     case 'WHISPER':
       return {
         icon: Sparkles,
         accent: '#9a7437',
-        label: 'Whisper',
+        label: labels.WHISPER_LABEL,
       };
 
     default:
       return {
         icon: Radio,
         accent: '#85786b',
-        label: eventType || 'Log',
+        label: eventType || labels.LOG_LABEL,
       };
   }
 }
@@ -259,39 +271,33 @@ function getEventVisuals(eventType: string) {
  * display wording, so unknown future rituals still read as a kept ritual
  * rather than being mislabelled as navigation.
  */
-const TEMPLE_TRACE_ACTIONS: Record<string, string> = {
-  VIGIL: 'Lit the Vigil heart',
-  VIGIL_SPARK: 'Sent a Vigil spark',
-  ASH: 'Released a burden',
-  CAST: 'Cast an archetype',
-  ABSOLUTION: 'Received absolution',
-  TRIBUTE: 'Offered a Tribute',
-  MEDITATION: 'Found calm',
-  SILENCE: 'Kept silence',
-  HEARTANDANGEL: 'Held the heart',
-  WHISPER: 'Left a whisper',
-};
-
-function getTraceAction(type: string) {
-  return TEMPLE_TRACE_ACTIONS[type.toUpperCase()] ?? 'Kept a ritual';
+function getTraceAction(type: string, copy: ReturnType<typeof getTempleCopy>) {
+  return copy.traceActions[type.toUpperCase()] ?? copy.traceActions.DEFAULT;
 }
 
-function formatTime(iso?: string) {
+const TIME_LOCALES: Record<TempleLanguage, string> = {
+  en: 'en-GB',
+  ru: 'ru-RU',
+  de: 'de-DE',
+};
+
+function formatTime(iso: string | undefined, language: TempleLanguage) {
   if (!iso) return '';
 
   const d = new Date(iso);
 
   if (isNaN(d.getTime())) return '';
 
-  // Stable UTC output keeps the server-rendered HTML identical to the first
+  // Fixed UTC output keeps the server-rendered HTML identical to the first
   // client render (no timezone/locale hydration difference) and matches the
   // UTC boundaries documented for the Chronicles window.
-  const date = new Intl.DateTimeFormat('en-GB', {
+  const locale = TIME_LOCALES[language];
+  const date = new Intl.DateTimeFormat(locale, {
     day: 'numeric',
     month: 'short',
     timeZone: 'UTC',
   }).format(d);
-  const time = new Intl.DateTimeFormat('en-GB', {
+  const time = new Intl.DateTimeFormat(locale, {
     hour: '2-digit',
     minute: '2-digit',
     hour12: false,
@@ -322,12 +328,22 @@ function ModalPortal({ children }: { children: React.ReactNode }) {
 
 export default function TempleClient({
   initialFeed = null,
+  lang = 'en',
 }: {
   /** Server-read feed so the seven traces are present in the first HTML. */
   initialFeed?: TempleFeedPayload | null;
+  lang?: TempleLanguage;
 }) {
+  const copy = getTempleCopy(lang);
   const pathname = usePathname();
+  const currentPath = stripLocalePrefix(pathname || '/');
   const router = useRouter();
+  const ritualHref = (path: string) => localizedRoute(path, lang);
+  const switchPaths = {
+    en: localizedTemplePath('sanctuary', 'en'),
+    ru: localizedTemplePath('sanctuary', 'ru'),
+    de: localizedTemplePath('sanctuary', 'de'),
+  } as const;
   const [isChroniclesOpen, setIsChroniclesOpen] = useState(false);
   const chroniclesDialogRef = useRef<HTMLDivElement>(null);
   const chroniclesCloseRef = useRef<HTMLButtonElement>(null);
@@ -381,24 +397,29 @@ export default function TempleClient({
         'WHISPER'
       ).toUpperCase();
 
-      const visuals = getEventVisuals(type);
+      const visuals = getEventVisuals(type, copy);
 
       // The public API already projects an allowlisted description. Keep a
       // local guard for older cached payloads: Absolution never exposes
       // confession text or a name.
       const isPublicIdentity =
         item.public_identity === true && type !== 'ABSOLUTION';
+      // Public trace descriptions are allowlisted system copy, never user
+      // content. On localized pages prefer the localized wording so a
+      // system row cannot mix languages.
       const description =
         type === 'ABSOLUTION'
-          ? 'Completed the Absolution ritual.'
-          : item.description || getTraceAction(type);
+          ? copy.traceActions.ABSOLUTION
+          : lang === 'en'
+            ? item.description || getTraceAction(type, copy)
+            : getTraceAction(type, copy);
 
       return {
         id: item.id ?? `${item.created_at}-${index}`,
         type,
         label: visuals.label,
         author: isPublicIdentity ? item.author || '' : '',
-        time: formatTime(item.created_at),
+        time: formatTime(item.created_at, lang),
         createdAt: item.created_at,
         content: description,
         audioUrl: item.audio_url || null,
@@ -406,7 +427,7 @@ export default function TempleClient({
         accent: visuals.accent,
       };
     });
-  }, [templeFeed]);
+  }, [copy, lang, templeFeed]);
 
   const loaded = feedStatus !== 'loading';
 
@@ -536,7 +557,7 @@ export default function TempleClient({
   }, [isAuthenticated]);
 
   useEffect(() => {
-    if (pathname !== '/temple') return;
+    if (currentPath !== '/temple') return;
 
     if (!consumeLeftWithoutTrace()) return;
 
@@ -545,7 +566,7 @@ export default function TempleClient({
     const timer = window.setTimeout(() => setLeftWithoutTrace(false), 8000);
 
     return () => window.clearTimeout(timer);
-  }, [pathname]);
+  }, [currentPath]);
 
   const hasVigilState =
     vigilStatus === 'ready' || vigilStatus === 'stale';
@@ -577,23 +598,23 @@ export default function TempleClient({
   const vigilRemaining = heartVisuals.remainingMs;
   const vigilLabel = !hasVigilState
     ? vigilStatus === 'error'
-      ? 'The Vigil is resting'
-      : 'The Vigil is waking…'
+      ? copy.templeHome.vigilResting
+      : copy.templeHome.vigilWaking
     : flameActive
       ? `${Math.floor(vigilRemaining / 3_600_000)}h ${Math.floor((vigilRemaining % 3_600_000) / 60_000)}m`
-      : 'Flame extinguished';
+      : copy.templeHome.flameExtinguished;
   const supporterLabel = hasVigilState
-    ? `${supporterCount} ${
-        supporterCount === 1 ? 'supporter' : 'supporters'
-      }`
-    : 'Vigil supporters';
+    ? supporterCount === 1
+      ? copy.templeHome.supporterOne
+      : copy.templeHome.supporterMany(supporterCount)
+    : copy.templeHome.vigilSupporters;
   const lifetimeLabel =
     analyticsAvailable && typeof lifetimeTotal === 'number'
-      ? formatVigilLifetimeLabel(lifetimeTotal)
+      ? copy.templeHome.lifetimeSparks(lifetimeTotal)
       : '';
   const vigilStateProblem =
     vigilStatus === 'stale' || vigilStatus === 'error'
-      ? vigilError || 'The count is catching up'
+      ? (lang === 'en' ? vigilError : null) || copy.templeHome.countCatchingUp
       : null;
 
   const cooldownRemainingMs = cooldownEndsAt
@@ -606,9 +627,9 @@ export default function TempleClient({
 
   const heartInstruction = isAuthenticated
     ? isOnCooldown
-      ? `Spark returns in ${cooldownLabel}`
-      : 'Tap to send a spark'
-    : 'Tap or hold the heart · Enter the Vigil';
+      ? copy.templeHome.sparkReturnsIn(cooldownLabel)
+      : copy.templeHome.tapToSpark
+    : copy.templeHome.tapOrHold;
 
   /**
    * A clicked amount is a complete instruction. It starts the existing secure
@@ -638,6 +659,7 @@ export default function TempleClient({
             typeof window !== 'undefined'
               ? window.location.search
               : null,
+          language: lang,
         });
 
         trackTributeCheckoutCreated(amount);
@@ -651,13 +673,13 @@ export default function TempleClient({
         console.error('Temple tribute checkout error:', error);
         setPendingAmount(null);
         setPaymentError(
-          error instanceof Error
+          lang === 'en' && error instanceof Error
             ? error.message
-            : 'The secure checkout could not be opened. Please try again.'
+            : copy.templeHome.checkoutError
         );
       }
     },
-    [pendingAmount]
+    [copy.templeHome.checkoutError, lang, pendingAmount]
   );
 
   const clearHeartHold = useCallback(() => {
@@ -668,9 +690,9 @@ export default function TempleClient({
 
     setSparkStatus((current) => (current === 'holding' ? 'idle' : current));
     setSparkMessage((current) =>
-      current === 'Keep holding to send your spark…' ? '' : current
+      current === copy.templeHome.keepHolding ? '' : current
     );
-  }, []);
+  }, [copy.templeHome.keepHolding]);
 
   const sendHeartSpark = useCallback(async () => {
     if (!isAuthenticated || sendingRef.current) return;
@@ -679,15 +701,15 @@ export default function TempleClient({
       setSparkStatus('cooldown');
       setSparkMessage(
         cooldownLabel
-          ? `Your next spark returns in ${cooldownLabel}.`
-          : 'Your next spark is still resting.'
+          ? copy.templeHome.nextSparkReturns(cooldownLabel)
+          : copy.templeHome.nextSparkResting
       );
       return;
     }
 
     sendingRef.current = true;
     setSparkStatus('sending');
-    setSparkMessage('Sending your spark…');
+    setSparkMessage(copy.templeHome.sendingSpark);
 
     try {
       const {
@@ -714,9 +736,9 @@ export default function TempleClient({
 
       if (response.status === 429) {
         const message =
-          typeof payload?.message === 'string' && payload.message
+          lang === 'en' && typeof payload?.message === 'string' && payload.message
             ? payload.message
-            : 'Your next spark is still resting.';
+            : copy.templeHome.nextSparkResting;
 
         setSparkStatus('cooldown');
         setSparkMessage(message);
@@ -725,9 +747,9 @@ export default function TempleClient({
 
       if (!response.ok) {
         throw new Error(
-          typeof payload?.error === 'string'
+          lang === 'en' && typeof payload?.error === 'string'
             ? payload.error
-            : 'The spark did not reach the heart. Please try again.'
+            : copy.templeHome.sparkFailed
         );
       }
 
@@ -735,7 +757,7 @@ export default function TempleClient({
       // trigger the refreshed statistics/flame. The cooldown starts on the
       // server; mirroring it here prevents a second same-session tap.
       setSparkStatus('sent');
-      setSparkMessage('Spark received · added to the shared heart');
+      setSparkMessage(copy.templeHome.sparkReceived);
       setCooldownEndsAt(Date.now() + VIGIL_COOLDOWN_MS);
 
       await Promise.allSettled([
@@ -748,12 +770,18 @@ export default function TempleClient({
         error instanceof Error ? error.message : error
       );
       setSparkStatus('error');
-      setSparkMessage('The spark could not be sent. Please try again.');
+      setSparkMessage(copy.templeHome.sparkFailed);
     } finally {
       sendingRef.current = false;
     }
   }, [
     cooldownLabel,
+    copy.templeHome.nextSparkResting,
+    copy.templeHome.nextSparkReturns,
+    copy.templeHome.sendingSpark,
+    copy.templeHome.sparkFailed,
+    copy.templeHome.sparkReceived,
+    lang,
     isAuthenticated,
     isOnCooldown,
     refreshFeed,
@@ -768,14 +796,14 @@ export default function TempleClient({
     }
 
     setSparkStatus('holding');
-    setSparkMessage('Keep holding to send your spark…');
+    setSparkMessage(copy.templeHome.keepHolding);
 
     holdTimerRef.current = window.setTimeout(() => {
       holdTimerRef.current = null;
       lastHoldAtRef.current = Date.now();
       void sendHeartSpark();
     }, 650);
-  }, [isAuthenticated, sendHeartSpark]);
+  }, [copy.templeHome.keepHolding, isAuthenticated, sendHeartSpark]);
 
   const handleHeartClick = useCallback(
     (event: React.MouseEvent<HTMLAnchorElement>) => {
@@ -843,15 +871,20 @@ export default function TempleClient({
   // Temple — so the ritual's own Send Spark button can own the native action
   // instead of leaving a stale "KEEP THE VIGIL" label on screen.
   const modalOpen = isChroniclesOpen;
-  const templeActionOwnsRoute = pathname === '/temple' && !modalOpen;
+  const templeActionOwnsRoute = currentPath === '/temple' && !modalOpen;
 
   useTelegramBottomButton({
-    text: 'KEEP THE VIGIL',
+    text:
+      lang === 'en'
+        ? 'KEEP THE VIGIL'
+        : lang === 'ru'
+          ? 'ПРОДОЛЖИТЬ БДЕНИЕ'
+          : 'VIGIL HALTEN',
     visible: isTelegramApp && templeActionOwnsRoute,
     enabled: hasVigilState,
     onClick: () => {
       hapticImpact('vigil');
-      router.push('/vigil');
+      router.push(ritualHref('/vigil'));
     },
   });
 
@@ -859,7 +892,10 @@ export default function TempleClient({
     <div
       className={`${styles.stage} temple-screen telegram-viewport-min`}
       data-temple-theme="light"
+      lang={lang}
+      dir="ltr"
     >
+      <HtmlLanguage lang={lang} />
       {/*
        * The supplied stained-glass photographs include a strip of studio wall
        * around the glass. The clip follows the arch of the artwork itself so
@@ -887,20 +923,22 @@ export default function TempleClient({
         <aside
           className={`${styles.rail} ${styles.railLeft}`}
           data-testid="temple-left-rail"
-          aria-label="Stained-glass Angel"
+          aria-label={copy.topbar.angelAlt}
         >
           <figure className={`${styles.panel} ${styles.panelLeft}`}>
             <Image
               data-testid="temple-left-panel"
               src={TEMPLE_HOME_ASSETS.left}
-              alt="Stained-glass Angel"
+              alt={copy.topbar.angelAlt}
               width={896}
               height={1200}
               sizes="(min-width: 1024px) 16rem, 32vw"
               className={styles.panelImage}
               priority
             />
-            <figcaption className={styles.panelCaption}>Angel</figcaption>
+            <figcaption className={styles.panelCaption}>
+              {copy.topbar.angelCaption}
+            </figcaption>
           </figure>
         </aside>
 
@@ -913,10 +951,10 @@ export default function TempleClient({
               <Link
                 href="/heartandangel/world"
                 className={styles.navLink}
-                aria-label="Back to World"
+                aria-label={copy.common.backToWorld}
               >
                 <span aria-hidden="true">←</span>
-                <span>World</span>
+                <span>{copy.common.world}</span>
               </Link>
             ) : (
               <span />
@@ -936,8 +974,23 @@ export default function TempleClient({
             )}
           </header>
 
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'flex-end',
+              padding: '0.35rem 0.25rem 0',
+            }}
+          >
+            <SectionLanguageSwitcher
+              section="temple"
+              currentLang={lang}
+              paths={switchPaths}
+              hint={copy.common.languageHint}
+            />
+          </div>
+
           <main className={styles.main}>
-            <section className={styles.hero} aria-label="The living heart">
+            <section className={styles.hero} aria-label={copy.templeHome.livingHeart}>
               {/*
                * The heart is set into an architectural niche rather than
                * placed on a card: an arched stone reveal, shallow fluting, a
@@ -956,7 +1009,7 @@ export default function TempleClient({
               </div>
 
               <RitualLink
-                href="/vigil"
+                href={ritualHref('/vigil')}
                 onClick={(event) => {
                   handleHeartClick(event);
                   hapticImpact('vigil');
@@ -976,9 +1029,9 @@ export default function TempleClient({
                 onContextMenu={(event) => {
                   if (isAuthenticated) event.preventDefault();
                 }}
-                aria-label={`Light the Vigil heart. ${
-                  lifetimeLabel ? `${lifetimeLabel}. ` : ''
-                }${supporterLabel} in the last 24 hours. ${vigilLabel}. ${heartInstruction}.`}
+                aria-label={copy.templeHome.heartAria(
+                  `${lifetimeLabel ? `${lifetimeLabel}. ` : ''}${supporterLabel}. ${vigilLabel}. ${heartInstruction}.`
+                )}
                 data-heart-auth={isAuthenticated ? 'authenticated' : 'anonymous'}
                 data-spark-status={sparkStatus}
                 className={styles.heartLink}
@@ -1027,7 +1080,7 @@ export default function TempleClient({
                     <Image
                       data-testid="temple-heart"
                       src={TEMPLE_HOME_ASSETS.heart}
-                      alt="Shared Temple heart"
+                      alt={copy.templeHome.heartAlt}
                       width={672}
                       height={672}
                       sizes="(min-width: 1024px) 13.5rem, 40vw"
@@ -1046,7 +1099,7 @@ export default function TempleClient({
                 </span>
 
                 <span className={styles.vigilCaption}>
-                  VIGIL · TAP THE HEART TO KEEP WATCH
+                  {copy.templeHome.vigilCaption}
                 </span>
 
                 <span className={styles.vigilMeta}>
@@ -1106,12 +1159,11 @@ export default function TempleClient({
               </RitualLink>
 
               <div className={styles.altarInscription}>
-                <p className={styles.eyebrow}>THE SANCTUARY</p>
-                <h1 className={styles.title}>Digital Temple</h1>
-                <p className={styles.lede}>
-                  A place to be present, to do something small, and to leave a
-                  mark.
+                <p className={styles.eyebrow}>
+                  {copy.templeHome.sanctuaryEyebrow}
                 </p>
+                <h1 className={styles.title}>{copy.templeHome.title}</h1>
+                <p className={styles.lede}>{copy.templeHome.lede}</p>
               </div>
             </section>
 
@@ -1121,10 +1173,10 @@ export default function TempleClient({
             >
               <div className={styles.sectionHeading}>
                 <h2 id="rituals-title" className={styles.sectionTitle}>
-                  Rituals
+                  {copy.templeHome.ritualsTitle}
                 </h2>
                 <p className={styles.sectionNote}>
-                  Four gestures for what words cannot hold
+                  {copy.templeHome.ritualsNote}
                 </p>
               </div>
 
@@ -1138,11 +1190,15 @@ export default function TempleClient({
                     icon: Sparkles,
                   };
                   const Icon = meta.icon;
+                  const ritualCopy =
+                    copy.rituals[
+                      ritual.href as keyof typeof copy.rituals
+                    ];
 
                   return (
                     <RitualLink
                       key={ritual.href}
-                      href={ritual.href}
+                      href={ritualHref(ritual.href)}
                       onClick={() => {
                         hapticImpact('ritual-select');
                         void sendTempleAnalyticsEvent({
@@ -1153,7 +1209,7 @@ export default function TempleClient({
                       }}
                       className={styles.ritualCard}
                       data-ritual={meta.key}
-                      aria-label={ritual.label}
+                      aria-label={ritualCopy?.label ?? ritual.label}
                       style={
                         {
                           '--accent': meta.accent,
@@ -1167,10 +1223,10 @@ export default function TempleClient({
                       </span>
                       <span className={styles.ritualBody}>
                         <span className={styles.ritualLabel}>
-                          {ritual.label}
+                          {ritualCopy?.label ?? ritual.label}
                         </span>
                         <span className={styles.ritualHint}>
-                          {meta.descriptor}
+                          {ritualCopy?.descriptor ?? meta.descriptor}
                         </span>
                       </span>
                       {/* Empty, aria-hidden architecture: the chamber vault
@@ -1196,10 +1252,10 @@ export default function TempleClient({
               <div className={styles.sectionHeading}>
                 <div>
                   <h2 id="support-title" className={styles.sectionTitle}>
-                    Tribute
+                    {copy.templeHome.tributeTitle}
                   </h2>
                   <p className={styles.sectionNote}>
-                    Direct support · secure checkout
+                    {copy.templeHome.tributeNote}
                   </p>
                 </div>
                 <Heart
@@ -1211,22 +1267,21 @@ export default function TempleClient({
 
               <div className={styles.supportCard}>
                 <p className={styles.supportCopy}>
-                  Vigil contributes a spark. Tribute materially sustains the
-                  Temple.
+                  {copy.templeHome.tributeCopy}
                 </p>
 
                 <Link
-                  href="/temple/support"
+                  href={ritualHref('/temple/support')}
                   onClick={() => hapticSelection()}
                   className={styles.supportPrimary}
                   data-testid="support-temple-generic"
                 >
-                  Support the Temple →
+                  {copy.templeHome.supportTemple}
                 </Link>
 
                 <div
                   className={styles.amountRow}
-                  aria-label="Support the Temple with a specific amount"
+                  aria-label={copy.templeHome.supportAmountLabel}
                 >
                   {[5, 20, 100].map(amount => (
                     <button
@@ -1238,10 +1293,12 @@ export default function TempleClient({
                       }}
                       disabled={pendingAmount !== null}
                       className={styles.amountButton}
-                      aria-label={`Support the Temple with $${amount}`}
-                      title={`Continue to secure checkout for $${amount}`}
+                      aria-label={copy.templeHome.supportAmountAria(amount)}
+                      title={copy.templeHome.supportAmountTitle(amount)}
                     >
-                      {pendingAmount === amount ? 'Opening…' : `$${amount}`}
+                      {pendingAmount === amount
+                        ? copy.common.opening
+                        : `$${amount}`}
                     </button>
                   ))}
                 </div>
@@ -1254,19 +1311,19 @@ export default function TempleClient({
 
                 <p className={styles.supportStatus} aria-live="polite">
                   {pendingAmount !== null
-                    ? 'Opening secure checkout…'
-                    : 'Amounts open secure checkout. You confirm the payment there.'}
+                    ? copy.templeHome.supportCheckoutOpening
+                    : copy.templeHome.supportCheckoutNote}
                 </p>
               </div>
 
               {leftWithoutTrace && (
                 <p className={styles.leftWithoutTrace} role="status">
-                  Your visit stays with the Temple
+                  {copy.templeHome.visitStays}
                 </p>
               )}
             </section>
 
-            <AddToHomePrompt className={styles.homeHintSection} />
+            <AddToHomePrompt className={styles.homeHintSection} lang={lang} />
 
             <section
               className={`${styles.section} ${styles.tracesSection}`}
@@ -1275,10 +1332,10 @@ export default function TempleClient({
               <div className={styles.sectionHeading}>
                 <div>
                   <h2 id="traces-title" className={styles.sectionTitle}>
-                    Traces
+                    {copy.templeHome.tracesTitle}
                   </h2>
                   <p className={styles.sectionNote}>
-                    The last {TEMPLE_TRACE_LIMIT} traces · newest first
+                    {copy.templeHome.tracesNote(TEMPLE_TRACE_LIMIT)}
                   </p>
                 </div>
 
@@ -1287,19 +1344,19 @@ export default function TempleClient({
                     type="button"
                     onClick={() => void refreshFeed({ force: true })}
                     className={styles.ghostButton}
-                    aria-label="Refresh the latest Temple traces"
+                    aria-label={copy.templeHome.refreshTracesAria}
                   >
-                    Refresh
+                    {copy.common.refresh}
                   </button>
                   <button
                     type="button"
                     onClick={() => setIsChroniclesOpen(true)}
                     className={`${styles.ghostButton} ${styles.chroniclesLink}`}
-                    aria-label="Open full Chronicles"
+                    aria-label={copy.templeHome.openChronicles}
                     data-testid="traces-chronicles"
                   >
                     <Activity size={12} aria-hidden="true" />
-                    Chronicles
+                    {copy.templeHome.chronicles}
                     <span className={styles.chroniclesArrow} aria-hidden="true">
                       →
                     </span>
@@ -1315,32 +1372,34 @@ export default function TempleClient({
                     className={styles.traceNotice}
                   >
                     {feedStatus === 'stale'
-                      ? 'Showing the traces already received. '
+                      ? copy.templeHome.showingReceived
                       : ''}
-                    The chronicle will catch up shortly.
+                    {copy.templeHome.chronicleCatchUp}
                   </p>
                 )}
 
                 {!loaded ? (
-                  <p className={styles.traceEmpty}>The chronicle is opening…</p>
+                  <p className={styles.traceEmpty}>
+                    {copy.templeHome.chronicleOpening}
+                  </p>
                 ) : feedStatus === 'error' && posts.length === 0 ? (
                   <p className={styles.traceEmpty}>
-                    The chronicle is resting for a moment.
+                    {copy.templeHome.chronicleResting}
                   </p>
                 ) : posts.length === 0 ? (
                   <p className={styles.traceEmpty}>
-                    No traces yet. The first ritual will leave a mark.
+                    {copy.templeHome.chronicleEmpty}
                   </p>
                 ) : (
                   <ol
                     className={styles.traceList}
-                    aria-label="Latest ritual traces"
+                    aria-label={copy.templeHome.latestTracesAria}
                   >
                     {posts.map(post => {
                       const IconComponent = post.icon || Radio;
                       const fullText = [
                         post.label,
-                        post.content || getTraceAction(post.type),
+                        post.content || getTraceAction(post.type, copy),
                         post.author || null,
                       ]
                         .filter(Boolean)
@@ -1368,7 +1427,7 @@ export default function TempleClient({
 
                           <span className={styles.traceBody}>
                             <span className={styles.traceText}>
-                              {post.content || getTraceAction(post.type)}
+                              {post.content || getTraceAction(post.type, copy)}
                             </span>
                             {post.author && (
                               <span className={styles.traceAuthor}>
@@ -1398,10 +1457,10 @@ export default function TempleClient({
               <div className={styles.sectionHeading}>
                 <div>
                   <h2 id="chambers-title" className={styles.sectionTitle}>
-                    Chambers
+                    {copy.templeHome.chambersTitle}
                   </h2>
                   <p className={styles.sectionNote}>
-                    A small library of rooms to wander
+                    {copy.templeHome.chambersNote}
                   </p>
                 </div>
               </div>
@@ -1413,7 +1472,9 @@ export default function TempleClient({
                       <span className={styles.chamberIndex} aria-hidden="true">
                         {String(index + 1).padStart(2, '0')}
                       </span>
-                      <span className={styles.chamberLabel}>{label}</span>
+                      <span className={styles.chamberLabel}>
+                        {copy.templeHome.chamberLinks[label] ?? label}
+                      </span>
                       <span className={styles.chamberArrow} aria-hidden="true">
                         →
                       </span>
@@ -1425,7 +1486,7 @@ export default function TempleClient({
           </main>
 
           <footer className={styles.footer}>
-            <p className={styles.footerMark}>The Sanctuary · Digital Temple</p>
+            <p className={styles.footerMark}>{copy.templeHome.footer}</p>
 
             <div className={styles.footerActions}>
               <button
@@ -1434,7 +1495,7 @@ export default function TempleClient({
                 className={styles.ghostButton}
               >
                 <Activity size={12} className="mr-1.5" aria-hidden="true" />
-                Chronicles
+                {copy.templeHome.chronicles}
               </button>
             </div>
           </footer>
@@ -1443,20 +1504,22 @@ export default function TempleClient({
         <aside
           className={`${styles.rail} ${styles.railRight}`}
           data-testid="temple-right-rail"
-          aria-label="Stained-glass Demon"
+          aria-label={copy.topbar.demonAlt}
         >
           <figure className={`${styles.panel} ${styles.panelRight}`}>
             <Image
               data-testid="temple-right-panel"
               src={TEMPLE_HOME_ASSETS.right}
-              alt="Stained-glass Demon"
+              alt={copy.topbar.demonAlt}
               width={896}
               height={1200}
               sizes="(min-width: 1024px) 16rem, 32vw"
               className={styles.panelImage}
               priority
             />
-            <figcaption className={styles.panelCaption}>Demon</figcaption>
+            <figcaption className={styles.panelCaption}>
+              {copy.topbar.demonCaption}
+            </figcaption>
           </figure>
         </aside>
       </div>
@@ -1487,13 +1550,13 @@ export default function TempleClient({
                 <div className={styles.modalHead}>
                   <div>
                     <h3 id="temple-chronicles-title" className={styles.modalTitle}>
-                      Chronicles
+                      {copy.templeHome.chroniclesTitle}
                     </h3>
                     <p
                       className={styles.supportStatus}
                       style={{ textAlign: 'left' }}
                     >
-                      A living memory of public rituals
+                      {copy.templeHome.chroniclesSubtitle}
                     </p>
                   </div>
 
@@ -1501,7 +1564,7 @@ export default function TempleClient({
                     ref={chroniclesCloseRef}
                     type="button"
                     onClick={closeChronicles}
-                    aria-label="Close Chronicles"
+                    aria-label={copy.templeHome.closeChronicles}
                     className={styles.modalClose}
                     style={{ position: 'static' }}
                   >
@@ -1511,6 +1574,7 @@ export default function TempleClient({
 
                 <TempleChronicles
                   initialAggregates={templeFeed?.stats ?? null}
+                  lang={lang}
                 />
               </motion.div>
             </motion.div>

@@ -149,6 +149,23 @@ describe('POST /api/tribute/checkout', () => {
     expect(session.success_url).toContain(`pierrot=${encodeURIComponent(attribution)}`);
     expect(session.cancel_url).toContain('status=cancel');
     expect(session.cancel_url).toContain(`pierrot=${encodeURIComponent(attribution)}`);
+
+    // English stays on the existing unprefixed return URL.
+    expect(session.success_url).toContain('/tribute?status=success');
+    expect(session.success_url).not.toContain('/en/tribute');
+  });
+
+  it('returns a German tribute to the German page without changing payment data', async () => {
+    const response = await POST(makeRequest({ language: 'de' }));
+
+    expect(response.status).toBe(200);
+
+    const [session] = mockCreateSession.mock.calls[0] as [Record<string, any>];
+
+    expect(session.success_url).toContain('/de/tribute?status=success');
+    expect(session.cancel_url).toContain('/de/tribute?status=cancel');
+    expect(session.metadata).toMatchObject({ type: 'tribute_v1' });
+    expect(session.line_items[0].price_data.unit_amount).toBe(2000);
   });
 
   it('lets Stripe Checkout offer wallets and Link instead of forcing card-only', async () => {

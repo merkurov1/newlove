@@ -434,3 +434,32 @@ describe('Cast analysis, result and email capture', () => {
     expect(screen.getByRole('button', { name: /Try the reading again/i })).toBeEnabled();
   });
 });
+
+describe('Cast localized routes', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    window.sessionStorage.clear();
+  });
+
+  it('opens /ru/cast directly on the Russian first question', () => {
+    const { container } = render(<CastClient lang="ru" />);
+
+    expect(container.querySelector('.cast-page')).toHaveAttribute('lang', 'ru');
+    expect(
+      screen.getByText(/Какой один предмет в вашем доме/i)
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'ДАЛЕЕ' })).toBeInTheDocument();
+    expect(screen.queryByText(/Which object in your home/i)).not.toBeInTheDocument();
+  });
+
+  it('opens /de/cast directly on the German first question', () => {
+    const { container } = render(<CastClient lang="de" />);
+
+    expect(container.querySelector('.cast-page')).toHaveAttribute('lang', 'de');
+    expect(
+      screen.getByText(/Welchen Gegenstand in deinem Zuhause/i)
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'WEITER' })).toBeInTheDocument();
+    expect(screen.queryByText(/Which object in your home/i)).not.toBeInTheDocument();
+  });
+});

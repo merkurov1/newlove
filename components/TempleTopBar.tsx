@@ -3,11 +3,14 @@
 import Link from 'next/link';
 import SoundToggle from '@/components/SoundToggle';
 import type { ReactNode } from 'react';
+import { localizedRoute } from '@/lib/i18n/config';
+import { getTempleCopy, type TempleLanguage } from '@/lib/i18n/temple';
 
 export default function TempleTopBar({
   backTo = 'world',
   right,
   tone = 'ritual',
+  lang = 'en',
 }: {
   backTo?: 'world' | 'temple';
   right?: ReactNode;
@@ -17,16 +20,20 @@ export default function TempleTopBar({
    * such as /cast can reuse this bar without a second header component.
    */
   tone?: 'ritual' | 'sanctuary';
+  lang?: TempleLanguage;
 }) {
+  const copy = getTempleCopy(lang);
+  // World has no localized editorial page yet; falling back to the English
+  // route is preferable to inventing a /ru or /de URL.
   const href =
     backTo === 'world'
       ? '/heartandangel/world'
-      : '/temple';
+      : localizedRoute('/temple', lang);
 
   const label =
     backTo === 'world'
-      ? 'Back to World'
-      : 'Back to Temple';
+      ? copy.common.backToWorld
+      : copy.common.backToTemple;
 
   return (
     <div

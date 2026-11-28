@@ -1085,4 +1085,33 @@ describe('/vigil shared flame surface', () => {
       screen.getByRole('button', { name: /^send spark$/i })
     ).toBeEnabled();
   });
+
+  it('renders the Russian Vigil with a localized sign-in return path', () => {
+    identityModule.default.mockReturnValue(identity({ status: 'anonymous' }));
+
+    render(<VigilExperience lang="ru" />);
+
+    expect(screen.getByRole('heading', { name: 'Бдение' })).toBeInTheDocument();
+    expect(
+      screen.getByText('Ангел хранит свечу. Ваша искра становится светом.')
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Послать искру' })).toBeEnabled();
+    expect(screen.getByRole('link', { name: 'Войти' })).toHaveAttribute(
+      'href',
+      '/login?next=%2Fru%2Fvigil'
+    );
+  });
+
+  it('renders the German Vigil without falling back to English system copy', () => {
+    identityModule.default.mockReturnValue(identity({ status: 'anonymous' }));
+
+    render(<VigilExperience lang="de" />);
+
+    expect(screen.getByRole('heading', { name: 'Vigil' })).toBeInTheDocument();
+    expect(
+      screen.getByText('Ein Engel hütet eine Kerze. Ihr Funke wird zum Licht.')
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Funke senden' })).toBeEnabled();
+    expect(screen.queryByText('Send Spark')).not.toBeInTheDocument();
+  });
 });

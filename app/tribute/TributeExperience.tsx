@@ -27,6 +27,10 @@ import {
   trackTributeSupportView,
 } from '@/lib/tributes/analytics';
 import { parseTributeReturn } from '@/lib/tributes/returnFlow';
+import SectionLanguageSwitcher from '@/components/i18n/SectionLanguageSwitcher';
+import HtmlLanguage from '@/components/i18n/HtmlLanguage';
+import { localizedTemplePath } from '@/lib/i18n/config';
+import { getTempleCopy, type TempleLanguage } from '@/lib/i18n/temple';
 
 const HEART_VIDEO =
   'https://txvkqcitalfbjytmnawq.supabase.co/storage/v1/object/public/media/-5300087847065473569.mp4';
@@ -127,10 +131,14 @@ function presetAmount(value: unknown): number | null {
 export default function TributeExperience({
   embedded = false,
   initialAmount,
+  lang = 'en',
 }: {
   embedded?: boolean;
   initialAmount?: number;
+  lang?: TempleLanguage;
 } = {}) {
+  const copy = getTempleCopy(lang);
+  const t = copy.tribute;
   const selectedPreset = presetAmount(initialAmount);
   const [amount, setAmount] = useState<number>(selectedPreset ?? 20);
   const [isCustom, setIsCustom] = useState(false);
@@ -275,9 +283,8 @@ export default function TributeExperience({
           ? previous
           : {
               state: 'verifying',
-              title: 'Confirming with the Temple',
-              detail:
-                'Checking the payment directly with Stripe. The browser return alone is not treated as confirmation.',
+              title: t.verifyingTitle,
+              detail: t.verifyingDetail,
             }
       );
 
@@ -299,12 +306,12 @@ export default function TributeExperience({
           const received =
             typeof payload.amount === 'number' && payload.amount > 0
               ? `$${formatAmount(payload.amount)}`
-              : 'Your tribute';
+              : t.yourTribute;
 
           setResult({
             state: 'confirmed',
-            title: 'Tribute received',
-            detail: `${received} has reached the Temple. Thank you for keeping the Sanctuary alive.`,
+            title: t.confirmedTitle,
+            detail: t.confirmedDetail(received),
           });
 
           setPendingSessionId(null);
@@ -325,9 +332,8 @@ export default function TributeExperience({
         if (payload.status === 'cancelled') {
           setResult({
             state: 'cancelled',
-            title: 'Checkout closed',
-            detail:
-              'No payment was completed. The flame is unchanged, and you can offer again whenever you wish.',
+            title: t.cancelledTitle,
+            detail: t.cancelledDetail,
           });
 
           setPendingSessionId(null);
@@ -340,10 +346,8 @@ export default function TributeExperience({
         if (payload.status === 'failed') {
           setResult({
             state: 'failed',
-            title: 'Payment not confirmed',
-            detail:
-              payload.message ||
-              'This checkout could not be verified. No successful donation was recorded.',
+            title: t.failedTitle,
+            detail: (lang === 'en' ? payload.message : null) || t.failedDetail,
           });
 
           setPendingSessionId(null);
@@ -356,10 +360,8 @@ export default function TributeExperience({
 
         setResult({
           state: 'processing',
-          title: 'Awaiting confirmation',
-          detail:
-            payload.message ||
-            'No payment has been confirmed yet. If you completed it, confirmation may take a moment. If you cancelled, nothing was charged.',
+          title: t.processingTitle,
+          detail: (lang === 'en' ? payload.message : null) || t.processingDetail,
         });
 
         setPendingSessionId(sessionId);
@@ -369,9 +371,8 @@ export default function TributeExperience({
 
         setResult({
           state: 'processing',
-          title: 'Confirmation delayed',
-          detail:
-            'The Temple could not be reached to confirm the payment. You can check again without creating another donation.',
+          title: t.processingTitle,
+          detail: t.processingDetail,
         });
 
         setPendingSessionId(sessionId);
@@ -379,7 +380,22 @@ export default function TributeExperience({
         trackTributePaymentFailed('verification_unreachable');
       }
     },
-    [fetchTotal, triggerNotification]
+    [
+      fetchTotal,
+      lang,
+      t.cancelledDetail,
+      t.cancelledTitle,
+      t.confirmedDetail,
+      t.confirmedTitle,
+      t.failedDetail,
+      t.failedTitle,
+      t.processingDetail,
+      t.processingTitle,
+      t.verifyingDetail,
+      t.verifyingTitle,
+      t.yourTribute,
+      triggerNotification,
+    ]
   );
 
   useEffect(() => {
@@ -448,9 +464,8 @@ export default function TributeExperience({
       trackTributePaymentAbandoned('return_cancel');
       setResult({
         state: 'cancelled',
-        title: 'Checkout closed',
-        detail:
-          'No payment was completed. The flame is unchanged, and you can offer again whenever you wish.',
+        title: t.cancelledTitle,
+        detail: t.cancelledDetail,
       });
 
       setPendingSessionId(null);
@@ -465,9 +480,8 @@ export default function TributeExperience({
       if (!parsedReturn.sessionId) {
         setResult({
           state: 'failed',
-          title: 'Payment not confirmed',
-          detail:
-            'The return link did not include a checkout reference. No successful donation was recorded.',
+          title: t.failedTitle,
+          detail: t.failedDetail,
         });
 
         return;
@@ -543,9 +557,7 @@ export default function TributeExperience({
 
     if (submitAmount === null || !Number.isFinite(submitAmount)) {
       setErrorMsg(
-        `Enter an amount between $${MIN_TRIBUTE_AMOUNT} and $${formatAmount(
-          MAX_TRIBUTE_AMOUNT
-        )}.`
+        t.errorRange(MIN_TRIBUTE_AMOUNT, formatAmount(MAX_TRIBUTE_AMOUNT))
       );
       return;
     }
@@ -581,6 +593,7 @@ export default function TributeExperience({
           currency: 'usd',
           donor_name: donorName,
           message: 'Fuel for the Temple',
+          language: lang,
           ...(pierrotAttribution ? { pierrotAttribution } : {}),
         }),
       });
@@ -592,19 +605,18 @@ export default function TributeExperience({
         data = (await res.json().catch(() => ({}))) as CheckoutResponse;
       } else {
         const text = await res.text().catch(() => '');
-        data = { error: text || 'Invalid server response.' };
+        data = { error: text || t.invalidServer };
       }
 
       if (!res.ok) {
         throw new Error(
-          data.error ||
-            data.message ||
-            `Payment gateway busy (${res.status}). Try again.`
+          (lang === 'en' ? data.error || data.message : null) ||
+            t.gatewayBusy(res.status)
         );
       }
 
       if (!data.url) {
-        throw new Error('Payment link generation failed.');
+        throw new Error(t.paymentLinkFailed);
       }
 
       if (typeof data.sessionId === 'string' && data.sessionId) {
@@ -648,9 +660,9 @@ export default function TributeExperience({
       console.error('Tribute checkout error:', error);
 
       setErrorMsg(
-        error instanceof Error
+        lang === 'en' && error instanceof Error
           ? error.message
-          : 'Connection failed.'
+          : t.connectionFailed
       );
       setLoading(false);
       triggerNotification('error');
@@ -706,16 +718,19 @@ export default function TributeExperience({
           ? 'relative flex w-full flex-col overflow-x-hidden bg-[#141210] font-sans text-stone-200'
           : 'tribute-page relative flex w-full flex-col overflow-x-hidden bg-[#141210] font-sans text-stone-200'
       }
+      lang={lang}
+      dir="ltr"
       style={{
         backgroundImage:
           'radial-gradient(circle at 50% 40%, rgba(55, 40, 32, 0.75) 0%, rgba(20, 18, 16, 1) 90%)',
       }}
     >
+      <HtmlLanguage lang={lang} />
       {!embedded && <div className="noise-overlay" />}
 
       <div className="pointer-events-none absolute left-1/2 top-1/2 z-0 h-[600px] w-[600px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-gradient-to-tr from-amber-900/40 via-orange-950/20 to-transparent blur-[120px]" />
 
-      {!embedded && <TempleTopBar backTo="temple" />}
+      {!embedded && <TempleTopBar backTo="temple" lang={lang} />}
 
       <section
         className={
@@ -727,7 +742,7 @@ export default function TributeExperience({
         <header className={embedded ? 'mb-3 text-center' : 'mb-5 text-center sm:mb-6'}>
           {!embedded && (
             <h1 className="text-2xl font-semibold tracking-[0.3em] text-stone-100 sm:text-3xl">
-              TRIBUTE
+              {t.title}
             </h1>
           )}
 
@@ -735,8 +750,23 @@ export default function TributeExperience({
             className="mt-2 font-mono text-[10px] font-medium uppercase tracking-[0.22em] text-stone-400"
             aria-live="polite"
           >
-            Radiant Energy: ${total24h.toFixed(0)} / 24H
+            {t.radiantEnergy(total24h.toFixed(0))}
           </div>
+
+          {!embedded && (
+            <div className="mt-3 flex justify-end">
+              <SectionLanguageSwitcher
+                section="temple"
+                currentLang={lang}
+                hint={copy.common.languageHint}
+                paths={{
+                  en: localizedTemplePath('tribute', 'en'),
+                  ru: localizedTemplePath('tribute', 'ru'),
+                  de: localizedTemplePath('tribute', 'de'),
+                }}
+              />
+            </div>
+          )}
         </header>
 
         {result && (
@@ -757,7 +787,7 @@ export default function TributeExperience({
                 onClick={() => void verifySession(pendingSessionId)}
                 className="mt-3 min-h-[44px] rounded-full border border-amber-300/30 bg-white/5 px-4 font-mono text-[10px] uppercase tracking-[0.14em] text-amber-100 transition-colors hover:bg-white/10"
               >
-                Check payment status
+                {t.checkPaymentStatus}
               </button>
             )}
 
@@ -767,7 +797,7 @@ export default function TributeExperience({
                 onClick={() => setResult(null)}
                 className="mt-3 min-h-[44px] rounded-full border border-white/15 bg-white/5 px-4 font-mono text-[10px] uppercase tracking-[0.14em] text-stone-200 transition-colors hover:bg-white/10"
               >
-                Offer light
+                {t.offerLight}
               </button>
             )}
           </div>
@@ -788,7 +818,7 @@ export default function TributeExperience({
             muted
             playsInline
             preload="metadata"
-            aria-label="Radiant Heart"
+            aria-label={t.radiantHeart}
             className="relative h-full w-full rounded-full border border-white/10 object-cover"
             style={{
               filter: style.filter,
@@ -824,7 +854,7 @@ export default function TributeExperience({
                 className="absolute -bottom-9 w-full rounded-full border border-amber-300/25 bg-stone-950/75 px-3 py-1.5 text-center font-mono text-[10px] uppercase tracking-[0.14em] text-stone-200 shadow-lg backdrop-blur-md"
               >
                 <span className="text-amber-400">♥</span>{' '}
-                {lastDonor} offered light
+                {t.offeredLight(lastDonor)}
               </motion.div>
             )}
           </AnimatePresence>
@@ -872,7 +902,7 @@ export default function TributeExperience({
                   ? 'border-amber-300/60 bg-white/15 text-amber-200'
                   : 'border-white/15 bg-white/5 text-stone-400 hover:border-amber-300/40 hover:bg-white/10 hover:text-stone-200'
               }`}
-              aria-label="Custom tribute amount"
+              aria-label={t.customAmountAria}
               aria-pressed={isCustom}
             >
               …
@@ -898,9 +928,9 @@ export default function TributeExperience({
                 inputMode="decimal"
                 autoComplete="off"
                 pattern="[0-9]*[.,]?[0-9]{0,2}"
-                aria-label="Custom tribute amount in US dollars"
+                aria-label={t.customAmountTitle}
                 className="mt-4 min-h-[48px] w-full rounded-xl border border-white/15 bg-white/5 p-3.5 text-center font-mono text-lg text-amber-200 outline-none transition-colors placeholder:text-stone-600 focus:border-amber-400/60 focus:bg-white/10"
-                placeholder="ENTER AMOUNT"
+                placeholder={t.enterAmount}
                 value={customText}
                 onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
                   const next = e.target.value;
@@ -933,8 +963,7 @@ export default function TributeExperience({
               role="status"
             >
               <p className="font-mono text-[10px] uppercase leading-relaxed tracking-[0.14em] text-amber-100/90">
-                Telegram in-app browser cannot complete card or wallet
-                payment here. Your checkout is saved.
+                {t.telegramFallback}
               </p>
 
               <a
@@ -943,7 +972,7 @@ export default function TributeExperience({
                 rel="noreferrer noopener"
                 className="mt-3 inline-flex min-h-[44px] items-center justify-center rounded-full border border-amber-300/40 bg-white/10 px-5 font-serif text-[10px] uppercase tracking-[0.16em] text-amber-50"
               >
-                Open checkout in browser
+                {t.openInBrowser}
               </a>
 
               {pendingSessionId && (
@@ -952,7 +981,7 @@ export default function TributeExperience({
                   onClick={() => void verifySession(pendingSessionId)}
                   className="mt-2 block w-full min-h-[44px] rounded-full border border-white/15 bg-white/5 px-4 font-mono text-[10px] uppercase tracking-[0.14em] text-stone-200"
                 >
-                  Check payment status
+                  {t.checkPaymentStatus}
                 </button>
               )}
             </div>
@@ -966,17 +995,17 @@ export default function TributeExperience({
           >
             {busy
               ? result?.state === 'verifying'
-                ? 'Verifying...'
-                : 'Radiating...'
+                ? t.verifyingButton
+                : t.radiating
               : canSubmit
-                ? `Offer $${formatAmount(selectedAmount)} for the Temple`
-                : 'Enter an amount'}
+                ? t.offerAmount(formatAmount(selectedAmount))
+                : t.enterAmount}
           </button>
 
           <p className="mt-5 text-center font-mono text-[9px] uppercase leading-relaxed tracking-[0.12em] text-stone-500">
-            Your tribute nourishes the Sanctuary.
+            {t.footerLine1}
             <br />
-            Energy flows, expands, and illuminates all.
+            {t.footerLine2}
           </p>
         </div>
       </section>

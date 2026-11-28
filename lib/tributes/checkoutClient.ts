@@ -8,6 +8,11 @@ export type TributeCheckoutRequest = {
   publicIdentity?: boolean;
   /** The current query string, used only for opaque Pierrot attribution. */
   search?: string | null;
+  /**
+   * Localized Temple locale. The server allowlists en/ru/de and only uses it
+   * to choose the post-checkout return page; payment semantics do not change.
+   */
+  language?: 'en' | 'ru' | 'de';
 };
 
 export type TributeCheckout = {
@@ -64,6 +69,7 @@ export async function createTributeCheckout({
   message = 'Fuel for the Temple',
   publicIdentity = false,
   search = null,
+  language = 'en',
 }: TributeCheckoutRequest): Promise<TributeCheckout> {
   const attribution = readPierrotTributeAttribution(search);
 
@@ -79,6 +85,7 @@ export async function createTributeCheckout({
       donor_name: donorName,
       message,
       public_identity: publicIdentity === true,
+      language,
       ...(attribution ? { pierrotAttribution: attribution } : {}),
     }),
   });

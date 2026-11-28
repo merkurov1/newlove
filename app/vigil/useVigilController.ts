@@ -15,6 +15,8 @@ import { resolveVigilFlame } from '@/lib/vigil/flame';
 import { VIGIL_CANONICAL_HEART_ID } from '@/lib/vigil/heart';
 import { useVigilSupporters } from '@/hooks/useVigilSupporters';
 import { hapticNotification } from '@/lib/telegram/webApp';
+import { localizedTemplePath } from '@/lib/i18n/config';
+import { getTempleCopy, type TempleLanguage } from '@/lib/i18n/temple';
 
 const CLOCK_REFRESH_MS = 30_000;
 const CLAIM_TIMEOUT_MS = 20_000;
@@ -23,8 +25,7 @@ const AUTH_TIMEOUT_MS = 15_000;
 // Guest Send Spark starts the existing account flow and returns here. The path
 // is hard-coded (and accepted by the safe-return validator) so a guest cannot
 // be redirected anywhere else.
-const VIGIL_REGISTER_PATH = '/login?mode=register&next=%2Fvigil';
-const VIGIL_RETURN_PATH = '/vigil';
+
 
 /**
  * Read the browser session without letting a stalled storage/auth lock keep
@@ -92,10 +93,14 @@ function channelName(): string {
  * state, timers, Realtime and the claim request. It owns no artwork, so the
  * modal and the standalone route render exactly the same behaviour.
  */
-export function useVigilController() {
+export function useVigilController(lang: TempleLanguage = 'en') {
   const identity = useTempleIdentity();
   const reduceMotion = usePrefersReducedMotion();
   const router = useRouter();
+  const copy = getTempleCopy(lang);
+  const messages = copy.vigil.errors;
+  const returnPath = localizedTemplePath('vigil', lang);
+  const registerPath = `/login?mode=register&next=${encodeURIComponent(returnPath)}`;
 
   // The homepage and this ritual read the very same authoritative snapshot.
   const {
@@ -460,12 +465,12 @@ export function useVigilController() {
 
     if (!telegramContext) {
       try {
-        window.localStorage.setItem('login_redirect_path', VIGIL_RETURN_PATH);
+        window.localStorage.setItem('login_redirect_path', returnPath);
       } catch {
         // Private browsing can block storage; the URL already carries `next`.
       }
 
-      router.push(VIGIL_REGISTER_PATH);
+      router.push(registerPath);
       return false;
     }
 
@@ -489,9 +494,7 @@ export function useVigilController() {
       });
 
       if (!refreshed) {
-        setRateLimitMsg(
-          'Telegram could not confirm your identity. Reopen this page from the Telegram bot, then tap Send Spark again.'
-        );
+        setRateLimitMsg(messages.telegramIdentity);
         return false;
       }
 
@@ -500,14 +503,22 @@ export function useVigilController() {
       return true;
     } catch {
       setRateLimitMsg(
-        'Telegram sign-in could not be completed. Please try again.'
+        messages.telegramSignIn
       );
       return false;
     } finally {
       authenticatingRef.current = false;
       setIsAuthenticating(false);
     }
-  }, [identityIsTelegram, refreshIdentity, router]);
+  }, [
+    identityIsTelegram,
+    messages.telegramIdentity,
+    messages.telegramSignIn,
+    refreshIdentity,
+    registerPath,
+    returnPath,
+    router,
+  ]);
 
   const triggerRitual = useCallback(
     async (event?: React.MouseEvent<HTMLButtonElement>) => {
@@ -622,8 +633,8 @@ export function useVigilController() {
           setAuthExpired(true);
           setRateLimitMsg(
             telegramIdentity
-              ? 'Your Telegram session expired. Reopen the Mini App to send a spark.'
-              : 'Your session expired. Sign in again to send a spark.'
+              ? messages.sessionExpiredTelegram
+              : messages.sessionExpired
           );
           setSpark(null);
           setIsLighting(false);
@@ -643,15 +654,17 @@ export function useVigilController() {
 
             applyCooldown(remainingMs);
             setRateLimitMsg(
-              payload?.message || vigilCooldownMessage(remainingMs)
+              (lang === 'en' ? payload?.message : null) ||
+                (lang === 'en'
+                  ? vigilCooldownMessage(remainingMs)
+                  : copy.vigil.cooldown(formatVigilCooldown(remainingMs)))
             );
           } else {
             // The per-IP limiter is transient. It must not start a 24-hour
             // personal cooldown or the visitor is locked out locally.
             applyCooldown(0);
             setRateLimitMsg(
-              payload?.message ||
-                'Too many sparks right now. Please try again in a moment.'
+              (lang === 'en' ? payload?.message : null) || messages.tooMany
             );
           }
 
@@ -662,7 +675,7 @@ export function useVigilController() {
 
         if (!response.ok) {
           throw new Error(
-            payload?.error || 'The spark did not reach the heart.'
+            (lang === 'en' ? payload?.error : null) || messages.sparkFailed
           );
         }
 
@@ -683,7 +696,7 @@ export function useVigilController() {
         // authoritative endpoint the homepage uses.
         applyCooldown(VIGIL_COOLDOWN_MS);
         setAuthExpired(false);
-        setSuccessMessage('Spark received · added to the shared heart');
+        setSuccessMessage(messages.success);
         void refreshSharedFlame();
         void refreshData();
 
@@ -704,11 +717,7 @@ export function useVigilController() {
         console.error('Vigil ritual error:', error);
         hapticNotification('error');
         setSuccessMessage(null);
-        setRateLimitMsg(
-          aborted
-            ? 'The spark took too long to reach the heart. Please try again.'
-            : 'The spark did not reach the heart. Please try again.'
-        );
+        setRateLimitMsg(aborted ? messages.sparkTimeout : messages.sparkFailed);
         setSpark(null);
         setIsLighting(false);
         return;
@@ -728,12 +737,20 @@ export function useVigilController() {
     },
     [
       applyCooldown,
+      copy.vigil.cooldown,
       cooldownRemainingMs,
       getIdentityToken,
       identityIsTelegram,
       isLighting,
       isOnCooldown,
+      lang,
       measureHeartTarget,
+      messages.sessionExpired,
+      messages.sessionExpiredTelegram,
+      messages.sparkFailed,
+      messages.sparkTimeout,
+      messages.success,
+      messages.tooMany,
       readBearerToken,
       refreshData,
       refreshIdentity,

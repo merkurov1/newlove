@@ -64,6 +64,17 @@ export async function POST(req: Request) {
       body?.pierrotAttribution
     );
 
+    // The return page may be localized, but the locale never affects the
+    // amount, currency, verification or recorded payment metadata.
+    const language =
+      body?.language === 'ru' || body?.language === 'de'
+        ? body.language
+        : 'en';
+    const returnBase =
+      language === 'en'
+        ? `${SITE_URL}/tribute`
+        : `${SITE_URL}/${language}/tribute`;
+
     if (!Number.isFinite(amount) || amount < 1) {
       return NextResponse.json(
         { error: 'Invalid amount' },
@@ -114,10 +125,10 @@ export async function POST(req: Request) {
         // The session id lets /tribute verify payment server-side. The browser
         // return alone is never treated as proof of payment.
         success_url:
-          `${SITE_URL}/tribute?status=success&session_id={CHECKOUT_SESSION_ID}${attributionQuery}`,
+          `${returnBase}?status=success&session_id={CHECKOUT_SESSION_ID}${attributionQuery}`,
 
         cancel_url:
-          `${SITE_URL}/tribute?status=cancel${attributionQuery}`,
+          `${returnBase}?status=cancel${attributionQuery}`,
 
         metadata: {
           type: 'tribute_v1',

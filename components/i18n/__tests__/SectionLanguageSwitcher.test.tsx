@@ -69,4 +69,47 @@ describe('SectionLanguageSwitcher', () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(screen.queryByText(/This page is also available in/)).not.toBeInTheDocument();
   });
+
+  it('keeps the current Temple subroute when switching language', () => {
+    render(
+      <SectionLanguageSwitcher
+        section="temple"
+        currentLang="ru"
+        paths={{
+          en: '/vigil',
+          ru: '/ru/vigil',
+          de: '/de/vigil',
+        }}
+      />
+    );
+
+    expect(screen.getByRole('link', { name: 'English (EN)' })).toHaveAttribute(
+      'href',
+      '/vigil'
+    );
+    expect(screen.getByRole('link', { name: 'Russian (RU)' })).toHaveAttribute(
+      'href',
+      '/ru/vigil'
+    );
+    expect(screen.getByRole('link', { name: 'German (DE)' })).toHaveAttribute(
+      'href',
+      '/de/vigil'
+    );
+    expect(screen.queryByRole('link', { name: 'French (FR)' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Arabic (AR)' })).not.toBeInTheDocument();
+  });
+
+  it('does not offer a language whose localized route is missing', () => {
+    render(
+      <SectionLanguageSwitcher
+        section="temple"
+        currentLang="en"
+        paths={{ en: '/temple', de: '/de/temple' }}
+      />
+    );
+
+    expect(screen.getByRole('link', { name: 'English (EN)' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'German (DE)' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Russian (RU)' })).not.toBeInTheDocument();
+  });
 });

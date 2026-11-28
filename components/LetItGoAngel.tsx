@@ -7,6 +7,8 @@ import useTempleIdentity from '@/hooks/useTempleIdentity';
 import TempleTopBar from './TempleTopBar';
 import { useRitualModalTimer } from './temple/useRitualModalTimer';
 import { logTempleEvent } from '@/lib/templeLogger';
+import HtmlLanguage from '@/components/i18n/HtmlLanguage';
+import type { TempleLanguage } from '@/lib/i18n/temple';
 
 const ANGEL_WITH_HEART =
   'https://txvkqcitalfbjytmnawq.supabase.co/storage/v1/object/public/media/IMG_0919.png';
@@ -19,7 +21,31 @@ type TelegramWebApp = {
   expand?: () => void;
 };
 
-export default function LetItGoAngel() {
+export default function LetItGoAngel({ lang = 'en' }: { lang?: TempleLanguage }) {
+  const copy =
+    lang === 'ru'
+      ? {
+          title: 'Отпустить — ритуал Heart & Angel',
+          body: 'Отпустите бремя в небо и освободите место для лёгкости в цифровом святилище.',
+          releasedOne: '1 сердце отпущено',
+          releasedMany: (count: number) => `${count} сердец отпущено`,
+          instruction: 'Коснитесь ангела, чтобы отпустить бремя',
+        }
+      : lang === 'de'
+        ? {
+            title: 'Loslassen — Heart & Angel Ritual',
+            body: 'Lassen Sie eine Last in den Himmel und schaffen Sie Raum für Leichtigkeit im digitalen Heiligtum.',
+            releasedOne: '1 Herz losgelassen',
+            releasedMany: (count: number) => `${count} Herzen losgelassen`,
+            instruction: 'Berühren Sie den Engel, um eine Last loszulassen',
+          }
+        : {
+            title: 'Let It Go — Heart & Angel ritual',
+            body: 'Release a burden into the sky and make room for lightness in the digital sanctuary.',
+            releasedOne: '1 heart released',
+            releasedMany: (count: number) => `${count} hearts released`,
+            instruction: 'Tap the angel to release a burden',
+          };
   const { user, profile } = useAuth();
   const identity = useTempleIdentity();
   const [flyingHearts, setFlyingHearts] = useState<{ id: number }[]>([]);
@@ -129,22 +155,24 @@ export default function LetItGoAngel() {
   return (
     <div
       className={`ritual-scene ritual-scene--letitgo relative flex h-full min-h-0 w-full flex-col overflow-hidden ${skyGradient} select-none p-3 sm:p-6 animate-fade-in transition-colors duration-1000`}
+      lang={lang}
+      dir="ltr"
     >
+      <HtmlLanguage lang={lang} />
       <section className="sr-only" aria-labelledby="release-ritual-title">
-        <h1 id="release-ritual-title">Let It Go — Heart &amp; Angel ritual</h1>
-        <p>Release a burden into the sky and make room for lightness in the digital sanctuary.</p>
+        <h1 id="release-ritual-title">{copy.title}</h1>
+        <p>{copy.body}</p>
       </section>
 
       {/* Announced in both presentations; the visible counter lives in exactly
           one place (modal header or TempleTopBar). */}
       <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">
-        {clickCount === 1
-          ? '1 heart released'
-          : `${clickCount} hearts released`}
+        {clickCount === 1 ? copy.releasedOne : copy.releasedMany(clickCount)}
       </p>
 
       <TempleTopBar
         backTo="world"
+        lang={lang}
         right={
           <span
             className="rounded-full border border-amber-300/20 bg-black/40 px-3 py-2 text-[10px] uppercase tracking-[.14em] text-amber-100"
@@ -160,7 +188,7 @@ export default function LetItGoAngel() {
         data-testid="letitgo-instruction"
         className="relative z-30 mx-auto mt-2 max-w-[22rem] rounded-full border border-white/35 bg-black/35 px-4 py-2 text-center text-[10px] uppercase tracking-[0.16em] text-white shadow-sm backdrop-blur-sm sm:text-[11px]"
       >
-        Tap the angel to release a burden
+        {copy.instruction}
       </p>
 
       <div

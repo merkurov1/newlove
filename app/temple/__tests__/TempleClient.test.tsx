@@ -1056,4 +1056,50 @@ describe('Temple home composition', () => {
     );
     await waitFor(() => expect(trigger).toHaveFocus());
   });
+
+  it('renders the sanctuary in Russian and keeps every internal link localized', () => {
+    render(<TempleClient lang="ru" />);
+
+    expect(screen.getByRole('heading', { name: 'Цифровой Храм' })).toBeInTheDocument();
+    expect(
+      screen.getByText('Четыре жеста для того, что не выразить словами')
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Покой' })).toHaveAttribute(
+      'href',
+      '/ru/heartandangel/calm'
+    );
+    expect(screen.getByRole('link', { name: 'Отпущение' })).toHaveAttribute(
+      'href',
+      '/ru/absolution'
+    );
+    expect(screen.getByTestId('support-temple-generic')).toHaveAttribute(
+      'href',
+      '/ru/temple/support'
+    );
+    expect(screen.getByRole('link', { name: 'English (EN)' })).toHaveAttribute(
+      'href',
+      '/temple'
+    );
+    expect(screen.getByRole('link', { name: 'German (DE)' })).toHaveAttribute(
+      'href',
+      '/de/temple'
+    );
+  });
+
+  it('renders the sanctuary in German with long labels intact', () => {
+    render(<TempleClient lang="de" />);
+
+    expect(screen.getByRole('heading', { name: 'Digitaler Tempel' })).toBeInTheDocument();
+    expect(
+      screen.getByText('Vier Gesten für das, was Worte nicht fassen')
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Ruhe' })).toHaveAttribute(
+      'href',
+      '/de/heartandangel/calm'
+    );
+    expect(screen.getByRole('link', { name: 'Loslassen' })).toHaveAttribute(
+      'href',
+      '/de/heartandangel/letitgo'
+    );
+  });
 });

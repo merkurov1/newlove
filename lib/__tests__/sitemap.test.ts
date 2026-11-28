@@ -119,6 +119,36 @@ describe('sitemap URL inventory rules', () => {
     expect(urls).toContain(`${SITE}/ru/heritage`);
     expect(urls).not.toContain(`${SITE}/ar/heritage`);
   });
+
+  it('lists every localized Temple subroute with real hreflang alternates', () => {
+    const entries = buildStaticSitemapEntries();
+    const urls = entries.map((entry) => entry.url);
+    const templePaths = [
+      '/temple',
+      '/vigil',
+      '/absolution',
+      '/cast',
+      '/tribute',
+      '/heartandangel/calm',
+      '/heartandangel/letitgo',
+    ];
+
+    for (const path of templePaths) {
+      expect(urls).toContain(`${SITE}${path}`);
+      expect(urls).toContain(`${SITE}/ru${path}`);
+      expect(urls).toContain(`${SITE}/de${path}`);
+      expect(urls).not.toContain(`${SITE}/fr${path}`);
+
+      const entry = entries.find((item) => item.url === `${SITE}/ru${path}`);
+
+      expect(entry?.alternates?.languages).toEqual({
+        'x-default': `${SITE}${path}`,
+        en: `${SITE}${path}`,
+        ru: `${SITE}/ru${path}`,
+        de: `${SITE}/de${path}`,
+      });
+    }
+  });
 });
 
 describe('dynamic sitemap sources', () => {

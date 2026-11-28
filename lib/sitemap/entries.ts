@@ -3,8 +3,12 @@ import { absoluteUrl, PUBLIC_ROUTES } from '@/lib/seo';
 import {
   SECTION_BY_PATH,
   SECTION_LANGUAGES,
+  TEMPLE_ROUTE_PATHS,
   languageAlternates,
   localizedPath,
+  localizedTemplePath,
+  templeLanguageAlternates,
+  type TempleRouteKey,
 } from '@/lib/i18n/config';
 import { flowIssuePath } from '@/lib/flow-issue/urls';
 
@@ -77,6 +81,10 @@ const MAX_LAST_MODIFIED_SKEW_MS = 5 * 60 * 1000;
 
 /** Routes that are public but canonicalise to another URL. */
 const NON_CANONICAL_STATIC_ROUTES = new Set(['/letters']);
+
+const TEMPLE_ROUTE_BY_PATH: Record<string, TempleRouteKey> = Object.fromEntries(
+  Object.entries(TEMPLE_ROUTE_PATHS).map(([key, path]) => [path, key as TempleRouteKey])
+) as Record<string, TempleRouteKey>;
 
 function cleanSlug(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined;
@@ -152,6 +160,32 @@ export function buildStaticSitemapEntries(): SitemapEntry[] {
 
   for (const route of PUBLIC_ROUTES) {
     if (NON_CANONICAL_STATIC_ROUTES.has(route)) continue;
+
+    const templeRoute = TEMPLE_ROUTE_BY_PATH[route];
+
+    if (templeRoute) {
+      // The Temple is one section with several real subroutes. Each English
+      // ritual URL advertises its translated equivalents, and every localized
+      // URL is listed with the same alternate set.
+      const priority = templeRoute === 'sanctuary' ? 0.9 : 0.8;
+      const alternates = templeLanguageAlternates(templeRoute);
+
+      entries.push(createEntry(route, undefined, priority, alternates));
+
+      for (const language of SECTION_LANGUAGES.temple) {
+        if (language === 'en') continue;
+        entries.push(
+          createEntry(
+            localizedTemplePath(templeRoute, language),
+            undefined,
+            priority,
+            alternates
+          )
+        );
+      }
+
+      continue;
+    }
 
     const priority = route === '/' ? 1 : route === '/lobby' || route === '/advising' ? 0.9 : 0.7;
     const section = SECTION_BY_PATH[route];

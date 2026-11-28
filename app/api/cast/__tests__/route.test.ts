@@ -176,4 +176,21 @@ describe('POST /api/cast identity policy', () => {
       is_public_identity: false,
     });
   });
+
+  it('accepts German as a first-class reading language', async () => {
+    const response = await POST(makeRequest({ language: 'de' }));
+
+    expect(response.status).toBe(200);
+    expect(castRow()).toMatchObject({
+      language: 'de',
+      answers: [],
+    });
+  });
+
+  it('rejects languages the Temple does not support', async () => {
+    const response = await POST(makeRequest({ language: 'fr' }));
+
+    expect(response.status).toBe(400);
+    expect(mockCastsInsert).not.toHaveBeenCalled();
+  });
 });

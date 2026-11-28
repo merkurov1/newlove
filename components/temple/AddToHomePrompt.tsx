@@ -18,9 +18,32 @@ import {
  */
 export default function AddToHomePrompt({
   className,
+  lang = 'en',
 }: {
   className?: string;
+  lang?: 'en' | 'ru' | 'de';
 } = {}) {
+  const copy =
+    lang === 'ru'
+      ? {
+          eyebrow: 'НА ГЛАВНЫЙ ЭКРАН',
+          body: 'Пусть Храм будет в одном касании.',
+          add: 'Добавить',
+          dismiss: 'Не сейчас',
+        }
+      : lang === 'de'
+        ? {
+            eyebrow: 'ZUM HOME-BILDSCHIRM',
+            body: 'Der Tempel mit einem einzigen Tippen entfernt.',
+            add: 'Hinzufügen',
+            dismiss: 'Nicht jetzt',
+          }
+        : {
+            eyebrow: 'Add to Home',
+            body: 'Keep the Temple one tap away.',
+            add: 'Add',
+            dismiss: 'Not now',
+          };
   const isTelegram = useIsTelegram();
   const [status, setStatus] = useState<HomeScreenStatus>('unknown');
   const [supported, setSupported] = useState(false);
@@ -102,10 +125,10 @@ export default function AddToHomePrompt({
             id="temple-add-to-home-title"
             className="font-mono text-[8px] uppercase tracking-[.22em] opacity-55"
           >
-            Add to Home
+            {copy.eyebrow}
           </p>
           <p className="mt-0.5 font-serif text-[13px] leading-snug opacity-75">
-            Keep the Temple one tap away.
+            {copy.body}
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
@@ -114,14 +137,14 @@ export default function AddToHomePrompt({
             onClick={add}
             className="min-h-[44px] min-w-[44px] rounded-full border border-amber-400/40 px-3 font-mono text-[9px] uppercase tracking-[.14em]"
           >
-            Add
+            {copy.add}
           </button>
           <button
             type="button"
             onClick={dismiss}
             className="min-h-[44px] min-w-[44px] px-2 font-mono text-[9px] uppercase tracking-[.14em] opacity-55"
           >
-            Not now
+            {copy.dismiss}
           </button>
         </div>
       </div>

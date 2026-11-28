@@ -22,6 +22,10 @@ import {
   writeRitualDraft,
 } from '@/lib/temple/ritualDraft';
 import { readPublicIdentityPreference } from '@/lib/temple/publicIdentity';
+import SectionLanguageSwitcher from '@/components/i18n/SectionLanguageSwitcher';
+import HtmlLanguage from '@/components/i18n/HtmlLanguage';
+import { localizedTemplePath } from '@/lib/i18n/config';
+import { TEMPLE_COPY, type TempleLanguage } from '@/lib/i18n/temple';
 
 import styles from './cast.module.css';
 
@@ -36,32 +40,6 @@ export type CastVariant = 'page' | 'modal';
  * homepage, the Cast and the chronicles dialog all read from one place.
  */
 
-const QUESTIONS_EN = [
-  'Which object in your home do you keep because it reminds you of **failed ambition** or a **bad compromise**?',
-  'At what age or event did you first realize the **person closest to you** could not protect you?',
-  'Which public virtue of yours (competence, calmness) is actually your **biggest defensive mechanism**?',
-  'If I deleted your digital presence right now, what % of your personality would remain?',
-  'Open your last 5 photos. Do they show a life you enjoy or a life you perform?',
-  'What is the **most shameful** digital behavior you continue to engage in (scrolling, voyeurism, seeking validation)?',
-  'What is the **largest material asset** you acquired purely for **status confirmation**, not happiness?',
-  'In complete silence: do you attempt to **structure** future steps or **deconstruct** past mistakes?',
-  "Finish the sentence: 'I am a person who...'",
-  'Are you ready to see your archetype?',
-];
-
-const QUESTIONS_RU = [
-  'Какой один предмет в вашем доме вы храните, потому что он напоминает о **нереализованном потенциале** или **неудачном компромиссе**?',
-  'В каком возрасте или событии вы впервые поняли, что **самый близкий вам человек** не может вас защитить?',
-  'Какое ваше публичное достоинство (компетентность, спокойствие) на самом деле **ваш самый большой защитный механизм**?',
-  'Если удалить все ваши соцсети прямо сейчас, какой процент личности останется?',
-  'Ваши последние 5 фото в телефоне: это жизнь, которой вы наслаждаетесь, или спектакль для других?',
-  'Что в вашем цифровом поведении — **самое стыдное**, но вы продолжаете это делать (скроллинг, подглядывание, поиск валидации)?',
-  'Какой **самый крупный материальный актив** вы приобрели исключительно для **утверждения своего статуса**, а не для счастья?',
-  'В полной тишине: вы пытаетесь **структурировать** будущие шаги или **деконструировать** прошлые ошибки?',
-  'Закончите фразу: «Я человек, который...»',
-  'Вы готовы увидеть свой архетип?',
-];
-
 const ARCHETYPES = [
   'VOID',
   'NOISE',
@@ -71,153 +49,16 @@ const ARCHETYPES = [
 
 type Archetype = (typeof ARCHETYPES)[number];
 
-type CastLanguage = 'en' | 'ru';
+type CastLanguage = TempleLanguage;
 
 /**
- * One locale policy for the Cast.
- *
- * The Temple, Vigil and Absolution are authored in English only. The Cast is
- * the single ritual that offers a full Russian reading, and the choice is
- * explicit, stored in the draft, and applied to every stage of the ritual
- * (questions, progress, result labels, errors and controls). Never mix the
- * two languages inside one stage.
+ * One locale policy for the Cast. All reading copy lives in the shared Temple
+ * dictionary so the route, the selector and the result can never drift apart.
+ * The choice is stored in the draft and applied to every stage of the ritual
+ * (questions, progress, result labels, errors and controls).
  */
-const CAST_COPY: Record<
-  CastLanguage,
-  {
-    pageTitle: string;
-    sanctuaryLabel: string;
-    pageLede: string;
-    languageTitle: string;
-    languageGroup: string;
-    disclosureTitle: string;
-    disclosure: string;
-    questionCounter: (step: number) => string;
-    stageLabel: string;
-    shortDisclosure: string;
-    placeholder: string;
-    enterHint: string;
-    next: string;
-    analyze: string;
-    processing: string[];
-    initiating: string;
-    errorTitle: string;
-    retry: string;
-    subject: string;
-    readingNumber: string;
-    interpretation: string;
-    archiveTitle: string;
-    archiveBody: string;
-    saved: string;
-    secure: string;
-    returnToTemple: string;
-    genericError: string;
-    emailError: string;
-    labels: {
-      agency: string;
-      scores: string;
-      summary: string;
-      weaknesses: string;
-      assets: string;
-      directive: string;
-    };
-  }
-> = {
-  en: {
-    pageTitle: 'The Cast — A Reading of the Self',
-    sanctuaryLabel: 'The Sanctuary',
-    pageLede: 'A reading of the self',
-    languageTitle: 'Choose your language',
-    languageGroup: 'Reading language',
-    disclosureTitle: 'Before you begin',
-    disclosure:
-      'Your answers are sent to an external AI model (DeepSeek) to generate this reflection. The result is stored privately in the Temple Cast archive; signed-in readings keep the answers in your account, while anonymous readings do not retain raw answers. Adding an email links the result to you. Only the archetype and a display name may appear in the public Temple trace — never your answers. This is an interpretive ritual, not a clinical diagnosis.',
-    questionCounter: (step) =>
-      `Question ${String(step).padStart(2, '0')} / 10`,
-    stageLabel: 'The Cast',
-    shortDisclosure:
-      'Answers are sent to DeepSeek AI and stored privately. Only the archetype may appear publicly. This is not a diagnosis.',
-    placeholder: 'Answer honestly...',
-    enterHint: '[ PRESS ENTER TO SEND ]',
-    next: 'NEXT',
-    analyze: 'ANALYZE',
-    processing: [
-      'The Temple is listening…',
-      'Reading what you left unsaid…',
-      'Weighing your answers…',
-      'Your archetype is taking shape…',
-    ],
-    initiating: 'The reading begins…',
-    errorTitle: 'The reading was interrupted',
-    retry: 'Try the reading again',
-    subject: 'Pilgrim',
-    readingNumber: 'Reading No.',
-    interpretation: 'Archetype interpretation · not a clinical diagnosis',
-    archiveTitle: 'Keep this reading',
-    archiveBody:
-      'Enter an email to keep this reading and receive a copy.',
-    saved: '✓ Reading secured to your email',
-    secure: 'Secure',
-    returnToTemple: 'Return to the Temple',
-    genericError: 'The reading could not be completed. Please try again.',
-    emailError: 'This reading could not be linked to that email.',
-    labels: {
-      agency: 'AGENCY INDEX',
-      scores: 'ARCHETYPE SCORES',
-      summary: 'SUMMARY',
-      weaknesses: 'WHERE YOU HESITATE',
-      assets: 'WHAT HOLDS YOU',
-      directive: 'WHAT TO DO NEXT',
-    },
-  },
-  ru: {
-    pageTitle: 'Каст — прочтение себя',
-    sanctuaryLabel: 'Святилище',
-    pageLede: 'Прочтение себя',
-    languageTitle: 'Выберите язык',
-    languageGroup: 'Язык прочтения',
-    disclosureTitle: 'Прежде чем начать',
-    disclosure:
-      'Ответы отправляются внешней ИИ-модели (DeepSeek), чтобы создать это отражение. Результат хранится приватно в архиве Каста; у авторизованных чтений ответы остаются в аккаунте, а анонимные чтения не сохраняют сырые ответы. Если добавить email, результат привяжется к вам. В публичной хронике могут появиться только архетип и отображаемое имя — никогда ваши ответы. Это интерпретирующий ритуал, а не клинический диагноз.',
-    questionCounter: (step) =>
-      `Вопрос ${String(step).padStart(2, '0')} / 10`,
-    stageLabel: 'Каст',
-    shortDisclosure:
-      'Ответы отправляются ИИ DeepSeek и хранятся приватно. Публично может появиться только архетип. Это не диагноз.',
-    placeholder: 'Пишите честно...',
-    enterHint: '[ ENTER — ОТПРАВИТЬ ]',
-    next: 'ДАЛЕЕ',
-    analyze: 'АНАЛИЗ',
-    processing: [
-      'Храм слушает…',
-      'Читаем то, что осталось несказанным…',
-      'Взвешиваем ваши ответы…',
-      'Ваш архетип обретает форму…',
-    ],
-    initiating: 'Прочтение начинается…',
-    errorTitle: 'Прочтение прервалось',
-    retry: 'Попробовать снова',
-    subject: 'Пилигрим',
-    readingNumber: 'Прочтение №',
-    interpretation: 'Интерпретация архетипа · не клинический диагноз',
-    archiveTitle: 'Сохранить прочтение',
-    archiveBody:
-      'Введите email, чтобы сохранить прочтение и получить копию.',
-    saved: '✓ Прочтение привязано к вашему email',
-    secure: 'Сохранить',
-    returnToTemple: 'Вернуться в Храм',
-    genericError: 'Прочтение не завершилось. Попробуйте ещё раз.',
-    emailError: 'Не удалось привязать прочтение к этому email.',
-    labels: {
-      agency: 'ИНДЕКС АГЕНТНОСТИ',
-      scores: 'БАЛЛЫ АРХЕТИПОВ',
-      summary: 'КОРОТКО',
-      weaknesses: 'ГДЕ ВЫ МЕДЛИТЕ',
-      assets: 'ЧТО ВАС ДЕРЖИТ',
-      directive: 'ЧТО ДЕЛАТЬ ДАЛЬШЕ',
-    },
-  },
-};
+const castCopy = (language: CastLanguage | null) =>
+  TEMPLE_COPY[language ?? 'en'].cast;
 
 const CAST_TECHNICAL_ERROR =
   /core|protocol|database|supabase|payload|http\s*\d|network|invalid response|incomplete|internal|api|claim|unavailable/i;
@@ -226,7 +67,7 @@ function castErrorMessage(
   message: unknown,
   language: CastLanguage | null
 ): string {
-  const copy = CAST_COPY[language ?? 'en'];
+  const copy = castCopy(language);
 
   if (typeof message !== 'string' || !message.trim()) {
     return copy.genericError;
@@ -234,7 +75,8 @@ function castErrorMessage(
 
   if (
     CAST_TECHNICAL_ERROR.test(message) ||
-    (language === 'ru' && !/[А-Яа-яЁё]/.test(message))
+    (language === 'ru' && !/[А-Яа-яЁё]/.test(message)) ||
+    (language === 'de' && !/[A-Za-zÄÖÜäöüß]/.test(message))
   ) {
     return copy.genericError;
   }
@@ -263,7 +105,7 @@ interface CastResponse {
 }
 
 type CastDraft = {
-  language: 'en' | 'ru' | null;
+  language: CastLanguage | null;
   currentStep: number;
   answers: string[];
   currentAnswer: string;
@@ -346,7 +188,7 @@ function useProcessing(
   const [text, setText] = useState('');
 
   const messages = useMemo(
-    () => CAST_COPY[language ?? 'en'].processing,
+    () => castCopy(language).processing,
     [language]
   );
 
@@ -379,19 +221,24 @@ function useProcessing(
 
 export default function CastClient({
   variant = 'page',
+  lang = 'en',
 }: {
   variant?: CastVariant;
+  lang?: TempleLanguage;
 }) {
   const { user } = useAuth();
   const identity = useTempleIdentity();
   const isModal = variant === 'modal';
-  const subjectName = identity.displayName || user?.email || 'Anonymous';
+  const subjectName =
+    identity.displayName || user?.email || castCopy(lang).anonymity;
 
+  // A localized route is an explicit language choice: /ru/cast opens the
+  // reading in Russian and continues at question one instead of asking again.
   const [language, setLanguage] =
-    useState<CastLanguage | null>(null);
+    useState<CastLanguage | null>(lang);
 
   const [currentStep, setCurrentStep] =
-    useState(0);
+    useState(lang === 'en' ? 0 : 1);
 
   const [answers, setAnswers] =
     useState<string[]>([]);
@@ -438,7 +285,7 @@ export default function CastClient({
   const { processingText } =
     useProcessing(loading, language);
 
-  const copy = CAST_COPY[language ?? 'en'];
+  const copy = castCopy(language);
 
   const supabase = useMemo(
     () => createClient(),
@@ -458,7 +305,8 @@ export default function CastClient({
     if (draft) {
       if (
         draft.language === 'en' ||
-        draft.language === 'ru'
+        draft.language === 'ru' ||
+        draft.language === 'de'
       ) {
         setLanguage(draft.language);
       }
@@ -525,12 +373,7 @@ export default function CastClient({
     recordId,
   ]);
 
-  const questions =
-    language === 'en'
-      ? QUESTIONS_EN
-      : language === 'ru'
-        ? QUESTIONS_RU
-        : [];
+  const questions = language ? castCopy(language).questions : [];
 
   const currentQuestion =
     currentStep >= 1 &&
@@ -619,14 +462,11 @@ export default function CastClient({
     parsed: AnalysisData,
     resultArchetype: CastLanguage | null
   ) {
-    const labels = CAST_COPY[resultArchetype ?? 'en'].labels;
+    const resultCopy = castCopy(resultArchetype);
+    const labels = resultCopy.labels;
 
     return [
-      `[ ${
-        resultArchetype === 'ru'
-          ? 'АРХЕТИП'
-          : 'ARCHETYPE'
-      } ]`,
+      `[ ${resultCopy.archetypeLabel} ]`,
       parsed.archetype,
       '',
       `[ ${labels.agency} ]`,
@@ -895,9 +735,11 @@ export default function CastClient({
       data-cast-variant={variant}
       data-cast-surface={isModal ? 'lamplight' : 'daylight'}
       data-temple-theme={isModal ? undefined : 'light'}
-      lang={language ?? 'en'}
+      lang={language ?? lang}
+      dir="ltr"
     >
-      {!isModal && <TempleTopBar backTo="temple" tone="sanctuary" />}
+      <HtmlLanguage lang={language ?? lang} />
+      {!isModal && <TempleTopBar backTo="temple" tone="sanctuary" lang={lang} />}
 
       {!isModal && (
         <header className={styles.masthead}>
@@ -906,6 +748,19 @@ export default function CastClient({
           <h1 className={styles.pageTitle}>{copy.stageLabel}</h1>
 
           <p className={styles.displayLede}>{copy.pageLede}</p>
+
+          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+            <SectionLanguageSwitcher
+              section="temple"
+              currentLang={lang}
+              hint={copy.continueIn}
+              paths={{
+                en: localizedTemplePath('cast', 'en'),
+                ru: localizedTemplePath('cast', 'ru'),
+                de: localizedTemplePath('cast', 'de'),
+              }}
+            />
+          </div>
         </header>
       )}
 
@@ -952,14 +807,10 @@ export default function CastClient({
               </p>
 
               <p
-                lang="ru"
+                lang={language ?? 'ru'}
                 className={styles.disclosureBodyMuted}
               >
-                Ответы отправляются внешней ИИ-модели DeepSeek. Результат
-                хранится приватно; у авторизованных чтений ответы остаются в
-                аккаунте, а анонимные чтения не сохраняют сырые ответы. В
-                публичной хронике появляются только архетип и отображаемое имя,
-                но не ответы. Это не клинический диагноз.
+                {castCopy(language ?? 'ru').disclosureSecondary}
               </p>
             </section>
 
@@ -980,13 +831,18 @@ export default function CastClient({
                     label: 'Русский',
                     meta: 'RU',
                   },
+                  {
+                    lang: 'de' as const,
+                    label: 'Deutsch',
+                    meta: 'DE',
+                  },
                 ] as const
               ).map(item => (
                 <button
                   key={item.lang}
                   type="button"
                   lang={item.lang}
-                  aria-label={`Continue in ${item.label}`}
+                  aria-label={copy.continueIn(item.label)}
                   onClick={() =>
                     handleLanguageSelect(
                       item.lang
@@ -1297,7 +1153,7 @@ export default function CastClient({
 
               <div className="mt-6 text-center">
                 <Link
-                  href="/temple"
+                  href={localizedTemplePath('sanctuary', lang)}
                   className={`inline-flex items-center ${styles.secondary}`}
                 >
                   {copy.returnToTemple}

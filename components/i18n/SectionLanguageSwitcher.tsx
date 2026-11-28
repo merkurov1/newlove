@@ -33,6 +33,14 @@ type Props = {
   currentLang: Language;
   className?: string;
   showDetectionHint?: boolean;
+  /**
+   * Optional explicit destination map for sections with several real
+   * subroutes (the Temple). The switcher keeps the current subroute instead of
+   * falling back to the section root.
+   */
+  paths?: Partial<Record<Language, string>>;
+  /** Localized hint sentence; defaults to the original Lobby copy. */
+  hint?: (nativeName: string) => string;
 };
 
 export default function SectionLanguageSwitcher({
@@ -40,9 +48,19 @@ export default function SectionLanguageSwitcher({
   currentLang,
   className = '',
   showDetectionHint = true,
+  paths,
+  hint,
 }: Props) {
   const [detectedLanguage, setDetectedLanguage] = useState<Language | null>(null);
-  const languages = SECTION_LANGUAGES[section];
+  const languages = SECTION_LANGUAGES[section].filter(
+    (language) => !paths || Boolean(paths[language])
+  );
+  const pathFor = (language: Language) =>
+    paths?.[language] ?? localizedPath(section, language);
+
+  useEffect(() => {
+    if (currentLang !== 'en') rememberLanguage(currentLang);
+  }, [currentLang]);
 
   useEffect(() => {
     if (!showDetectionHint || currentLang !== 'en') return;
@@ -87,16 +105,38 @@ export default function SectionLanguageSwitcher({
     <div className={`flex flex-col items-end gap-2 ${className}`} dir="ltr">
       {detectedLanguage && (
         <p className="max-w-xs text-end font-sans text-[11px] leading-relaxed text-zinc-500">
-          This page is also available in{' '}
-          <Link
-            href={localizedPath(section, detectedLanguage)}
-            hrefLang={detectedLanguage}
-            onClick={() => rememberLanguage(detectedLanguage)}
-            className="underline decoration-zinc-400 underline-offset-4 transition-colors hover:text-zinc-900"
-          >
-            {LANGUAGE_META[detectedLanguage].nativeName}
-          </Link>
-          .
+          {hint ? (
+            <>
+              {hint(LANGUAGE_META[detectedLanguage].nativeName).replace(
+                LANGUAGE_META[detectedLanguage].nativeName,
+                ''
+              )}
+              <Link
+                href={pathFor(detectedLanguage)}
+                hrefLang={detectedLanguage}
+                onClick={() => rememberLanguage(detectedLanguage)}
+                className="underline decoration-zinc-400 underline-offset-4 transition-colors hover:text-zinc-900"
+              >
+                {LANGUAGE_META[detectedLanguage].nativeName}
+              </Link>
+              {hint(LANGUAGE_META[detectedLanguage].nativeName).endsWith('.')
+                ? '.'
+                : ''}
+            </>
+          ) : (
+            <>
+              This page is also available in{' '}
+              <Link
+                href={pathFor(detectedLanguage)}
+                hrefLang={detectedLanguage}
+                onClick={() => rememberLanguage(detectedLanguage)}
+                className="underline decoration-zinc-400 underline-offset-4 transition-colors hover:text-zinc-900"
+              >
+                {LANGUAGE_META[detectedLanguage].nativeName}
+              </Link>
+              .
+            </>
+          )}
         </p>
       )}
 
@@ -109,7 +149,7 @@ export default function SectionLanguageSwitcher({
           return (
             <Link
               key={language}
-              href={localizedPath(section, language)}
+              href={pathFor(language)}
               hrefLang={language}
               aria-current={active ? 'page' : undefined}
               aria-label={`${LANGUAGE_META[language].englishName} (${LANGUAGE_META[language].label})`}

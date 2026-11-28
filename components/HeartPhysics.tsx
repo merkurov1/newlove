@@ -6,6 +6,8 @@ import useTempleIdentity from '@/hooks/useTempleIdentity';
 import TempleTopBar from './TempleTopBar';
 import { useRitualModalTimer } from './temple/useRitualModalTimer';
 import { logTempleEvent } from '@/lib/templeLogger';
+import HtmlLanguage from '@/components/i18n/HtmlLanguage';
+import type { TempleLanguage } from '@/lib/i18n/temple';
 import {
   CALM_COMPLETION_THRESHOLD_SECONDS,
   calmCompletionMessage,
@@ -15,12 +17,43 @@ import {
 interface Props {
   daemonUrl?: string;
   heartUrl?: string;
+  lang?: TempleLanguage;
 }
 
 export default function HeartPhysics({
   daemonUrl = 'https://txvkqcitalfbjytmnawq.supabase.co/storage/v1/object/public/media/Daemon.png',
   heartUrl = 'https://txvkqcitalfbjytmnawq.supabase.co/storage/v1/object/public/media/Heart1.png',
+  lang = 'en',
 }: Props) {
+  const copy =
+    lang === 'ru'
+      ? {
+          aria: 'Сцена «Покой». Сдвиньте парящее сердце клавишами Enter или пробелом.',
+          complete: 'Покой достигнут · порог ритуала пройден',
+          stay: (seconds: number) =>
+            `Останьтесь с сердцем ${seconds} секунд, чтобы завершить ритуал`,
+          enableGyro: 'Включить гироскоп',
+          gyroUnavailable:
+            'Гироскоп недоступен. Коснитесь сердца вместо этого.',
+        }
+      : lang === 'de'
+        ? {
+            aria: 'Ruhe-Szene. Bewegen Sie das schwebende Herz mit Enter oder Leertaste.',
+            complete: 'Ruhe erreicht · Ritualschwelle erfüllt',
+            stay: (seconds: number) =>
+              `Bleiben Sie ${seconds} Sekunden beim Herzen, um das Ritual abzuschließen`,
+            enableGyro: 'Gyroskop aktivieren',
+            gyroUnavailable:
+              'Gyroskop nicht verfügbar. Berühren Sie stattdessen das Herz.',
+          }
+        : {
+            aria: 'Keep Calm scene. Nudge the floating heart with Enter or Space.',
+            complete: 'Calm complete · ritual threshold reached',
+            stay: (seconds: number) =>
+              `Stay with the heart for ${seconds} seconds to complete the ritual`,
+            enableGyro: 'Enable Gyroscope',
+            gyroUnavailable: 'Gyroscope unavailable. Touch the heart instead.',
+          };
   const { user, profile } = useAuth();
   const identity = useTempleIdentity();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -677,6 +710,8 @@ export default function HeartPhysics({
   return (
     <div
       className="ritual-scene ritual-scene--calm animate-fade-in"
+      lang={lang}
+      dir="ltr"
       style={{
         position: 'absolute',
         inset: 0,
@@ -688,11 +723,12 @@ export default function HeartPhysics({
         touchAction: 'none',
       }}
     >
+      <HtmlLanguage lang={lang} />
       <canvas
         ref={canvasRef}
         role="button"
         tabIndex={0}
-        aria-label="Keep Calm scene. Nudge the floating heart with Enter or Space."
+        aria-label={copy.aria}
         onKeyDown={(event) => {
           if (event.key !== 'Enter' && event.key !== ' ') return;
 
@@ -733,12 +769,13 @@ export default function HeartPhysics({
         }}
       >
         {completed
-          ? 'Calm complete · ritual threshold reached'
-          : `Stay with the heart for ${CALM_COMPLETION_THRESHOLD_SECONDS} seconds to complete the ritual`}
+          ? copy.complete
+          : copy.stay(CALM_COMPLETION_THRESHOLD_SECONDS)}
       </p>
 
       <TempleTopBar
         backTo="world"
+        lang={lang}
         right={
           <span className="rounded-full border border-amber-300/20 bg-black/40 px-3 py-2 text-[10px] uppercase tracking-[.14em] text-amber-100">
             ⏳ {formatTime(seconds)}
@@ -769,7 +806,7 @@ export default function HeartPhysics({
             zIndex: 30,
           }}
         >
-          Enable Gyroscope
+          {copy.enableGyro}
         </button>
       )}
 
@@ -795,7 +832,7 @@ export default function HeartPhysics({
             zIndex: 30,
           }}
         >
-          Gyroscope unavailable. Touch the heart instead.
+          {copy.gyroUnavailable}
         </p>
       )}
 
