@@ -1,25 +1,33 @@
 import { assertServerOnly } from '@/lib/serverOnly';
-import { buildTelegramMiniAppUrl } from '@/lib/telegram/miniAppLinks';
+import { buildTelegramMiniAppDirectUrl } from '@/lib/telegram/miniAppLinks';
 import { normalizeVigilHeartTotal } from '@/lib/vigil/liveTotal';
 
 assertServerOnly('lib/vigil/channelPost');
 
 const DEFAULT_TEMPLE_CHANNEL_ID = '@heartandangel';
 const DEFAULT_TEMPLE_BOT_USERNAME = 'Love_Temple_bot';
+const DEFAULT_TEMPLE_APP_SHORT_NAME = 'temple';
 const REQUEST_TIMEOUT_MS = 8_000;
 
 export const VIGIL_CHANNEL_MESSAGE = 'Зажгли ещё одно сердечко. ❤️';
 export const VIGIL_CHANNEL_TOTAL_PREFIX = 'Всего сейчас — ';
 export const VIGIL_CHANNEL_LINK_LABEL = 'Открыть храм';
 export const VIGIL_CHANNEL_BOT_USERNAME = DEFAULT_TEMPLE_BOT_USERNAME;
+export const VIGIL_CHANNEL_APP_SHORT_NAME = DEFAULT_TEMPLE_APP_SHORT_NAME;
 
 /**
  * The channel link must open the Temple screen inside the Telegram Mini App,
- * not the bot chat. `startapp=temple` is resolved by the shared allowlist in
- * `lib/telegram/miniAppRoutes.ts` to `/temple`; the fallback keeps the same
- * direct route if the link builder ever rejects the configured username.
+ * not the bot chat.
+ *
+ * The public `https://t.me/Love_Temple_bot/temple` page resolves to
+ * `tg://resolve?domain=Love_Temple_bot&appname=temple`,
+ * i.e. Telegram recognises a named Mini App with the short name `temple`.
+ * That direct link is used instead of relying only on the Main Mini App
+ * (`?startapp=...`), which is not guaranteed to be configured for this bot.
+ * The `startapp=temple` parameter is kept so the shared allowlist in
+ * `lib/telegram/miniAppRoutes.ts` still resolves `/temple` inside the app.
  */
-export const VIGIL_CHANNEL_DESTINATION = `https://t.me/${DEFAULT_TEMPLE_BOT_USERNAME}?startapp=temple`;
+export const VIGIL_CHANNEL_DESTINATION = `https://t.me/${DEFAULT_TEMPLE_BOT_USERNAME}/${DEFAULT_TEMPLE_APP_SHORT_NAME}?startapp=${DEFAULT_TEMPLE_APP_SHORT_NAME}`;
 
 export type VigilChannelPostResult =
   | { ok: true; messageId: number; chatId: number }
@@ -85,11 +93,11 @@ export function buildVigilChannelMessage(total: number): string {
 }
 
 export function getVigilChannelDestination(_siteUrl?: string): string {
-  // The builder validates the bot username and the allowlisted `/temple`
-  // route. Only an accepted Mini App link is used; otherwise the fixed
-  // documented bot + startapp route remains the destination.
+  // The builder validates the bot username, the BotFather short name and the
+  // allowlisted `/temple` route. Only an accepted direct Mini App link is used;
+  // otherwise the fixed documented bot + app route remains the destination.
   return (
-    buildTelegramMiniAppUrl('/temple', templeBotUsername()) ??
+    buildTelegramMiniAppDirectUrl('/temple', templeBotUsername(), VIGIL_CHANNEL_APP_SHORT_NAME) ??
     VIGIL_CHANNEL_DESTINATION
   );
 }

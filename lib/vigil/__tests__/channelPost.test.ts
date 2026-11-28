@@ -71,32 +71,26 @@ afterEach(() => {
 
 describe('Vigil channel post', () => {
   it('uses the exact copy with the dynamic authoritative total', () => {
-    expect(buildVigilChannelMessage(137)).toBe(
-      'Зажгли ещё одно сердечко. ❤️\nВсего сейчас — 137'
-    );
+    expect(buildVigilChannelMessage(137)).toBe('Зажгли ещё одно сердечко. ❤️\nВсего сейчас — 137');
     expect(buildVigilChannelMessage(138)).toBe(
       `${VIGIL_CHANNEL_MESSAGE}\n${VIGIL_CHANNEL_TOTAL_PREFIX}138`
     );
-    expect(buildVigilChannelMessage(0)).toBe(
-      'Зажгли ещё одно сердечко. ❤️\nВсего сейчас — 0'
-    );
+    expect(buildVigilChannelMessage(0)).toBe('Зажгли ещё одно сердечко. ❤️\nВсего сейчас — 0');
   });
 
   it('builds one short anonymous post that opens the Temple inside the Mini App', () => {
-    expect(VIGIL_CHANNEL_DESTINATION).toBe(
-      'https://t.me/Love_Temple_bot?startapp=temple'
-    );
+    expect(VIGIL_CHANNEL_DESTINATION).toBe('https://t.me/Love_Temple_bot/temple?startapp=temple');
     expect(buildVigilChannelPost(137, 'https://www.merkurov.love/')).toBe(
-      `${buildVigilChannelMessage(137)}\n\n<a href="https://t.me/Love_Temple_bot?startapp=temple">${VIGIL_CHANNEL_LINK_LABEL}</a>`
+      `${buildVigilChannelMessage(137)}\n\n<a href="https://t.me/Love_Temple_bot/temple?startapp=temple">${VIGIL_CHANNEL_LINK_LABEL}</a>`
     );
     expect(getVigilChannelDestination()).toBe(
-      'https://t.me/Love_Temple_bot?startapp=temple'
+      'https://t.me/Love_Temple_bot/temple?startapp=temple'
     );
 
     const destination = new URL(getVigilChannelDestination());
     expect(destination.protocol).toBe('https:');
     expect(destination.hostname).toBe('t.me');
-    expect(destination.pathname).toBe('/Love_Temple_bot');
+    expect(destination.pathname).toBe('/Love_Temple_bot/temple');
 
     const startParam = destination.searchParams.get('startapp');
     expect(startParam).toBe('temple');
@@ -109,12 +103,10 @@ describe('Vigil channel post', () => {
 
     const post = buildVigilChannelPost(7, 'https://staging.example.test');
 
-    expect(post).toContain(
-      'href="https://t.me/Love_Temple_bot?startapp=temple"'
-    );
+    expect(post).toContain('href="https://t.me/Love_Temple_bot/temple?startapp=temple"');
     expect(post).not.toContain('href="https://t.me/Love_Temple_bot"');
     expect(post).not.toContain('?profile');
-    expect(post).not.toContain('/temple');
+    expect(post).not.toContain('merkurov.love/temple');
     expect(post).not.toContain('staging.example.test');
   });
 
@@ -122,7 +114,7 @@ describe('Vigil channel post', () => {
     process.env.TEMPLE_BOT_USERNAME = '@Love_Temple_bot';
 
     expect(getVigilChannelDestination()).toBe(
-      'https://t.me/Love_Temple_bot?startapp=temple'
+      'https://t.me/Love_Temple_bot/temple?startapp=temple'
     );
 
     process.env.TEMPLE_BOT_USERNAME = 'not a username';
@@ -154,7 +146,7 @@ describe('Vigil channel post', () => {
     });
     expect(calls[0].body.text).toContain('Всего сейчас — 137');
     expect(calls[0].body.text).toContain(
-      'href="https://t.me/Love_Temple_bot?startapp=temple"'
+      'href="https://t.me/Love_Temple_bot/temple?startapp=temple"'
     );
     expect(calls[0].body.text).not.toContain('href="https://t.me/Love_Temple_bot"');
     expect(calls[0].body.text).not.toContain('Anna');

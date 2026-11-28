@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import { assertServerOnly } from '@/lib/serverOnly';
 import { sendTelegramMessage } from '@/lib/telegram';
 import { getNotificationOwnerId } from '@/lib/telegram/notifications';
@@ -7,6 +9,24 @@ assertServerOnly('lib/pierrot/dev/workbench/notifications');
 
 /** A crashed sender's claim is recoverable after this window. */
 export const DEV_NOTIFICATION_CLAIM_TTL_MS = 5 * 60 * 1000;
+
+/**
+ * `pierrot_dev_settings.key` is `TEXT PRIMARY KEY CHECK (length BETWEEN 1 AND 80)`.
+ * A task-completed event key is 88 chars before the `notified:` prefix, so the
+ * naive claim key was 97 chars and every insert was rejected by the database
+ * check. That silently disabled owner notifications even after the priority
+ * gate was removed. Long keys are therefore replaced by a deterministic digest
+ * that is always inside the limit; short keys keep their readable form.
+ */
+export const DEV_NOTIFICATION_CLAIM_KEY_MAX = 80;
+
+export function devNotificationClaimKey(eventKey: string): string {
+  const readable = `notified:${eventKey}`;
+
+  if (readable.length <= DEV_NOTIFICATION_CLAIM_KEY_MAX) return readable;
+
+  return `notified:${createHash('sha256').update(readable).digest('hex')}`;
+}
 
 type NotificationClaim = {
   at?: unknown;
@@ -72,7 +92,7 @@ export async function notifyDevOwner(
     return false;
   }
 
-  const key = `notified:${input.eventKey}`.slice(0, 240);
+  const key = devNotificationClaimKey(input.eventKey);
   const nowMs = Date.now();
   const store = deps.store ?? defaultStore;
 

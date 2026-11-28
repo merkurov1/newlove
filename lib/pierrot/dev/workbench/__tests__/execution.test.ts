@@ -533,6 +533,30 @@ describe('authoritative pull request lifecycle', () => {
     });
   });
 
+  it('notifies the owner even when PR reconciliation fails after completion', async () => {
+    asMock(store.getTaskRowUnscoped).mockResolvedValue(taskWithPr([]));
+    // An uncaught history read failure happens before the recovered creation
+    // path, so it propagates after the notification is attempted.
+    asMock(github.findPullRequestForBranch).mockRejectedValue(new Error('GitHub unavailable'));
+
+    await expect(
+      completeAttempt(attempt.workerId, attempt.id, {
+        exitCode: 0,
+        headSha,
+        changedFiles: ['app/temple/page.tsx'],
+        summary: 'Temple updated',
+      })
+    ).rejects.toThrow('GitHub unavailable');
+
+    expect(notifications.notifyDevOwner).toHaveBeenCalledTimes(1);
+    expect(notifications.notifyDevOwner).toHaveBeenCalledWith(
+      expect.objectContaining({
+        eventKey: `task-completed:${task.id}:${attempt.id}`,
+        title: 'Pierrot Dev · task completed',
+      })
+    );
+  });
+
   it('does not create a second PR while existing PR state is unreadable', async () => {
     const prUrl = 'https://github.com/merkurov1/newlove/pull/107';
     asMock(store.getTaskRowUnscoped).mockResolvedValue(taskWithPr([prUrl]));

@@ -529,11 +529,20 @@ export async function completeAttempt(
   if (attempt.status === 'completed') {
     const existingTask = await getTaskRowUnscoped(attempt.taskId);
     if (existingTask) {
-      await ensurePullRequest({ task: existingTask, attempt, workerId });
+      // The attempt is already terminal. A PR read/create failure must not stop
+      // the completion notification: the claim key makes the send idempotent,
+      // so a later successful retry cannot announce it twice.
+      let pullRequestError: unknown = null;
+      try {
+        await ensurePullRequest({ task: existingTask, attempt, workerId });
+      } catch (error) {
+        pullRequestError = error;
+      }
       const completedTask = await getTaskRowUnscoped(attempt.taskId);
       if (completedTask) {
         await notifyTaskCompleted(completedTask, attempt, attemptId);
       }
+      if (pullRequestError) throw pullRequestError;
     }
     return {
       attempt: (await getAttempt(attemptId)) || attempt,
@@ -676,15 +685,24 @@ export async function completeAttempt(
   // the helper is safe to call again to repair a crash between the attempt and
   // the pull request.
   if (task) {
-    await ensurePullRequest({
-      task: (await getTaskRowUnscoped(task.id)) || task,
-      attempt: updatedAttempt,
-      workerId,
-    });
+    // The attempt/task terminal write is already committed above. Notify even
+    // when PR reconciliation fails; the notification claim is idempotent and a
+    // retried completion therefore still sends exactly once.
+    let pullRequestError: unknown = null;
+    try {
+      await ensurePullRequest({
+        task: (await getTaskRowUnscoped(task.id)) || task,
+        attempt: updatedAttempt,
+        workerId,
+      });
+    } catch (error) {
+      pullRequestError = error;
+    }
     const completedTask = await getTaskRowUnscoped(task.id);
     if (completedTask) {
       await notifyTaskCompleted(completedTask, updatedAttempt, attemptId);
     }
+    if (pullRequestError) throw pullRequestError;
   }
 
   return { attempt: (await getAttempt(attemptId)) || updatedAttempt, task };

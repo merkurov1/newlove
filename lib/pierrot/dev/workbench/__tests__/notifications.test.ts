@@ -3,7 +3,9 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 
 import {
+  DEV_NOTIFICATION_CLAIM_KEY_MAX,
   DEV_NOTIFICATION_CLAIM_TTL_MS,
+  devNotificationClaimKey,
   notifyDevOwner,
   type DevNotificationDeps,
 } from '../notifications';
@@ -50,6 +52,71 @@ afterEach(() => {
 });
 
 describe('dev owner notifications', () => {
+  it('keeps every claim key inside the settings table limit', () => {
+    const shortKey = 'push-completed:' + 'a'.repeat(40);
+    expect(devNotificationClaimKey(shortKey)).toBe(`notified:${shortKey}`);
+
+    const completionKey = `task-completed:${'11111111-1111-4111-8111-111111111111'}:${'aaaaaaaa-1111-4111-8111-111111111111'}`;
+    const key = devNotificationClaimKey(completionKey);
+
+    // `pierrot_dev_settings.key` is CHECK (length BETWEEN 1 AND 80). The raw
+    // completion key is 97 chars and used to make every claim insert fail.
+    expect(key.length).toBeLessThanOrEqual(DEV_NOTIFICATION_CLAIM_KEY_MAX);
+    expect(key).toMatch(/^notified:[a-f0-9]{64}$/);
+    expect(devNotificationClaimKey(completionKey)).toBe(key);
+  });
+
+  it('does not lose a long completion claim to the settings key limit', async () => {
+    const settings = new Map<string, unknown>();
+    // Mirrors the real table: the CHECK rejects anything longer than 80 chars,
+    // `tryClaimSetting` catches the error and reports a lost claim.
+    const store: NonNullable<DevNotificationDeps['store']> = {
+      get: async (key) => (settings.get(key) as never) ?? null,
+      claim: async (key, value) => {
+        if (key.length > 80 || settings.has(key)) return false;
+        settings.set(key, value);
+        return true;
+      },
+      release: async (key) => {
+        settings.delete(key);
+      },
+      save: async (key, value) => {
+        settings.set(key, value);
+      },
+    };
+    const send = jest.fn(async () => ({ messageId: 42, chatId: 123456789 }));
+    const completionInput = {
+      ...input,
+      eventKey: `task-completed:${'11111111-1111-4111-8111-111111111111'}:${'aaaaaaaa-1111-4111-8111-111111111111'}`,
+    };
+
+    await expect(notifyDevOwner(completionInput, { send, store })).resolves.toBe(true);
+    await expect(notifyDevOwner(completionInput, { send, store })).resolves.toBe(false);
+
+    expect(send).toHaveBeenCalledTimes(1);
+    expect([...settings.keys()]).toHaveLength(1);
+    expect([...settings.keys()][0].length).toBeLessThanOrEqual(80);
+  });
+
+  it('delivers and dedupes a real task-completion event key', async () => {
+    const { settings, store } = createStore();
+    const send = jest.fn(async () => ({ messageId: 42, chatId: 123456789 }));
+    const completionInput = {
+      ...input,
+      eventKey: `task-completed:${'11111111-1111-4111-8111-111111111111'}:${'aaaaaaaa-1111-4111-8111-111111111111'}`,
+    };
+
+    await expect(notifyDevOwner(completionInput, { send, store })).resolves.toBe(true);
+    await expect(notifyDevOwner(completionInput, { send, store })).resolves.toBe(false);
+
+    expect(send).toHaveBeenCalledTimes(1);
+    expect([...settings.keys()]).toHaveLength(1);
+    expect([...settings.keys()][0].length).toBeLessThanOrEqual(DEV_NOTIFICATION_CLAIM_KEY_MAX);
+    expect(settings.get(devNotificationClaimKey(completionInput.eventKey))).toMatchObject({
+      status: 'sent',
+    });
+  });
+
   it('sends exactly one HTML-safe notification for a completion event', async () => {
     const { settings, store } = createStore();
     const send = jest.fn(async () => ({ messageId: 42, chatId: 123456789 }));
