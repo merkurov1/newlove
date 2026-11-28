@@ -5,13 +5,21 @@ import { usePathname, useRouter } from 'next/navigation';
 import useIsTelegram from '@/components/useIsTelegram';
 import TelegramNavigation from '@/components/telegram/TelegramNavigation';
 import { usePierrot } from '@/components/pierrot/PierrotContext';
-import { resolveTelegramStartParam } from '@/lib/telegram/miniAppRoutes';
+import {
+  resolveTelegramStartParam,
+  readTelegramStartParamFromUrl,
+} from '@/lib/telegram/miniAppRoutes';
 import {
   hasTelegramBackHandler,
   runTopTelegramBackHandler,
   subscribeTelegramBackHandlers,
 } from '@/lib/telegram/backHandler';
 import { isRitualRoute, isTelegramNavigationHidden } from '@/lib/temple/routes';
+import {
+  pushTelegramNavigationRoute,
+  replaceTelegramNavigationRoute,
+  resolveTelegramSectionHome,
+} from '@/lib/telegram/navigation';
 import { resolveTelegramChrome } from '@/lib/telegram/chrome';
 import { getTelegramWebApp, hapticSelection } from '@/lib/telegram/webApp';
 import { attachTelegramLifecycle } from '@/lib/telegram/lifecycle';
@@ -42,8 +50,31 @@ export default function TelegramMiniApp() {
   const isTelegram = useIsTelegram();
   const { mode, closeConversation } = usePierrot();
   const startParamHandledRef = useRef<string | null>(null);
+  const navigationStackRef = useRef<string[]>([pathname || '/']);
+  const previousPathRef = useRef(pathname || '/');
+  const pendingReplaceRef = useRef<string | null>(null);
   const [overlayActive, setOverlayActive] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+
+  // Track only in-app route transitions. The native BackButton must not use
+  // `window.history.length`: a Telegram WebView can start with a blank entry,
+  // which would make "back" leave the app instead of returning to the previous
+  // Flow screen. `replace` transitions do not create a new route entry.
+  useEffect(() => {
+    const current = pathname || '/';
+    const previous = previousPathRef.current;
+
+    if (current === previous) return;
+
+    const replacing = pendingReplaceRef.current === current;
+
+    if (replacing) pendingReplaceRef.current = null;
+
+    navigationStackRef.current = replacing
+      ? replaceTelegramNavigationRoute(navigationStackRef.current, current)
+      : pushTelegramNavigationRoute(navigationStackRef.current, current);
+    previousPathRef.current = current;
+  }, [pathname]);
 
   useEffect(() => {
     const sync = () => setOverlayActive(hasTelegramBackHandler());
@@ -173,7 +204,11 @@ export default function TelegramMiniApp() {
 
     const handleStartParam = () => {
       const tg = getTelegramWebApp();
-      const raw = tg?.initDataUnsafe?.start_param;
+      // The SDK is the primary source, but Telegram also passes the value as
+      // `tgWebAppStartParam`. The URL fallback lets a deep link resolve before
+      // a slow SDK finishes loading.
+      const raw =
+        tg?.initDataUnsafe?.start_param || readTelegramStartParamFromUrl(window.location.href);
       const value = typeof raw === 'string' ? raw.trim() : '';
 
       if (!value || startParamHandledRef.current === value) return;
@@ -184,9 +219,10 @@ export default function TelegramMiniApp() {
 
       const target = resolveTelegramStartParam(value);
 
-      // Unknown payloads safely fall back to the Temple home only when the
-      // current route is not already a valid first-party destination.
+      // Unknown payloads are ignored: the current first-party route is already
+      // a safe destination, and an external URL is never accepted here.
       if (target && target !== pathname) {
+        pendingReplaceRef.current = target;
         router.replace(target);
       }
     };
@@ -238,28 +274,44 @@ export default function TelegramMiniApp() {
         return;
       }
 
-      // A Flow publication always returns to the feed, regardless of the
-      // browser history stack or the route the Mini App was launched from.
-      if (isFlowPublication) {
-        router.push('/flow');
+      // A Flow publication always returns to the feed instead of closing the
+      // Mini App, regardless of the route it was launched from. Prefer an
+      // in-app Back when the feed is the previous entry; a publication opened
+      // from a cold deep link has no meaningful in-app history, so replace the
+      // current entry with the section home ("up") rather than leaving the app.
+      const sectionHome = isFlowPublication ? '/flow' : resolveTelegramSectionHome(pathname);
+      const stack = navigationStackRef.current;
+      const previousRoute = stack.length > 1 ? stack[stack.length - 2] : null;
+
+      if (sectionHome) {
+        if (previousRoute === sectionHome) {
+          router.back();
+        } else {
+          pendingReplaceRef.current = sectionHome;
+          router.replace(sectionHome);
+        }
+
         return;
       }
 
-      if (typeof window !== 'undefined' && window.history.length > 1) {
+      // Only navigate back when the Mini App actually has another in-app
+      // screen. Otherwise close the Mini App at its root, which is the same
+      // root/closing behaviour the Flow close control relies on.
+      if (previousRoute) {
         router.back();
         return;
       }
 
-      if (pathname !== '/lobby') {
-        router.push('/lobby');
-        return;
+      try {
+        if (typeof tg?.close === 'function') {
+          tg.close();
+          return;
+        }
+      } catch {
+        /* Fall through to the browser fallback. */
       }
 
-      try {
-        tg?.close?.();
-      } catch {
-        router.push(WORLD_ROUTE);
-      }
+      router.push(WORLD_ROUTE);
     };
 
     try {

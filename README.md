@@ -174,6 +174,8 @@ Deployment and migration instructions may apply only to particular legacy or fea
 ## Documentation
 
 - [Telegram research module](./docs/telegram-research.md) — local export, verification, statistics, and analysis workflow; includes important privacy and access-control details.
+- [Flow × Telegram Main Mini App audit](./docs/flow-main-mini-app-audit.md) — bot, shell, deep links, safe area and production verification status.
+- [BotFather configuration record](./docs/telegram-botfather-setup.md) — owner-confirmed settings, read-only checks and the one remaining device check.
 - [Bluesky integration](./docs/BLUESKY-INTEGRATION-COMPLETE.md)
 - [Medium integration](./docs/MEDIUM-INTEGRATION-COMPLETE.md)
 - [Editor button architecture](./docs/EDIT-BUTTON-ARCHITECTURE.md)
