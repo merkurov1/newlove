@@ -263,4 +263,68 @@ describe('Flow Instant View template contract', () => {
     expect($('article[data-flow-item]').attr('data-flow-title')).not.toBe('Linked page OG title');
     expect($('[data-flow-hero]').text()).toContain('Linked page OG title');
   });
+
+  it('keeps an editorial cover outside the IV body and uses it as image_url', () => {
+    const html = `<!doctype html>
+<html lang="en">
+  <head>
+    <meta property="og:title" content="Cover post" />
+    <meta property="og:description" content="Cover description" />
+    <meta property="og:image" content="https://cdn.example.com/cover.jpg" />
+    <meta property="og:site_name" content="Anton Merkurov" />
+  </head>
+  <body>
+    <article data-flow-item="cover-post" data-flow-title="Cover post" data-flow-author="Anton Merkurov">
+      <time data-flow-published-unix datetime="1795856400" class="sr-only"></time>
+      <div class="flow-reader__meta"><time datetime="2026-11-28T09:00:00.000Z">28 Nov 2026</time></div>
+      <figure data-flow-cover>
+        <a data-flow-image data-flow-cover-image href="https://example.com/photo">
+          <img src="https://cdn.example.com/cover.jpg" alt="Cover alt" />
+        </a>
+        <figcaption>Cover alt — Photo: A. Merkurov</figcaption>
+      </figure>
+      <div data-flow-hero>
+        <h1>Cover post</h1>
+        <div class="flow-item__body"><p>Body text.</p></div>
+      </div>
+    </article>
+  </body>
+</html>`;
+
+    const $ = load(html);
+    const article = $('article[data-flow-item]');
+
+    // The cover is the page's image_url, but is not part of the IV body.
+    expect($('meta[property="og:image"]').attr('content')).toBe(
+      'https://cdn.example.com/cover.jpg'
+    );
+    expect(article.find('[data-flow-cover]')).toHaveLength(1);
+    expect(article.find('[data-flow-hero] [data-flow-cover]')).toHaveLength(0);
+    expect(article.find('[data-flow-hero]').text()).not.toContain('Cover alt');
+
+    // The template reads the first time/@datetime as a Unixtime property.
+    expect(article.find('time[data-flow-published-unix]').attr('datetime')).toBe(
+      '1795856400'
+    );
+    expect(article.find('.flow-reader__meta time').attr('datetime')).toBe(
+      '2026-11-28T09:00:00.000Z'
+    );
+  });
+
+  it('keeps a no-cover post complete without inventing an image_url', () => {
+    const html = page({
+      title: 'A text-only note',
+      image: '',
+      body: `<h1>A text-only note</h1><div class="flow-item__body"><p>First paragraph.</p></div>`,
+    });
+
+    const $ = load(html);
+    const imageUrl = $('meta[property="og:image"]').attr('content') || '';
+
+    expect(imageUrl.trim()).toBe('');
+    expect($('[data-flow-cover]')).toHaveLength(0);
+    expect($('[data-flow-hero]').text()).toContain('First paragraph.');
+    expect($('[data-flow-hero]').text()).not.toContain('← Flow');
+    expect($('[data-flow-hero]').text()).not.toContain('Pierrot');
+  });
 });

@@ -286,6 +286,7 @@ function feedImageFor(
   previewImage: string
 ): string | null {
   return (
+    content.cover?.url ??
     content.images[0]?.url ??
     content.videos.find((video) => video.thumbnail)?.thumbnail ??
     content.links.find((link) => link.image)?.image ??
@@ -332,7 +333,7 @@ export function toFeedEntry(
     );
   }
 
-  for (const image of content.images) {
+  for (const image of content.gallery) {
     const caption = image.caption ?? image.alt;
 
     html.push(

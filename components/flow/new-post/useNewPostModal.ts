@@ -30,6 +30,51 @@ function makeId(prefix: string): string {
     .slice(2, 10)}`;
 }
 
+/** Read only an explicit cover marker written by this composer or an editor. */
+function readCoverUrl(metadata: unknown): string {
+  if (!metadata || typeof metadata !== "object") return "";
+
+  const record = metadata as Record<string, unknown>;
+  const flow =
+    record.flow && typeof record.flow === "object"
+      ? (record.flow as Record<string, unknown>)
+      : {};
+
+  for (const key of [
+    "cover",
+    "cover_image",
+    "coverImage",
+    "cover_url",
+    "coverUrl",
+  ]) {
+    for (const source of [record[key], flow[key]]) {
+      if (typeof source === "string" && source.trim()) return source.trim();
+      if (source && typeof source === "object") {
+        const url = (source as Record<string, unknown>).url;
+        if (typeof url === "string" && url.trim()) return url.trim();
+      }
+    }
+  }
+
+  if (Array.isArray(record.images)) {
+    for (const image of record.images) {
+      if (!image || typeof image !== "object") continue;
+      const entry = image as Record<string, unknown>;
+      const isCover =
+        entry.is_cover === true ||
+        entry.isCover === true ||
+        entry.cover === true ||
+        entry.role === "cover";
+
+      if (isCover && typeof entry.url === "string" && entry.url.trim()) {
+        return entry.url.trim();
+      }
+    }
+  }
+
+  return "";
+}
+
 async function readResponse(res: Response): Promise<any> {
   return res.json().catch(() => ({}));
 }
@@ -60,6 +105,7 @@ export function useNewPostModal({
   const [youtubeMetadata, setYoutubeMetadata] =
     useState<YouTubeMetadata | null>(null);
   const [images, setImages] = useState<FlowImageAttachment[]>([]);
+  const [coverUrl, setCoverUrl] = useState<string>("");
 
   const [showLinkInput, setShowLinkInput] = useState(false);
   const [showYouTubeInput, setShowYouTubeInput] = useState(false);
@@ -139,6 +185,7 @@ export function useNewPostModal({
       setYoutubeUrl("");
       setYoutubeMetadata(null);
       setImages([]);
+      setCoverUrl("");
       setShowLinkInput(false);
       setShowYouTubeInput(false);
       setError(null);
@@ -334,6 +381,12 @@ export function useNewPostModal({
 
         if (!cancelled) {
           setImages(restoredImages);
+          const restoredCover = readCoverUrl(meta);
+          setCoverUrl(
+            restoredImages.some((image) => image.url === restoredCover)
+              ? restoredCover
+              : "",
+          );
         }
       } catch (err) {
         if (!cancelled) {
@@ -468,7 +521,13 @@ export function useNewPostModal({
   };
 
   const removeImage = (id: string) => {
+    const removed = images.find((image) => image.id === id);
+    if (removed && removed.url === coverUrl) setCoverUrl("");
     setImages((prev) => prev.filter((image) => image.id !== id));
+  };
+
+  const toggleCover = (url: string) => {
+    setCoverUrl((current) => (current === url ? "" : url));
   };
 
   const removeYouTube = () => {
@@ -836,6 +895,7 @@ export function useNewPostModal({
           ? item.metadata
           : {}),
       };
+      const existingCoverMarker = metadata.cover;
 
       if (imageUrls.length > 0) {
         metadata.images = imageUrls;
@@ -852,6 +912,57 @@ export function useNewPostModal({
         delete metadata.ogImage;
         delete metadata.thumbnail_url;
         delete metadata.thumbnailUrl;
+      }
+
+      // Only an image the author explicitly marked is a cover. Keep an
+      // existing rich cover record (credit/link) when its URL is unchanged;
+      // otherwise store the plain URL.
+      const selectedCover =
+        coverUrl && imageUrls.includes(coverUrl) ? coverUrl : "";
+      if (selectedCover) {
+        const existingCoverObject =
+          existingCoverMarker &&
+          typeof existingCoverMarker === "object" &&
+          !Array.isArray(existingCoverMarker)
+            ? (existingCoverMarker as Record<string, unknown>)
+            : null;
+
+        metadata.cover =
+          existingCoverObject &&
+          typeof existingCoverObject.url === "string" &&
+          existingCoverObject.url === selectedCover
+            ? existingCoverObject
+            : selectedCover;
+        delete metadata.cover_image;
+        delete metadata.coverImage;
+        delete metadata.cover_url;
+        delete metadata.coverUrl;
+
+        if (metadata.flow && typeof metadata.flow === "object") {
+          const flow = { ...(metadata.flow as Record<string, unknown>) };
+          delete flow.cover;
+          delete flow.cover_image;
+          delete flow.coverImage;
+          delete flow.cover_url;
+          delete flow.coverUrl;
+          metadata.flow = flow;
+        }
+      } else {
+        delete metadata.cover;
+        delete metadata.cover_image;
+        delete metadata.coverImage;
+        delete metadata.cover_url;
+        delete metadata.coverUrl;
+
+        if (metadata.flow && typeof metadata.flow === "object") {
+          const flow = { ...(metadata.flow as Record<string, unknown>) };
+          delete flow.cover;
+          delete flow.cover_image;
+          delete flow.coverImage;
+          delete flow.cover_url;
+          delete flow.coverUrl;
+          metadata.flow = flow;
+        }
       }
 
       if (youtubeMetadata) {
@@ -1046,6 +1157,7 @@ export function useNewPostModal({
     canPost,
     busy,
     images,
+    coverUrl,
     item,
     youtubeMetadata,
     youtubeUrl,
@@ -1079,6 +1191,7 @@ export function useNewPostModal({
       setYoutubeUrl("");
       setYoutubeMetadata(null);
       setImages([]);
+      setCoverUrl("");
       setShowLinkInput(false);
       setShowYouTubeInput(false);
       setError(null);
@@ -1144,6 +1257,8 @@ export function useNewPostModal({
     setShowYouTubeInput,
     images,
     removeImage,
+    coverUrl,
+    toggleCover,
     handleImageUpload,
     saveState,
     error,

@@ -16,6 +16,9 @@ export type FlowSocialMetadata = {
   description: string;
   canonicalUrl: string;
   flowUrl: string;
+  /** Explicit editorial cover only. `null` means the page has no cover. */
+  coverImage: string | null;
+  /** Social/card preview, with the existing fallbacks preserved. */
   previewImage: string;
   cardImage: string | null;
   imageAlt: string;
@@ -53,12 +56,27 @@ type SelectedImage = {
 
 /**
  * Image priority:
- *   1. attached main image (metadata.images / media / legacy image fields)
- *   2. YouTube thumbnail when the publication is a video
- *   3. link-preview image
- *   4. branded generated card
+ *   1. explicit editorial cover (never inferred from a gallery position)
+ *   2. attached main image (metadata.images / media / legacy image fields)
+ *   3. YouTube thumbnail when the publication is a video
+ *   4. link-preview image
+ *   5. branded generated card
+ *
+ * The first three stages may feed the social card. Only stage 1 may become the
+ * Instant View cover/image_url.
  */
 function selectImage(content: FlowContent): SelectedImage | null {
+  const cover = content.cover;
+  if (cover) {
+    return {
+      url: cover.url,
+      alt: cover.alt ?? cover.caption,
+      width: cover.width,
+      height: cover.height,
+      mime: cover.mime,
+    };
+  }
+
   const firstImage = content.images[0];
   if (firstImage) {
     return {
@@ -101,6 +119,7 @@ export function resolveFlowMetadataFromContent(
 ): FlowSocialMetadata {
   const selected = selectImage(content);
   const generated = generatedCardUrl(content);
+  const coverImage = content.cover?.url ?? null;
 
   const previewImage = selected?.url ?? generated;
   const isGeneratedCard = !selected;
@@ -111,6 +130,7 @@ export function resolveFlowMetadataFromContent(
     description,
     canonicalUrl: content.canonicalUrl,
     flowUrl: content.canonicalUrl,
+    coverImage,
     previewImage,
     cardImage: selected?.url ?? null,
     imageAlt: truncateGraphemes(

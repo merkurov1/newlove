@@ -449,7 +449,7 @@ export function buildBlueskyPresentation(input: BlueskyPresentationInput): Blues
       id: content.id,
     });
   const mode = resolveBlueskyPresentationMode(content);
-  const firstImage = content.images[0] ?? null;
+  const firstImage = content.cover ?? content.images[0] ?? null;
   const firstVideo = content.videos[0] ?? null;
   const generatedCard = generatedCardUrl(content);
   const source = mode === 'link' ? externalSource(content, flowUrl) : null;

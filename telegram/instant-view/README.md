@@ -44,6 +44,16 @@ The title rule reads the Flow post's own `data-flow-title`, then its in-article
 heading, then the Flow page's own `og:title`. It never reads a linked page's
 preview title from the link card.
 
+The template is unchanged for the editorial cover work. An explicit cover is
+rendered outside `[data-flow-hero]` and becomes `og:image`/`image_url`; posts
+without an explicit marker emit no `og:image`, so Telegram never receives a
+gallery image, link preview or generated card as a cover. See
+[`docs/flow-instant-view-cover.md`](../../docs/flow-instant-view-cover.md).
+
+`published_date` is a Unixtime property. The SSR page emits a
+`<time data-flow-published-unix datetime="…">` node before the visible ISO date
+so the frozen template's `time/@datetime` selector receives Unix seconds.
+
 ## Owner authorization from Admin → Integrations
 
 The worker must not attempt the editor with an anonymous request. A `401` from

@@ -284,6 +284,9 @@ type ImagePreviewProps = {
   alt?: string;
   onRemove?: () => void;
   removeLabel?: string;
+  /** The author explicitly chose this image as the editorial cover. */
+  isCover?: boolean;
+  onSetCover?: () => void;
 };
 
 /**
@@ -296,10 +299,13 @@ export function ImagePreview({
   alt = "Selected image",
   onRemove,
   removeLabel = "Remove image",
+  isCover = false,
+  onSetCover,
 }: ImagePreviewProps) {
   return (
     <div
       data-attachment="image"
+      data-cover={isCover ? "true" : undefined}
       title={alt}
       className="
         relative h-16 w-16 shrink-0 overflow-hidden rounded-md
@@ -324,6 +330,29 @@ export function ImagePreview({
             size="small"
           />
         </div>
+      ) : null}
+
+      {onSetCover ? (
+        <button
+          type="button"
+          onClick={onSetCover}
+          aria-pressed={isCover}
+          aria-label={isCover ? "Remove cover" : "Use as cover"}
+          title={isCover ? "Remove cover" : "Use as cover"}
+          className={`
+            absolute inset-x-0 bottom-0 flex h-5 items-center justify-center
+            text-[9px] font-medium uppercase leading-none tracking-[0.08em]
+            transition-colors focus-visible:outline-none focus-visible:ring-2
+            focus-visible:ring-inset focus-visible:ring-white/80
+            ${
+              isCover
+                ? "bg-[#37332D] text-white"
+                : "bg-black/50 text-white/90 hover:bg-black/70"
+            }
+          `}
+        >
+          Cover
+        </button>
       ) : null}
     </div>
   );

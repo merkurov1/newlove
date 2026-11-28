@@ -85,6 +85,8 @@ export default function NewPostModal({
     removeYouTube,
     images,
     removeImage,
+    coverUrl,
+    toggleCover,
     handleImageUpload,
     saveState,
     error,
@@ -361,6 +363,8 @@ export default function NewPostModal({
                         src={image.url}
                         alt={image.name || "Flow image"}
                         onRemove={() => removeImage(image.id)}
+                        isCover={image.url === coverUrl}
+                        onSetCover={() => toggleCover(image.url)}
                       />
                     ))}
                   </div>

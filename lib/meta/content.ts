@@ -27,6 +27,7 @@ function clean(value: string | null | undefined): string {
 }
 
 function firstImageUrl(content: FlowContent): string | null {
+  if (content.cover?.url) return content.cover.url;
   const image = content.images.find((entry) => Boolean(entry.url));
   return image?.url ?? null;
 }

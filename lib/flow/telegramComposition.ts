@@ -1433,6 +1433,8 @@ export async function formatTelegramMessage(
     bodyTruncated: false,
     showTitle: Boolean(title),
     titleIsRedundant: false,
+    cover: null,
+    gallery: [],
     images: [],
     videos: [],
     links: [],

@@ -70,6 +70,10 @@ export type FlowImage = {
   width: number | null;
   height: number | null;
   mime: string | null;
+  /** Optional attribution printed under the image. Never invented. */
+  credit: string | null;
+  /** Optional click-through destination when the image is not the link. */
+  link: string | null;
   source: 'metadata' | 'media' | 'legacy';
 };
 
@@ -116,6 +120,13 @@ export type FlowContent = {
   bodyTruncated: boolean;
   showTitle: boolean;
   titleIsRedundant: boolean;
+  /**
+   * An explicitly marked editorial cover. `null` means the post has no cover;
+   * the renderer must not promote an arbitrary gallery image instead.
+   */
+  cover: FlowImage | null;
+  /** Images that belong in the body gallery (cover excluded exactly once). */
+  gallery: FlowImage[];
   images: FlowImage[];
   videos: FlowVideo[];
   links: FlowLink[];
@@ -687,6 +698,22 @@ function imageFromRecord(
     width: readNumber(record.width),
     height: readNumber(record.height),
     mime: readString(record.mime ?? record.mime_type ?? record.mimeType),
+    credit: meaningfulText(
+      record.credit ??
+        record.credit_text ??
+        record.creditText ??
+        record.photographer ??
+        record.author,
+      200
+    ),
+    link: normalizeHttpUrl(
+      record.href ??
+        record.link ??
+        record.page_url ??
+        record.pageUrl ??
+        record.target_url ??
+        record.targetUrl
+    ),
     source,
   };
 }
@@ -717,6 +744,8 @@ function collectImages(
             width: null,
             height: null,
             mime: null,
+            credit: null,
+            link: null,
             source: 'metadata',
           });
         }
@@ -738,6 +767,8 @@ function collectImages(
       width: readNumber(row.width),
       height: readNumber(row.height),
       mime: readString(row.mime),
+      credit: null,
+      link: null,
       source: 'media',
     });
   }
@@ -772,6 +803,8 @@ function collectImages(
       width: null,
       height: null,
       mime: null,
+      credit: null,
+      link: null,
       source: 'legacy',
     });
   }
@@ -985,6 +1018,211 @@ function contentVersion(input: {
   return (hash >>> 0).toString(36);
 }
 
+const COVER_MARKER_KEYS = [
+  'cover',
+  'cover_image',
+  'coverImage',
+  'cover_url',
+  'coverUrl',
+] as const;
+
+const COVER_RECORD_FLAGS = [
+  'is_cover',
+  'isCover',
+  'cover',
+  'hero',
+  'is_hero',
+  'isHero',
+] as const;
+
+function absoluteCoverUrl(value: unknown): string | null {
+  const raw = readString(value);
+  if (!raw) return null;
+
+  // A cover must be an explicit absolute URL (or a site-relative path), not
+  // arbitrary prose that the generic URL helper would resolve against the site.
+  if (!/^(?:https?:)?\/\//i.test(raw) && !raw.startsWith('/')) return null;
+
+  return normalizeHttpUrl(raw);
+}
+
+function coverImageFromRecord(
+  record: unknown,
+  source: FlowImage['source'] = 'metadata'
+): FlowImage | null {
+  if (typeof record === 'string') {
+    const url = absoluteCoverUrl(record);
+    return url
+      ? {
+          url,
+          alt: null,
+          caption: null,
+          width: null,
+          height: null,
+          mime: null,
+          credit: null,
+          link: null,
+          source,
+        }
+      : null;
+  }
+
+  if (!isRecord(record)) return null;
+
+  const url = absoluteCoverUrl(
+    record.url ??
+      record.image ??
+      record.image_url ??
+      record.imageUrl ??
+      record.src ??
+      record.public_url
+  );
+  if (!url) return null;
+
+  return imageFromRecord({ ...record, url }, source);
+}
+
+function hasCoverRecordFlag(record: UnknownRecord): boolean {
+  return COVER_RECORD_FLAGS.some((key) => record[key] === true) ||
+    readString(record.role)?.toLowerCase() === 'cover' ||
+    readString(record.placement)?.toLowerCase() === 'cover' ||
+    readString(record.type)?.toLowerCase() === 'cover';
+}
+
+/**
+ * Read only an explicit editorial cover marker.
+ *
+ * Supported shapes (metadata and nested `metadata.flow`):
+ *   `cover: "https://…"`
+ *   `cover: { url, alt, caption, credit, href }`
+ *   `cover_image` / `coverImage` / `cover_url` / `coverUrl`
+ *   an `images[]` record with `is_cover: true` (or `cover: true`, role: cover)
+ *
+ * A link-preview image, a video thumbnail, an Open Graph fallback and the first
+ * gallery image are deliberately not cover candidates.
+ */
+export function readExplicitFlowCover(metadata: unknown): FlowImage | null {
+  const record = asRecord(metadata) ?? {};
+  const flow = asRecord(record.flow);
+
+  for (const key of COVER_MARKER_KEYS) {
+    const cover = coverImageFromRecord(record[key]);
+    if (cover) return cover;
+    const nestedCover = coverImageFromRecord(flow?.[key]);
+    if (nestedCover) return nestedCover;
+  }
+
+  const imageRecords = Array.isArray(record.images) ? record.images : [];
+  for (const entry of imageRecords) {
+    if (!isRecord(entry) || !hasCoverRecordFlag(entry)) continue;
+    const cover = coverImageFromRecord(entry);
+    if (cover) return cover;
+  }
+
+  return null;
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+type BodyCoverMatch = {
+  body: string;
+  link: string | null;
+  alt: string | null;
+};
+
+function imageAttribute(tag: string, name: string): string | null {
+  const match = new RegExp(`\\b${name}\\s*=\\s*("[^"]*"|'[^']*')`, 'i').exec(tag);
+  return match ? match[1].slice(1, -1).trim() || null : null;
+}
+
+/**
+ * Remove one image matching an explicit cover from the author's Markdown/HTML
+ * body. The caption (`alt`) and wrapper link are returned so the cover can
+ * keep them. Only an actual image node is removed; the same URL appearing as a
+ * plain text link is left untouched.
+ */
+export function extractFlowCoverFromBody(
+  body: string,
+  coverUrl: string
+): BodyCoverMatch | null {
+  if (!body || !coverUrl) return null;
+
+  const url = escapeRegExp(coverUrl);
+
+  const linkedMarkdown = new RegExp(
+    `\\[!\\[([^\\]]*)\\]\\(\\s*${url}(?:\\s+["'][^"']*["'])?\\s*\\)\\]\\(\\s*([^\\s)]+)(?:\\s+["'][^"']*["'])?\\s*\\)`,
+    'i'
+  ).exec(body);
+  if (linkedMarkdown) {
+    return {
+      body: body.replace(linkedMarkdown[0], '').trim(),
+      link: normalizeHttpUrl(linkedMarkdown[2]),
+      alt: readString(linkedMarkdown[1]),
+    };
+  }
+
+  const markdown = new RegExp(
+    `!\\[([^\\]]*)\\]\\(\\s*${url}(?:\\s+["'][^"']*["'])?\\s*\\)`,
+    'i'
+  ).exec(body);
+  if (markdown) {
+    return {
+      body: body.replace(markdown[0], '').trim(),
+      link: null,
+      alt: readString(markdown[1]),
+    };
+  }
+
+  const linkedHtml = new RegExp(
+    `<a\\b[^>]*\\bhref\\s*=\\s*["']([^"']+)["'][^>]*>\\s*<img\\b[^>]*\\bsrc\\s*=\\s*["']${url}["'][^>]*>\\s*</a>`,
+    'i'
+  ).exec(body);
+  if (linkedHtml) {
+    return {
+      body: body.replace(linkedHtml[0], '').trim(),
+      link: normalizeHttpUrl(linkedHtml[1]),
+      alt: null,
+    };
+  }
+
+  const html = new RegExp(
+    `<img\\b[^>]*\\bsrc\\s*=\\s*["']${url}["'][^>]*>`,
+    'i'
+  ).exec(body);
+  if (html) {
+    return {
+      body: body.replace(html[0], '').trim(),
+      link: null,
+      alt: imageAttribute(html[0], 'alt'),
+    };
+  }
+
+  return null;
+}
+
+function resolveCoverImage(
+  marker: FlowImage | null,
+  images: FlowImage[]
+): FlowImage | null {
+  if (!marker) return null;
+
+  const matching = images.find((image) => image.url === marker.url);
+
+  return {
+    ...(matching ?? marker),
+    alt: matching?.alt ?? marker.alt,
+    caption: matching?.caption ?? marker.caption,
+    width: matching?.width ?? marker.width,
+    height: matching?.height ?? marker.height,
+    mime: matching?.mime ?? marker.mime,
+    credit: matching?.credit ?? marker.credit,
+    link: matching?.link ?? marker.link,
+    source: matching?.source ?? marker.source,
+  };
+}
+
 /**
  * Normalize any Flow row (current or legacy) into one internal structure.
  */
@@ -996,7 +1234,14 @@ export function normalizeFlowItem(
   const language = languageFor(item.lang);
   const rawType = readString(item.type)?.toLowerCase() ?? 'note';
 
-  const body = readString(item.body_md) ?? '';
+  const rawBody = readString(item.body_md) ?? '';
+  const coverMarker = readExplicitFlowCover(metadata);
+  const bodyCover = coverMarker
+    ? extractFlowCoverFromBody(rawBody, coverMarker.url)
+    : null;
+  // A cover that is also present in the author's body is removed exactly once
+  // so the reader and Instant View never show it twice.
+  const body = bodyCover?.body ?? rawBody;
   const leadingHeading = extractLeadingMarkdownHeading(body);
   const bodyText = markdownToDisplayText(body);
   const bodyTextWithoutHeading = leadingHeading
@@ -1052,6 +1297,23 @@ export function normalizeFlowItem(
     videos,
     rawType
   );
+
+  const cover = resolveCoverImage(
+    coverMarker
+      ? {
+          ...coverMarker,
+          alt: coverMarker.alt ?? bodyCover?.alt ?? null,
+          caption: coverMarker.caption ?? bodyCover?.alt ?? null,
+          link: coverMarker.link ?? bodyCover?.link ?? null,
+        }
+      : null,
+    images
+  );
+  // The cover is shown once above the article. Removing only this URL from the
+  // gallery keeps every other image and its original order intact.
+  const gallery = cover
+    ? images.filter((image) => image.url !== cover.url)
+    : images;
 
   // A YouTube URL is a video, not a duplicate link card. Likewise, a URL that
   // already appears in the visible body is not rendered again as a card.
@@ -1207,6 +1469,8 @@ export function normalizeFlowItem(
     readString(item.created_at) ??
     null;
   const imageAlt =
+    cover?.alt ??
+    cover?.caption ??
     images[0]?.alt ??
     images[0]?.caption ??
     videos[0]?.title ??
@@ -1228,6 +1492,8 @@ export function normalizeFlowItem(
     bodyTruncated: excerpt.truncated,
     showTitle,
     titleIsRedundant: redundant,
+    cover,
+    gallery,
     images,
     videos,
     links: visibleLinks,
@@ -1244,7 +1510,12 @@ export function normalizeFlowItem(
       updatedAt,
       title,
       description,
-      image: images[0]?.url ?? videos[0]?.thumbnail ?? visibleLinks[0]?.image ?? null,
+      image:
+        cover?.url ??
+        images[0]?.url ??
+        videos[0]?.thumbnail ??
+        visibleLinks[0]?.image ??
+        null,
       contentType,
     }),
   };

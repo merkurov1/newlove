@@ -234,6 +234,29 @@ describe('Flow link preview', () => {
     expect(onRemove).toHaveBeenCalledTimes(1);
   });
 
+  it('lets the author mark exactly one image as the editorial cover', () => {
+    const onSetCover = jest.fn();
+
+    render(
+      <ImagePreview
+        src="https://cdn.example.com/photo.jpg"
+        alt="Selected photo"
+        onSetCover={onSetCover}
+        isCover
+      />
+    );
+
+    const coverButton = screen.getByRole('button', { name: 'Remove cover' });
+    expect(coverButton).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByAltText('Selected photo').closest('[data-attachment]')).toHaveAttribute(
+      'data-cover',
+      'true'
+    );
+
+    fireEvent.click(coverButton);
+    expect(onSetCover).toHaveBeenCalledTimes(1);
+  });
+
   describe('useNewPostModal link parsing', () => {
     const originalFetch = global.fetch;
 
@@ -749,6 +772,53 @@ describe('Flow link preview', () => {
       expect(savedPayload?.type).toBe('photo');
       expect(savedPayload?.lang).toBe(lang);
       expect(savedPayload?.metadata.images).toEqual([image]);
+    });
+
+    it('stores only an explicitly selected cover marker', async () => {
+      let savedPayload: Record<string, any> | null = null;
+      const image = 'https://cdn.example.com/cover-choice.jpg';
+
+      global.fetch = jest.fn(
+        async (input: RequestInfo | URL, init?: RequestInit) => {
+          const url = String(input);
+
+          if (url === '/api/flow/items' && init?.method === 'POST') {
+            savedPayload = JSON.parse(String(init.body));
+            return apiResponse({ success: true, item: { id: 'cover-item' } });
+          }
+
+          return apiResponse({});
+        }
+      ) as typeof fetch;
+
+      const { result } = renderHook(() =>
+        useNewPostModal({ open: true, onClose: jest.fn() })
+      );
+
+      await act(async () => {
+        await result.current.parseLink(image);
+      });
+
+      await waitFor(() => {
+        expect(result.current.images).toHaveLength(1);
+      });
+
+      act(() => {
+        result.current.toggleCover(image);
+      });
+
+      expect(result.current.coverUrl).toBe(image);
+
+      await act(async () => {
+        await result.current.finish();
+      });
+
+      await waitFor(() => {
+        expect(savedPayload).not.toBeNull();
+      });
+
+      expect(savedPayload?.metadata.images).toEqual([image]);
+      expect(savedPayload?.metadata.cover).toBe(image);
     });
 
     it('does not send a language when editing an existing item', async () => {

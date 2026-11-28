@@ -111,20 +111,31 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
               authors: ['Anton Merkurov'],
             }
           : {}),
-        images: [
-          {
-            url: metadata.previewImage,
-            alt: metadata.imageAlt,
-            ...(metadata.imageType ? { type: metadata.imageType } : {}),
-            ...imageDimensions(metadata),
-          },
-        ],
+        // Only an explicit editorial cover becomes og:image. The Instant View
+        // template reads image_url from this tag, so a gallery image or a
+        // generated card must never be promoted to a cover by accident.
+        //
+        // An explicit empty array is intentional: it also prevents Next.js
+        // from inheriting the site-wide `app/opengraph-image` file for a
+        // Flow post that has no cover.
+        images: metadata.coverImage
+          ? [
+              {
+                url: metadata.coverImage,
+                alt: metadata.imageAlt,
+                ...(metadata.imageType ? { type: metadata.imageType } : {}),
+                ...imageDimensions(metadata),
+              },
+            ]
+          : [],
       },
       twitter: {
         card: 'summary_large_image',
         title: metadata.title,
         description: metadata.description,
-        images: [metadata.previewImage],
+        // Twitter/X keeps the existing social fallback independently of the
+        // Instant View cover decision.
+        images: [metadata.coverImage ?? metadata.previewImage],
         site: '@merkurov',
         creator: '@merkurov',
       },
@@ -154,6 +165,21 @@ function formatDate(value: string | null): string {
     month: 'short',
     year: 'numeric',
   });
+}
+
+/**
+ * Telegram Instant View's `published_date` property is a Unix timestamp.
+ * The immutable template reads `time/@datetime` directly, so the article also
+ * exposes a machine-readable Unix `<time>` node. The visible reader date keeps
+ * its normal ISO `datetime` value.
+ */
+function unixTimestamp(value: string | null): string | null {
+  if (!value) return null;
+
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+
+  return String(Math.floor(date.getTime() / 1000));
 }
 
 function estimateReadingTime(text: string): string {
@@ -557,6 +583,56 @@ function SmartLinks({ links }: { links: FlowLink[] }) {
   );
 }
 
+/**
+ * Editorial cover. It lives outside `[data-flow-hero]`, which is the exact
+ * body Instant View extracts, so the cover reaches Telegram through
+ * `og:image`/`image_url` and is never duplicated as a body image.
+ */
+function FlowCover({ cover }: { cover: FlowImage }) {
+  const caption = cover.caption ?? cover.alt;
+  const credit = cover.credit;
+  const href = cover.link ?? cover.url;
+
+  return (
+    <figure className="flow-item__cover mb-8 max-w-full" data-flow-cover>
+      <a
+        href={href}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="block max-w-full overflow-hidden rounded-2xl bg-stone-100"
+        data-flow-image
+        data-flow-cover-image
+        data-flow-image-src={cover.url}
+        data-flow-image-alt={caption || 'Cover image'}
+        data-flow-image-caption={caption || ''}
+        aria-label={caption ? `Open cover image: ${caption}` : 'Open cover image'}
+      >
+        <FlowImageComponent
+          src={cover.url}
+          alt={caption || 'Cover image'}
+          aspectRatio={
+            cover.width && cover.height ? `${cover.width} / ${cover.height}` : '3 / 2'
+          }
+          objectFit="cover"
+          priority
+          transformWidth={2000}
+          quality={85}
+          sizes="(max-width: 768px) 100vw, 720px"
+          natural
+          style={{ maxHeight: '76vh' }}
+        />
+      </a>
+      {(caption || credit) && (
+        <figcaption className="mt-2 break-words text-center font-serif text-xs italic text-stone-500 [overflow-wrap:anywhere]">
+          {caption}
+          {caption && credit ? ' — ' : null}
+          {credit && <cite className="not-italic">{credit}</cite>}
+        </figcaption>
+      )}
+    </figure>
+  );
+}
+
 function FlowHero({
   content,
   headingIds,
@@ -566,12 +642,12 @@ function FlowHero({
 }) {
   const links = content.links.filter((link) => !link.inBody);
   const videosFirst = content.contentType === 'video' && content.videos.length > 0;
-  const imagesFirst = content.contentType === 'photo' && content.images.length > 0;
+  const imagesFirst = content.contentType === 'photo' && content.gallery.length > 0;
 
   return (
     <div className="flow-item__hero" data-flow-hero>
       {videosFirst && <VideoBlock videos={content.videos} />}
-      {imagesFirst && <SmartGallery images={content.images} />}
+      {imagesFirst && <SmartGallery images={content.gallery} />}
 
       <h1
         className={
@@ -585,7 +661,7 @@ function FlowHero({
 
       {content.body && <MarkdownBody body={content.body} headingIds={headingIds} />}
 
-      {!imagesFirst && <SmartGallery images={content.images} />}
+      {!imagesFirst && <SmartGallery images={content.gallery} />}
       {!videosFirst && <VideoBlock videos={content.videos} />}
 
       <SmartLinks links={links} />
@@ -668,7 +744,7 @@ export default async function FlowItemPage({ params }: PageProps) {
           contentType: content.contentType,
           datePublished: metadata.publishedAt,
           dateModified: metadata.updatedAt ?? metadata.publishedAt,
-          image: metadata.previewImage,
+          image: metadata.coverImage ?? metadata.previewImage,
           inLanguage: content.language,
           isNews: newsFlag,
           bodyText: content.bodyText,
@@ -692,6 +768,17 @@ export default async function FlowItemPage({ params }: PageProps) {
           data-flow-language={content.language}
           data-flow-published={metadata.publishedAt ?? undefined}
         >
+          {unixTimestamp(content.publishedAt) && (
+            // Compatibility node for the frozen Instant View template, which
+            // reads `$article//time/@datetime` as a Unixtime property.
+            <time
+              dateTime={unixTimestamp(content.publishedAt) ?? undefined}
+              data-flow-published-unix
+              className="sr-only"
+              aria-hidden="true"
+            />
+          )}
+
           <header className="flow-reader__bar">
             <Link href="/flow" className="flow-reader__back">
               ← Flow
@@ -723,6 +810,8 @@ export default async function FlowItemPage({ params }: PageProps) {
             )}
           </div>
 
+          {content.cover && <FlowCover cover={content.cover} />}
+
           <FlowHero content={content} headingIds={headingIds} />
 
           {content.contentType !== 'photo' && (
@@ -734,7 +823,7 @@ export default async function FlowItemPage({ params }: PageProps) {
               <FlowShare
                 title={metadata.title}
                 url={metadata.canonicalUrl}
-                imageUrl={metadata.previewImage}
+                imageUrl={metadata.coverImage ?? metadata.previewImage}
                 excerpt={metadata.description}
                 slug={decodedSlug}
               />
