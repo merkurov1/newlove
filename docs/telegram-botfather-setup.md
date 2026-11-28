@@ -1,118 +1,74 @@
-# BotFather setup — Pierrot
+# BotFather configuration record — Pierrot / Flow Main Mini App
 
-Use the real bot username from the BotFather dashboard. Do not invent or change
-the username in this document.
+This document records the owner-confirmed Telegram configuration for the Flow
+Mini App. It is **not** an instruction to enable or change anything: the owner
+has confirmed that the required BotFather settings are already enabled.
 
-## 1. Profile
+Do not change the bot username, public name, About/Description, profile photo,
+domain, Main Mini App URL, short name, menu button or webhook as part of a Flow
+code task. No token belongs in this document or in chat.
 
-Open BotFather, select the Pierrot bot, then set:
+Bot: **`@PierrotAi_bot`**
 
-| Field         | Value                                                                                                       |
-| ------------- | ----------------------------------------------------------------------------------------------------------- |
-| Name          | `Pierrot`                                                                                                   |
-| About         | `A guide to art, ideas and the world of Anton Merkurov.`                                                    |
-| Description   | `Meet Pierrot, Anton Merkurov's digital assistant. Explore art, ideas, projects and Flow on merkurov.love.` |
-| Profile photo | Existing Pierrot portrait / approved visual                                                                 |
-| Profile video | Optional; same visual language as the site                                                                  |
+## 1. What is confirmed
 
-BotFather commands:
+| Setting                  | Status                                                                                                                 |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
+| Main Mini App            | Owner-confirmed enabled in BotFather.                                                                                  |
+| Public direct-link name  | `flow` — `https://t.me/PierrotAi_bot/flow` resolves to **Open App**.                                                   |
+| `startapp` launch        | `https://t.me/PierrotAi_bot?startapp=flow` and `?startapp=flow__…` resolve to **Open App**.                            |
+| Menu Button              | Repository configuration is `Open Pierrot` → `https://www.merkurov.love/lobby`; unchanged by this task.                |
+| Canonical host           | `https://www.merkurov.love`; the apex host redirects to `www` in `next.config.js`.                                     |
+| Main Mini App target URL | Owner-controlled BotFather value. It may be `/flow` (Flow-first) or `/lobby` (Lobby-first); both routes are supported. |
+| Webhook                  | Out of scope. Do not change it while working on the Mini App shell.                                                    |
 
-```text
-/setname
-> Pierrot
+The public `t.me` preview was checked without a bot token. It proves that the
+direct-link short name and `startapp` routes exist; it cannot prove what the
+installed Telegram client renders after opening. See
+`docs/flow-main-mini-app-audit.md` for the verification matrix.
 
-/setabouttext
-> A guide to art, ideas and the world of Anton Merkurov.
+## 2. Read-only diagnostics
 
-/setdescription
-> Meet Pierrot, Anton Merkurov's digital assistant. Explore art, ideas, projects and Flow on merkurov.love.
-
-/setuserpic
-```
-
-## 2. Main Mini App
-
-Main entry URL:
-
-```text
-https://www.merkurov.love/lobby
-```
-
-In BotFather use the Mini App / menu-button settings for the Pierrot bot:
-
-```text
-/setminiapp
-> https://www.merkurov.love/lobby
-```
-
-If your BotFather version exposes a separate Main Mini App and Menu Button
-setting, set both to the same URL.
-
-```text
-/setmenubutton
-> Open Pierrot
-> https://www.merkurov.love/lobby
-```
-
-Do not point the Main Mini App or Menu Button at `/flow`, `/temple` or `/journal`.
-Those are reachable through the Lobby and through safe deep links.
-
-## 3. Commands
-
-Public commands:
-
-| Command    | Description                 |
-| ---------- | --------------------------- |
-| `/start`   | Open Pierrot                |
-| `/help`    | Show help and doors         |
-| `/privacy` | Manage transcript saving    |
-| `/delete`  | Delete the saved transcript |
-| `/flow`    | Publish directly to Flow    |
-| `/cancel`  | Leave the current Flow mode |
-
-Owner-only commands:
-
-| Command     | Description                |
-| ----------- | -------------------------- |
-| `/status`   | Current human conversation |
-| `/end`      | End the human conversation |
-| `/human`    | Human presence commands    |
-| `/settings` | Notification settings      |
-
-BotFather `/setcommands` can register the public list, but it cannot create a
-separate owner-only scope. Use the repository script for both scopes:
+Run these only in a trusted server shell when diagnosing a real problem. Never
+paste the token or full `initData` into chat or a document.
 
 ```bash
-# Server-side environment only. Do not paste the token into chat.
-PIERROT_BOT_TOKEN=... \
-PIERROT_OWNER_TELEGRAM_ID=... \
-NEXT_PUBLIC_APP_URL=https://www.merkurov.love \
-npm run telegram:configure
+curl -s "https://api.telegram.org/bot${PIERROT_BOT_TOKEN}/getMe"
+curl -s "https://api.telegram.org/bot${PIERROT_BOT_TOKEN}/getChatMenuButton"
+curl -s "https://api.telegram.org/bot${PIERROT_BOT_TOKEN}/getWebhookInfo"
 ```
 
-The script also sets:
+Record only `username`, the menu-button type/URL, `url`,
+`pending_update_count`, `last_error_date` and `last_error_message`.
 
-- English short description and description;
-- default public commands;
-- a `chat` scope with owner commands for the owner chat;
-- the Main Mini App / Menu Button web_app URL.
+The Bot API cannot read or write the Main Mini App URL, short name, icon or
+splash screen. Those remain BotFather-only and owner-only. The repository's
+`npm run telegram:configure` script sets descriptions, commands and the menu
+button; it does not configure the Main Mini App and does not touch the webhook.
 
-It never changes the webhook.
+## 3. The one remaining check that needs a device
 
-## 4. Privacy and data
+Everything else is covered by code, unit tests, a production build and a
+mocked-Telegram browser run. The installed Telegram client is the only surface
+this environment cannot automate. Open these links once on iOS and once on
+Android:
 
-The bot stores transcript only when the user grants consent. `/privacy on`,
-`/privacy off` and `/delete` must remain available.
+1. `https://t.me/PierrotAi_bot/flow` — cold launch. The Flow index must appear
+   without a loading loop.
+2. Close the Mini App, then open `https://t.me/PierrotAi_bot/flow` again.
+3. Open a Flow publication, then press Telegram Back. It must return to
+   `/flow`, not to a blank page or a chat.
+4. Open a crosspost link of the form
+   `https://t.me/PierrotAi_bot?startapp=flow__…`. It must open the exact
+   publication.
+5. Repeat on the other platform.
 
-## 5. Verification
+If any step fails, record the platform, Telegram version, URL and the visible
+symptom. Do not change public bot settings to work around a code issue.
 
-After configuration:
+## 4. Explicit non-goals
 
-1. Open the bot in Telegram.
-2. Confirm the profile name, About, Description and photo.
-3. Open the Menu Button: it must load `/lobby`.
-4. Send `/start`; the welcome message and door buttons must appear.
-5. Send `/help`, `/privacy`, `/flow`, `/cancel`.
-6. As the owner, confirm `/status`, `/end`, `/human`, `/settings` appear only in
-   the owner chat.
-7. Confirm a normal visitor does not see owner-only commands.
+- No Mini App Store application or catalog submission. The catalog is a
+  separate, later decision for Temple, not Flow.
+- No rename, new bot, new domain, paid feature or Telegram Stars.
+- No change to Telegram crossposting or the Flow publication pipeline.
