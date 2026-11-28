@@ -1,0 +1,433 @@
+/**
+ * Supabase adapter for the additive Stage 2 tables.
+ *
+ * Service-role only. The migration enables RLS and grants nothing to anon or
+ * authenticated. Missing tables are reported as storage errors; they are never
+ * silently replaced by an in-memory store in production.
+ */
+
+import type { SupabaseClient } from '@supabase/supabase-js';
+
+import { assertServerOnly } from '@/lib/serverOnly';
+import { normalizeEvent } from './events';
+import { EditorialStorageError, type EditorialRepository } from './repository';
+import {
+  DEFAULT_EDITORIAL_SETTINGS,
+  isEditorialDraftStatus,
+  isEditorialFormat,
+  type EditorialDraft,
+  type EditorialEvent,
+  type EditorialJournalEntry,
+  type EditorialSettings,
+  type EditorialValidationSummary,
+  type ManualCoveredEvent,
+} from './types';
+
+assertServerOnly('lib/telegram/ecosystem/editorial/store.server');
+
+const EVENTS_TABLE = 'telegram_editorial_events';
+const DRAFTS_TABLE = 'telegram_editorial_drafts';
+const JOURNAL_TABLE = 'telegram_editorial_journal';
+const COVERED_TABLE = 'telegram_editorial_manual_covered';
+const SETTINGS_TABLE = 'telegram_editorial_settings';
+
+type Row = Record<string, unknown>;
+
+function text(value: unknown): string {
+  return typeof value === 'string' ? value : '';
+}
+
+function nullableText(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() ? value : null;
+}
+
+function safeNumber(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isSafeInteger(value)) return value;
+  if (typeof value === 'string' && /^-?\d+$/.test(value.trim())) {
+    const parsed = Number(value.trim());
+    return Number.isSafeInteger(parsed) ? parsed : null;
+  }
+
+  return null;
+}
+
+function stringArray(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((entry): entry is string => typeof entry === 'string')
+    : [];
+}
+
+function validationSummary(value: unknown): EditorialValidationSummary {
+  if (!value || typeof value !== 'object') {
+    return { ok: false, checkedAt: '', fingerprint: '', bodyHash: '', violations: [] };
+  }
+
+  const row = value as Row;
+  const violations = Array.isArray(row.violations)
+    ? row.violations
+        .filter((entry): entry is Row => Boolean(entry) && typeof entry === 'object')
+        .map((entry) => ({
+          code: text(entry.code),
+          message: text(entry.message),
+          ...(typeof entry.detail === 'string' ? { detail: entry.detail } : {}),
+        }))
+    : [];
+
+  return {
+    ok: row.ok === true,
+    checkedAt: text(row.checkedAt),
+    fingerprint: text(row.fingerprint),
+    bodyHash: text(row.bodyHash),
+    violations,
+  };
+}
+
+function eventFromRow(row: Row): EditorialEvent | null {
+  const normalized = normalizeEvent({
+    id: row.id,
+    channelKey: row.channel_key,
+    source: row.source,
+    sourceId: row.source_id,
+    eventKind: row.event_kind,
+    occurredAt: row.occurred_at,
+    fingerprint: row.fingerprint,
+    payload: row.payload,
+    verified: row.verified,
+    topicKey: row.topic_key,
+  });
+
+  return normalized.ok ? normalized.event : null;
+}
+
+function eventToRow(event: EditorialEvent): Row {
+  return {
+    channel_key: event.channelKey,
+    source: event.source,
+    source_id: event.sourceId,
+    event_kind: event.eventKind,
+    occurred_at: event.occurredAt,
+    fingerprint: event.fingerprint,
+    payload: event.payload,
+    verified: event.verified,
+    topic_key: event.topicKey,
+  };
+}
+
+function draftFromRow(row: Row): EditorialDraft | null {
+  if (!isEditorialFormat(row.format)) return null;
+  if (!isEditorialDraftStatus(row.status)) return null;
+
+  return {
+    id: text(row.id),
+    channelKey: text(row.channel_key),
+    format: row.format,
+    status: row.status,
+    body: text(row.body),
+    bodyHash: text(row.body_hash),
+    fingerprint: text(row.fingerprint),
+    sourceKeys: stringArray(row.source_keys),
+    sourceEventIds: stringArray(row.source_event_ids),
+    topicKeys: stringArray(row.topic_keys),
+    mode: 'review',
+    reason: nullableText(row.reason),
+    approvedBy: safeNumber(row.approved_by),
+    approvedAt: nullableText(row.approved_at),
+    delayedUntil: nullableText(row.delayed_until),
+    reviewChatId: safeNumber(row.review_chat_id),
+    reviewMessageId: safeNumber(row.review_message_id),
+    validation: validationSummary(row.validation),
+    createdAt: text(row.created_at),
+    updatedAt: text(row.updated_at),
+  };
+}
+
+function draftToRow(draft: EditorialDraft): Row {
+  return {
+    id: draft.id,
+    channel_key: draft.channelKey,
+    format: draft.format,
+    status: draft.status,
+    body: draft.body,
+    body_hash: draft.bodyHash,
+    fingerprint: draft.fingerprint,
+    source_keys: draft.sourceKeys,
+    source_event_ids: draft.sourceEventIds,
+    topic_keys: draft.topicKeys,
+    mode: 'review',
+    reason: draft.reason,
+    approved_by: draft.approvedBy,
+    approved_at: draft.approvedAt,
+    delayed_until: draft.delayedUntil,
+    review_chat_id: draft.reviewChatId,
+    review_message_id: draft.reviewMessageId,
+    validation: draft.validation,
+    created_at: draft.createdAt,
+    updated_at: draft.updatedAt,
+  };
+}
+
+function journalFromRow(row: Row): EditorialJournalEntry {
+  return {
+    draftId: nullableText(row.draft_id),
+    eventIds: stringArray(row.event_ids),
+    channelKey: text(row.channel_key),
+    action: text(row.action) as EditorialJournalEntry['action'],
+    status: text(row.status) as EditorialJournalEntry['status'],
+    actor: row.actor === 'owner' ? 'owner' : 'system',
+    actorTelegramId: safeNumber(row.actor_telegram_id),
+    reason: nullableText(row.reason),
+    bodyHash: nullableText(row.body_hash),
+    metadata:
+      row.metadata && typeof row.metadata === 'object'
+        ? (row.metadata as Record<string, unknown>)
+        : {},
+    createdAt: text(row.created_at),
+  };
+}
+
+function journalToRow(entry: EditorialJournalEntry): Row {
+  return {
+    draft_id: entry.draftId,
+    event_ids: entry.eventIds,
+    channel_key: entry.channelKey,
+    action: entry.action,
+    status: entry.status,
+    actor: entry.actor,
+    actor_telegram_id: entry.actorTelegramId,
+    reason: entry.reason,
+    body_hash: entry.bodyHash,
+    metadata: entry.metadata,
+    created_at: entry.createdAt,
+  };
+}
+
+function coveredFromRow(row: Row): ManualCoveredEvent | null {
+  const channelKey = text(row.channel_key);
+  const source = text(row.source);
+  const sourceId = text(row.source_id);
+
+  if (!channelKey || !source || !sourceId) return null;
+
+  return {
+    channelKey,
+    source: source as ManualCoveredEvent['source'],
+    sourceId,
+    identityKey: `${channelKey}:${source}:${sourceId}`,
+    coveredBy: safeNumber(row.covered_by),
+    reason: text(row.reason) || 'owner_already_covered',
+    coveredAt: text(row.covered_at),
+  };
+}
+
+function settingEnabled(value: unknown): boolean {
+  if (value === true) return true;
+  if (value && typeof value === 'object' && (value as { enabled?: unknown }).enabled === true) {
+    return true;
+  }
+
+  return false;
+}
+
+function storageError(context: string, error: unknown): EditorialStorageError {
+  const message = error instanceof Error ? error.message : String(error ?? 'unknown error');
+  return new EditorialStorageError(`${context}: ${message}`);
+}
+
+export function createEditorialStore(supabase: SupabaseClient): EditorialRepository {
+  return {
+    async upsertEvents(events) {
+      if (events.length === 0) return [];
+
+      const { data, error } = await supabase
+        .from(EVENTS_TABLE)
+        .upsert(events.map(eventToRow), { onConflict: 'channel_key,source,source_id' })
+        .select('*');
+
+      if (error) throw storageError('Could not upsert editorial events', error);
+
+      return (data ?? [])
+        .map((row) => eventFromRow(row as Row))
+        .filter((event): event is EditorialEvent => event !== null);
+    },
+
+    async listEvents(input) {
+      let query = supabase
+        .from(EVENTS_TABLE)
+        .select('*')
+        .gte('occurred_at', input.since)
+        .order('occurred_at', { ascending: true })
+        .limit(2000);
+
+      if (input.channelKey) query = query.eq('channel_key', input.channelKey);
+
+      const { data, error } = await query;
+
+      if (error) throw storageError('Could not read editorial events', error);
+
+      return (data ?? [])
+        .map((row) => eventFromRow(row as Row))
+        .filter((event): event is EditorialEvent => event !== null);
+    },
+
+    async getEventsByIds(ids) {
+      if (ids.length === 0) return [];
+
+      const { data, error } = await supabase.from(EVENTS_TABLE).select('*').in('id', ids);
+
+      if (error) throw storageError('Could not read editorial events', error);
+
+      return (data ?? [])
+        .map((row) => eventFromRow(row as Row))
+        .filter((event): event is EditorialEvent => event !== null);
+    },
+
+    async listRecentDrafts(input) {
+      let query = supabase
+        .from(DRAFTS_TABLE)
+        .select('*')
+        .gte('created_at', input.since)
+        .order('created_at', { ascending: false })
+        .limit(500);
+
+      if (input.channelKey) query = query.eq('channel_key', input.channelKey);
+
+      const { data, error } = await query;
+
+      if (error) throw storageError('Could not read editorial drafts', error);
+
+      return (data ?? [])
+        .map((row) => draftFromRow(row as Row))
+        .filter((draft): draft is EditorialDraft => draft !== null);
+    },
+
+    async getDraft(id) {
+      const { data, error } = await supabase
+        .from(DRAFTS_TABLE)
+        .select('*')
+        .eq('id', id)
+        .maybeSingle();
+
+      if (error) throw storageError('Could not read editorial draft', error);
+
+      return data ? draftFromRow(data as Row) : null;
+    },
+
+    async insertDraft(draft) {
+      const { data, error } = await supabase
+        .from(DRAFTS_TABLE)
+        .insert(draftToRow(draft))
+        .select('*')
+        .single();
+
+      if (error) throw storageError('Could not insert editorial draft', error);
+
+      const stored = draftFromRow(data as Row);
+
+      if (!stored) throw new EditorialStorageError('Stored draft could not be read back.');
+
+      return stored;
+    },
+
+    async updateDraft(draft) {
+      const row = draftToRow(draft);
+      const { id: _id, created_at: _createdAt, ...updates } = row;
+      const { data, error } = await supabase
+        .from(DRAFTS_TABLE)
+        .update(updates)
+        .eq('id', draft.id)
+        .select('*')
+        .single();
+
+      if (error) throw storageError('Could not update editorial draft', error);
+
+      const stored = draftFromRow(data as Row);
+
+      if (!stored) throw new EditorialStorageError('Updated draft could not be read back.');
+
+      return stored;
+    },
+
+    async appendJournal(entries) {
+      if (entries.length === 0) return;
+
+      // The SQL grant is select + insert only; there is no update/delete path.
+      const { error } = await supabase.from(JOURNAL_TABLE).insert(entries.map(journalToRow));
+
+      if (error) throw storageError('Could not append editorial journal', error);
+    },
+
+    async listJournal(draftId) {
+      let query = supabase.from(JOURNAL_TABLE).select('*').order('created_at', {
+        ascending: true,
+      });
+
+      if (draftId) query = query.eq('draft_id', draftId);
+
+      const { data, error } = await query;
+
+      if (error) throw storageError('Could not read editorial journal', error);
+
+      return (data ?? []).map((row) => journalFromRow(row as Row));
+    },
+
+    async listManualCovered(channelKey) {
+      let query = supabase.from(COVERED_TABLE).select('*').order('covered_at', {
+        ascending: false,
+      });
+
+      if (channelKey) query = query.eq('channel_key', channelKey);
+
+      const { data, error } = await query;
+
+      if (error) throw storageError('Could not read covered editorial events', error);
+
+      return (data ?? [])
+        .map((row) => coveredFromRow(row as Row))
+        .filter((entry): entry is ManualCoveredEvent => entry !== null);
+    },
+
+    async upsertManualCovered(entry) {
+      const { error } = await supabase.from(COVERED_TABLE).upsert(
+        {
+          channel_key: entry.channelKey,
+          source: entry.source,
+          source_id: entry.sourceId,
+          covered_by: entry.coveredBy,
+          reason: entry.reason,
+          covered_at: entry.coveredAt,
+        },
+        { onConflict: 'channel_key,source,source_id' }
+      );
+
+      if (error) throw storageError('Could not mark editorial event as covered', error);
+    },
+
+    async getSettings() {
+      const { data, error } = await supabase.from(SETTINGS_TABLE).select('key,value');
+
+      if (error) throw storageError('Could not read editorial settings', error);
+
+      const settings: EditorialSettings = { ...DEFAULT_EDITORIAL_SETTINGS };
+
+      for (const row of data ?? []) {
+        const entry = row as Row;
+
+        if (entry.key === 'editorial_enabled') {
+          settings.editorialEnabled = settingEnabled(entry.value);
+        } else if (entry.key === 'manual_day') {
+          settings.manualDay = settingEnabled(entry.value);
+        }
+      }
+
+      return settings;
+    },
+
+    async setSetting(key, value) {
+      const { error } = await supabase
+        .from(SETTINGS_TABLE)
+        .upsert({ key, value, updated_at: new Date().toISOString() }, { onConflict: 'key' });
+
+      if (error) throw storageError('Could not update editorial setting', error);
+    },
+  };
+}

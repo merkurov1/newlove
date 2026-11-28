@@ -106,6 +106,10 @@ import {
   pierrotCodeForAssistantFailure,
 } from '@/lib/pierrot/personalAssistant/diagnostics';
 import { requestPersonalAssistantReply } from '@/lib/pierrot/personalAssistant/gateway';
+import {
+  handleEditorialEditCommand,
+  handleEditorialReviewCallback,
+} from '@/lib/telegram/ecosystem/editorial/telegramReview.server';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -1842,6 +1846,7 @@ bot.command('end', (ctx) => handleEndCommand(ctx));
 bot.command('status', (ctx) => handleStatusCommand(ctx));
 bot.command('human', (ctx) => handleHumanHelpCommand(ctx));
 bot.command('settings', (ctx) => handleSettingsCommand(ctx));
+bot.command('editorial_edit', (ctx) => handleEditorialEditCommand(ctx));
 
 bot.command('privacy', async (ctx) => {
   if (isPersonalAssistantMessage(ctx)) {
@@ -2203,6 +2208,21 @@ bot.callbackQuery(/^hp:(accept|decline|status|end):([0-9a-fA-F-]{36})$/, async (
 
   await handleHumanCallback(ctx, action, requestId);
 });
+
+bot.callbackQuery(
+  /^ed:(approve|edit|skip|delay):([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$/,
+  async (ctx) => {
+    const action = ctx.match?.[1] as 'approve' | 'edit' | 'skip' | 'delay' | undefined;
+    const draftId = ctx.match?.[2];
+
+    if (!action || !draftId) {
+      await ctx.answerCallbackQuery({ text: 'Invalid draft' }).catch(() => undefined);
+      return;
+    }
+
+    await handleEditorialReviewCallback(ctx, action, draftId);
+  }
+);
 
 bot.callbackQuery(/^p:(.+)$/, async (ctx) => {
   if (!ctx.chat) return;
