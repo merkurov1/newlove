@@ -12,7 +12,19 @@ jest.mock('@/components/seo/JsonLd', () => ({
 
 jest.mock('next/image', () => ({
   __esModule: true,
-  default: ({ src, alt }: { src: string; alt: string }) => <img src={src} alt={alt} />,
+  default: ({
+    src,
+    alt,
+    loading,
+    preload,
+  }: {
+    src: string;
+    alt: string;
+    loading?: string;
+    preload?: boolean;
+  }) => (
+    <img src={src} alt={alt} data-loading={loading} data-preload={preload ? 'true' : undefined} />
+  ),
 }));
 
 describe('/portfolio', () => {
@@ -92,6 +104,22 @@ describe('/portfolio', () => {
 
     fireEvent.click(buttons[0]);
     expect(print).toHaveBeenCalledTimes(1);
+  });
+
+  it('eager-loads every artwork so the print dialog receives the whole edition', () => {
+    render(<PortfolioPage />);
+
+    const artworks = screen
+      .getAllByRole('img')
+      .filter((image) => image.getAttribute('src')?.includes('heartandangel'));
+
+    expect(artworks.length).toBe(14);
+
+    for (const artwork of artworks) {
+      const eager = artwork.getAttribute('data-loading') === 'eager';
+      const preloaded = artwork.getAttribute('data-preload') === 'true';
+      expect(eager || preloaded).toBe(true);
+    }
   });
 
   it('ships a dedicated A4 print stylesheet with page-break and chrome rules', () => {

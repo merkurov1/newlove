@@ -67,6 +67,7 @@ function Figure({ image, className = '', sizes, preload = false }: FigureProps) 
           sizes={sizes}
           quality={84}
           preload={preload}
+          loading={preload ? undefined : 'eager'}
         />
       </div>
       <figcaption className={styles.caption}>{image.caption}</figcaption>
@@ -135,6 +136,7 @@ export default function PortfolioPage() {
             </p>
             <p className={styles.formula}>Made from the heart. Built with intention and craft.</p>
             <nav className={styles.coverNav} aria-label="Portfolio sections">
+              <Link href="/">Home</Link>
               <a href="#statement">Statement</a>
               <a href="#heart-and-angel">Heart &amp; Angel</a>
               <a href="#temple">The Temple</a>
@@ -221,6 +223,7 @@ export default function PortfolioPage() {
                 height={PORTFOLIO_IMAGES.world.height}
                 sizes="(max-width: 1200px) 100vw, 1200px"
                 quality={88}
+                loading="eager"
               />
             </div>
             <figcaption className={styles.caption}>{PORTFOLIO_IMAGES.world.caption}</figcaption>
