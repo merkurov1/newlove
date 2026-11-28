@@ -42,6 +42,7 @@ import { consumeLeftWithoutTrace } from '@/lib/temple/visitTrace';
 import { TEMPLE_RITUAL_LINKS } from '@/lib/temple/ritualMenu';
 import { TEMPLE_HOME_ASSETS } from '@/lib/temple/homeAssets';
 import { formatVigilLifetimeLabel } from '@/lib/vigil/analytics';
+import { resolveTempleHeartGlow } from './heartGlow';
 import {
   VIGIL_COOLDOWN_MS,
   formatVigilCooldown,
@@ -572,6 +573,7 @@ export default function TempleClient({
     ]
   );
   const flameActive = hasVigilState && heartVisuals.active;
+  const heartGlow = resolveTempleHeartGlow(heartVisuals);
   const vigilRemaining = heartVisuals.remainingMs;
   const vigilLabel = !hasVigilState
     ? vigilStatus === 'error'
@@ -988,15 +990,10 @@ export default function TempleClient({
                     className={styles.heartRedGlow}
                     data-testid="temple-heart-glow"
                     style={{
-                      opacity: flameActive
-                        ? Math.min(
-                            0.95,
-                            0.2 + heartVisuals.glowOpacity * 0.75
-                          )
-                        : 0,
+                      opacity: heartGlow.auraOpacity,
                       filter:
-                        flameActive && heartVisuals.glowBlurPx > 0
-                          ? `blur(${heartVisuals.glowBlurPx}px)`
+                        heartGlow.active && heartGlow.auraBlurPx > 0
+                          ? `blur(${heartGlow.auraBlurPx}px)`
                           : undefined,
                     }}
                   />
@@ -1011,9 +1008,21 @@ export default function TempleClient({
                         : 'unknown'
                     }
                     data-vigil-intensity={heartVisuals.intensity.toFixed(4)}
+                    data-vigil-aura-opacity={heartGlow.auraOpacity.toFixed(3)}
+                    data-vigil-glow-alpha={heartGlow.shadowAlpha.toFixed(3)}
+                    data-vigil-glow-blur={heartGlow.shadowBlurPx}
+                    data-vigil-glow-spread={heartGlow.shadowSpreadPx}
                     data-vigil-remaining-ms={Math.floor(
                       heartVisuals.remainingMs
                     )}
+                    style={
+                      {
+                        '--vigil-glow-alpha':
+                          heartGlow.shadowAlpha.toFixed(3),
+                        '--vigil-glow-blur': `${heartGlow.shadowBlurPx}px`,
+                        '--vigil-glow-spread': `${heartGlow.shadowSpreadPx}px`,
+                      } as React.CSSProperties
+                    }
                   >
                     <Image
                       data-testid="temple-heart"

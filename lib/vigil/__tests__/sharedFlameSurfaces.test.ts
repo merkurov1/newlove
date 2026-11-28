@@ -11,6 +11,7 @@ function read(relative: string): string {
 
 describe('shared Vigil flame surface contract', () => {
   const home = read('app/temple/TempleClient.tsx');
+  const homeGlow = read('app/temple/heartGlow.ts');
   const controller = read('app/vigil/useVigilController.ts');
   const experience = read('app/vigil/VigilExperience.tsx');
   const publicState = read('lib/vigil/publicState.ts');
@@ -54,8 +55,11 @@ describe('shared Vigil flame surface contract', () => {
     expect(home).toContain('heartVisuals.brightness.toFixed(');
     expect(home).toContain('heartVisuals.saturate.toFixed(');
     expect(home).toContain('heartVisuals.grayscale.toFixed(');
-    expect(home).toContain('heartVisuals.glowOpacity');
-    expect(home).toContain('heartVisuals.glowBlurPx');
+    expect(home).toContain('resolveTempleHeartGlow');
+    expect(home).toContain('heartGlow.auraOpacity');
+    expect(home).toContain('heartGlow.auraBlurPx');
+    expect(homeGlow).toContain('view.glowOpacity');
+    expect(homeGlow).toContain('view.glowBlurPx');
     expect(home).toContain('heartVisuals.scale.toFixed(');
 
     expect(experience).toContain('flameVisuals.brightness.toFixed(');

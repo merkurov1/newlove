@@ -416,6 +416,67 @@ describe('Temple home composition', () => {
     expect(glow.style.filter).toContain('blur(');
   });
 
+  it('renders the activity-driven ring and aura on top of the darkened medallion', () => {
+    vigilSupporters.useVigilSupporters.mockReturnValue(
+      vigilSnapshot({ supporterCount: 12 })
+    );
+
+    render(<TempleClient />);
+
+    const pulse = screen.getByTestId('temple-heart-pulse');
+    const glow = screen.getByTestId('temple-heart-glow');
+
+    expect(Number(pulse.getAttribute('data-vigil-aura-opacity'))).toBeGreaterThan(
+      0.5
+    );
+    expect(Number(pulse.getAttribute('data-vigil-glow-alpha'))).toBeGreaterThan(
+      0.55
+    );
+    expect(Number(pulse.getAttribute('data-vigil-glow-blur'))).toBeGreaterThanOrEqual(
+      130
+    );
+    expect(Number(pulse.getAttribute('data-vigil-glow-spread'))).toBeGreaterThanOrEqual(
+      20
+    );
+    expect(Number(glow.style.opacity)).toBeGreaterThan(0.5);
+  });
+
+  it('makes a crowded flame glow clearly stronger than a lone spark', () => {
+    vigilSupporters.useVigilSupporters.mockReturnValue(
+      vigilSnapshot({ supporterCount: 1 })
+    );
+
+    const weak = render(<TempleClient />);
+    const weakPulse = screen.getByTestId('temple-heart-pulse');
+    const weakGlow = {
+      aura: Number(weakPulse.getAttribute('data-vigil-aura-opacity')),
+      alpha: Number(weakPulse.getAttribute('data-vigil-glow-alpha')),
+      blur: Number(weakPulse.getAttribute('data-vigil-glow-blur')),
+      spread: Number(weakPulse.getAttribute('data-vigil-glow-spread')),
+    };
+
+    weak.unmount();
+
+    vigilSupporters.useVigilSupporters.mockReturnValue(
+      vigilSnapshot({ supporterCount: 10 })
+    );
+
+    render(<TempleClient />);
+    const strongPulse = screen.getByTestId('temple-heart-pulse');
+    const strongGlow = {
+      aura: Number(strongPulse.getAttribute('data-vigil-aura-opacity')),
+      alpha: Number(strongPulse.getAttribute('data-vigil-glow-alpha')),
+      blur: Number(strongPulse.getAttribute('data-vigil-glow-blur')),
+      spread: Number(strongPulse.getAttribute('data-vigil-glow-spread')),
+    };
+
+    expect(weakGlow.alpha).toBeGreaterThan(0);
+    expect(strongGlow.aura).toBeGreaterThan(weakGlow.aura);
+    expect(strongGlow.alpha).toBeGreaterThan(weakGlow.alpha);
+    expect(strongGlow.blur).toBeGreaterThan(weakGlow.blur);
+    expect(strongGlow.spread).toBeGreaterThan(weakGlow.spread);
+  });
+
   it('turns the activity-driven glow fully off at expiry', () => {
     const lastLitAt = new Date(
       Date.now() - 25 * 60 * 60 * 1000
@@ -434,7 +495,13 @@ describe('Temple home composition', () => {
 
     render(<TempleClient />);
 
+    const pulse = screen.getByTestId('temple-heart-pulse');
+
     expect(screen.getByTestId('temple-heart-glow').style.opacity).toBe('0');
+    expect(pulse).toHaveAttribute('data-vigil-glow-alpha', '0.000');
+    expect(pulse).toHaveAttribute('data-vigil-glow-blur', '0');
+    expect(pulse).toHaveAttribute('data-vigil-glow-spread', '0');
+    expect(pulse).toHaveAttribute('data-vigil-aura-opacity', '0.000');
   });
 
   it('renders the heart fully off at the shared 24h expiry', () => {
