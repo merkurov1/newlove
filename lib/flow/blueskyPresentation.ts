@@ -19,11 +19,13 @@ import {
   type FlowLink,
 } from './content';
 import {
+  appendBlueskyLinkLabel,
   BLUESKY_MAX_GRAPHEMES,
   fallbackBlueskySummary,
+  fitBlueskyPostText,
   resolveBlueskyShareUrl,
   stripBlueskyUrls,
-  truncateAtWord,
+  type BlueskyLinkFacet,
 } from './blueskyPost';
 import { resolveFlowMetadataFromContent } from './metadata';
 
@@ -33,6 +35,10 @@ export type BlueskyEmbedType = 'external' | 'images';
 export type BlueskyPresentation = {
   postText: string;
   postBody: string;
+  /** Link facets for labels only. Card destinations are carried by the embed. */
+  linkFacets: BlueskyLinkFacet[];
+  /** Localized label used by the visible text link, if one was needed. */
+  linkLabel: string | null;
   cardTitle: string;
   cardDescription: string | null;
   cardImage: string | null;
@@ -46,7 +52,11 @@ export type BlueskyPresentation = {
   embedType: BlueskyEmbedType;
   nativeImageUrl: string | null;
   cardImageSource:
-    'content-image' | 'video-thumbnail' | 'link-preview' | 'generated-flow-card' | null;
+    | 'content-image'
+    | 'video-thumbnail'
+    | 'link-preview'
+    | 'generated-flow-card'
+    | null;
   usedSummary: boolean;
   truncated: boolean;
 };
@@ -65,8 +75,7 @@ export type BlueskyPresentationInput = {
 
 const MAX_CARD_TITLE = 200;
 const MAX_CARD_DESCRIPTION = 300;
-const SEPARATOR = '\n\n';
-const URL_PATTERN = /https?:\/\/[^\s<>"']+/gi;
+const URL_PATTERN = /(?:https?:\/\/|www\.)[^\s<>"']+/gi;
 const MARKDOWN_PATTERN = /(?:\*\*|__|##|`|!\[[^\]]*\]\([^)]*\)|\[[^\]]+\]\([^)]*\))/;
 
 const TYPE_LABELS: Record<BlueskyPresentationMode, Record<FlowLanguage, string>> = {
@@ -131,6 +140,7 @@ export function cleanBlueskyText(value: string | null | undefined): string {
     .replace(/<[^>]+>/g, ' ')
     .replace(/^\s{0,3}(?:#{1,6}|>|[-*+]|\d+\.)\s+/gm, '')
     .replace(/[*_~`]+/g, '')
+    .replace(URL_PATTERN, ' ')
     .replace(/[ \t]+/g, ' ')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
@@ -178,6 +188,10 @@ function isHttpUrl(value: string): boolean {
   } catch {
     return false;
   }
+}
+
+function containsRawUrl(value: string): boolean {
+  return /(?:https?:\/\/|www\.)[^\s<>"']+/i.test(value);
 }
 
 function isFlowUrl(value: string | null | undefined): boolean {
@@ -386,29 +400,43 @@ function linkBody(content: FlowContent, link: FlowLink | null): string {
   return bodyTitle(content);
 }
 
-function appendFlowUrl(
-  body: string,
-  flowUrl: string,
-  max: number
-): { text: string; body: string; truncated: boolean } {
-  const available = max - graphemeLength(flowUrl) - graphemeLength(SEPARATOR);
-  const cleanBody = body.trim();
+function buildPostText(input: {
+  body: string;
+  flowUrl: string;
+  language: FlowLanguage;
+  max: number;
+  includeTextLink: boolean;
+}): {
+  text: string;
+  body: string;
+  linkLabel: string | null;
+  linkFacets: BlueskyLinkFacet[];
+  truncated: boolean;
+} {
+  if (input.includeTextLink) {
+    const linked = appendBlueskyLinkLabel({
+      body: input.body,
+      url: input.flowUrl,
+      language: input.language,
+      maxGraphemes: input.max,
+    });
 
-  if (available <= 0) {
-    return { text: flowUrl, body: '', truncated: Boolean(cleanBody) };
+    return {
+      text: linked.text,
+      body: linked.body,
+      linkLabel: linked.label,
+      linkFacets: linked.facets,
+      truncated: linked.truncated,
+    };
   }
 
-  if (!cleanBody) {
-    return { text: flowUrl, body: '', truncated: false };
-  }
-
-  const limited =
-    graphemeLength(cleanBody) <= available ? cleanBody : truncateAtWord(cleanBody, available);
-
+  const fitted = fitBlueskyPostText(input.body, input.max);
   return {
-    text: limited ? `${limited}${SEPARATOR}${flowUrl}` : flowUrl,
-    body: limited,
-    truncated: limited !== cleanBody,
+    text: fitted.text,
+    body: fitted.body,
+    linkLabel: null,
+    linkFacets: [],
+    truncated: fitted.truncated,
   };
 }
 
@@ -563,11 +591,24 @@ export function buildBlueskyPresentation(input: BlueskyPresentationInput): Blues
         : null;
   }
 
-  const text = appendFlowUrl(postBody, flowUrl, max);
+  // The external card already links to the Flow item in normal card mode. A
+  // visible label is only needed when the card points elsewhere (link posts)
+  // or when there is no external card (native image embeds / empty text).
+  const includeTextLink =
+    (mode === 'link' && destinationUrl !== flowUrl) || useNativeImage || !postBody.trim();
+  const text = buildPostText({
+    body: postBody,
+    flowUrl,
+    language: content.language,
+    max,
+    includeTextLink,
+  });
 
   return {
     postText: text.text,
     postBody: text.body,
+    linkFacets: text.linkFacets,
+    linkLabel: text.linkLabel,
     cardTitle,
     cardDescription,
     cardImage,
@@ -612,6 +653,146 @@ export function validateBlueskyPresentation(
     issues.push({
       code: 'literal_markdown',
       message: 'Bluesky post text contains literal Markdown markers.',
+    });
+  }
+
+  if (containsRawUrl(presentation.postText)) {
+    issues.push({
+      code: 'raw_url_in_text',
+      message: 'Bluesky post text must not contain a naked http(s) URL.',
+    });
+  }
+
+  const linkFacets = presentation.linkFacets ?? [];
+  const label = presentation.linkLabel?.trim() ?? '';
+  const requiresTextLink =
+    presentation.embedType === 'images' ||
+    (presentation.presentationMode === 'link' &&
+      presentation.destinationUrl !== presentation.flowUrl);
+
+  if (label && linkFacets.length === 0) {
+    issues.push({
+      code: 'missing_link_facet',
+      message: `Bluesky link label "${label}" has no link facet.`,
+    });
+  }
+
+  if (!label && linkFacets.length > 0) {
+    issues.push({
+      code: 'missing_link_label',
+      message: 'Bluesky link facets exist without a visible label.',
+    });
+  }
+
+  if (label && graphemeLength(label) > max) {
+    issues.push({
+      code: 'link_label_too_long',
+      message: `Bluesky link label is ${graphemeLength(label)} graphemes; maximum is ${max}.`,
+    });
+  }
+
+  if (linkFacets.length > 0) {
+    const bytes = new TextEncoder().encode(presentation.postText);
+    const decoder = new TextDecoder('utf-8', { fatal: true });
+    const sorted = [...linkFacets].sort((a, b) => a.index.byteStart - b.index.byteStart);
+    let previousEnd = -1;
+
+    for (const facet of sorted) {
+      const start = facet?.index?.byteStart;
+      const end = facet?.index?.byteEnd;
+
+      if (
+        !Number.isInteger(start) ||
+        !Number.isInteger(end) ||
+        start < 0 ||
+        end > bytes.length ||
+        start >= end
+      ) {
+        issues.push({
+          code: 'invalid_link_facet_index',
+          message: 'Bluesky link facet index is outside the UTF-8 post text.',
+        });
+        continue;
+      }
+
+      if (start < previousEnd) {
+        issues.push({
+          code: 'overlapping_link_facets',
+          message: 'Bluesky link facets overlap.',
+        });
+      }
+      previousEnd = Math.max(previousEnd, end);
+
+      let visible = '';
+      try {
+        visible = decoder.decode(bytes.subarray(start, end));
+      } catch {
+        issues.push({
+          code: 'invalid_link_facet_boundary',
+          message: 'Bluesky link facet splits a UTF-8 character.',
+        });
+        continue;
+      }
+
+      if (label && visible !== label) {
+        issues.push({
+          code: 'link_facet_label_mismatch',
+          message: `Bluesky link facet shows "${visible}" instead of "${label}".`,
+        });
+      }
+
+      if (!visible.trim() || containsRawUrl(visible)) {
+        issues.push({
+          code: 'invalid_link_facet_label',
+          message: 'Bluesky link facet must show a readable label, not a URL.',
+        });
+      }
+
+      const links = (Array.isArray(facet.features) ? facet.features : []).filter(
+        (feature) => feature?.$type === 'app.bsky.richtext.facet#link'
+      );
+
+      if (links.length === 0) {
+        issues.push({
+          code: 'missing_link_feature',
+          message: 'Bluesky link facet has no link feature.',
+        });
+        continue;
+      }
+
+      for (const feature of links) {
+        if (!isHttpUrl(feature.uri)) {
+          issues.push({
+            code: 'invalid_link_facet_uri',
+            message: `Bluesky link facet URI is invalid: ${feature.uri}`,
+          });
+        } else if (feature.uri !== presentation.flowUrl) {
+          issues.push({
+            code: 'wrong_link_facet_destination',
+            message: `Bluesky link facet points to ${feature.uri}, expected ${presentation.flowUrl}.`,
+          });
+        }
+      }
+    }
+
+    if (
+      requiresTextLink &&
+      !linkFacets.some((facet) =>
+        facet.features.some(
+          (feature) =>
+            feature.$type === 'app.bsky.richtext.facet#link' && feature.uri === presentation.flowUrl
+        )
+      )
+    ) {
+      issues.push({
+        code: 'missing_flow_link',
+        message: 'This presentation needs a visible link to the exact Flow item.',
+      });
+    }
+  } else if (requiresTextLink) {
+    issues.push({
+      code: 'missing_flow_link',
+      message: 'This presentation needs a visible link to the exact Flow item.',
     });
   }
 

@@ -166,7 +166,7 @@ function cleanSummary(value: string | null | undefined): string | null {
     .replace(/<think>[\s\S]*?<\/think>/gi, '')
     .replace(/^["'«»“”]+|["'«»“”]+$/g, '')
     .replace(/#[\p{L}\p{N}_]+/gu, '')
-    .replace(/https?:\/\/[^\s<>"']+/gi, '')
+    .replace(/(?:https?:\/\/|www\.)[^\s<>"']+/gi, '')
     .replace(/\s+/g, ' ')
     .trim();
 
@@ -314,8 +314,13 @@ function facetValidationIssues(
 ): string[] {
   const issues: string[] = [];
   const bytes = Buffer.from(text, 'utf8');
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  const sorted = [...(facets ?? [])].sort(
+    (a, b) => (a?.index?.byteStart ?? 0) - (b?.index?.byteStart ?? 0)
+  );
+  let previousEnd = -1;
 
-  for (const facet of facets ?? []) {
+  for (const facet of sorted) {
     const start = facet?.index?.byteStart;
     const end = facet?.index?.byteEnd;
 
@@ -330,17 +335,82 @@ function facetValidationIssues(
       continue;
     }
 
+    if (start < previousEnd) {
+      issues.push('facet ranges overlap');
+    }
+    previousEnd = Math.max(previousEnd, end);
+
+    let visible = '';
+    try {
+      visible = decoder.decode(bytes.subarray(start, end));
+    } catch {
+      issues.push('facet range splits a UTF-8 character');
+      continue;
+    }
+
     for (const feature of Array.isArray(facet.features) ? facet.features : []) {
       if (feature?.$type !== 'app.bsky.richtext.facet#link') continue;
 
-      const visible = bytes.subarray(start, end).toString('utf8');
-      if (!validUrl(feature.uri) || visible !== feature.uri) {
-        issues.push(`link facet does not match its UTF-8 slice: ${String(feature.uri)}`);
+      if (!validUrl(feature.uri)) {
+        issues.push(`link facet has an invalid URI: ${String(feature.uri)}`);
+        continue;
+      }
+
+      // A facet may show a readable label instead of the URL itself, but it
+      // must never show a different naked URL than the one it links to.
+      if (!visible.trim()) {
+        issues.push(`link facet has an empty visible label: ${String(feature.uri)}`);
+      } else if (/(?:https?:\/\/|www\.)/i.test(visible) && visible !== feature.uri) {
+        issues.push(`link facet label does not match its UTF-8 slice: ${String(feature.uri)}`);
       }
     }
   }
 
   return issues;
+}
+
+function mergeFacets(
+  detected: Array<Record<string, any>> | undefined,
+  authored: Array<Record<string, any>> | undefined
+): Array<Record<string, any>> {
+  const sorted = [...(detected ?? []), ...(authored ?? [])].sort(
+    (a, b) => (a?.index?.byteStart ?? 0) - (b?.index?.byteStart ?? 0)
+  );
+  const merged: Array<Record<string, any>> = [];
+
+  for (const facet of sorted) {
+    const last = merged[merged.length - 1];
+    const start = facet?.index?.byteStart;
+    const end = facet?.index?.byteEnd;
+
+    if (!last) {
+      merged.push(facet);
+      continue;
+    }
+
+    const lastStart = last?.index?.byteStart;
+    const lastEnd = last?.index?.byteEnd;
+
+    if (start === lastStart && end === lastEnd) {
+      const features = [...(last.features ?? [])];
+      for (const feature of facet.features ?? []) {
+        if (!features.some((existing) => JSON.stringify(existing) === JSON.stringify(feature))) {
+          features.push(feature);
+        }
+      }
+      merged[merged.length - 1] = { ...last, features };
+      continue;
+    }
+
+    // Keep the first facet on overlap. Detected mentions/tags and the authored
+    // Flow label should never overlap, but a malformed input must not create
+    // duplicate clickable ranges.
+    if (start < lastEnd) continue;
+
+    merged.push(facet);
+  }
+
+  return merged;
 }
 
 function externalEmbed(presentation: BlueskyPresentation, thumb: any | null) {
@@ -460,6 +530,10 @@ export async function publishBlueskyPresentation(
 
   const richText = new RichText({ text: presentation.postText });
   richText.detectFacetsWithoutResolution();
+  const facets = mergeFacets(
+    richText.facets as Array<Record<string, any>> | undefined,
+    presentation.linkFacets as Array<Record<string, any>> | undefined
+  );
 
   if (richText.graphemeLength > BLUESKY_MAX_GRAPHEMES) {
     console.warn('[bluesky] Post still exceeds the grapheme limit; refusing.', {
@@ -473,10 +547,7 @@ export async function publishBlueskyPresentation(
     };
   }
 
-  const facetIssues = facetValidationIssues(
-    presentation.postText,
-    richText.facets as Array<Record<string, any>> | undefined
-  );
+  const facetIssues = facetValidationIssues(presentation.postText, facets);
 
   if (facetIssues.length > 0) {
     return {
@@ -492,7 +563,7 @@ export async function publishBlueskyPresentation(
     $type: 'app.bsky.feed.post',
     text: richText.text,
     createdAt: new Date().toISOString(),
-    ...(richText.facets?.length ? { facets: richText.facets } : {}),
+    ...(facets.length ? { facets } : {}),
     embed,
   };
 
@@ -516,9 +587,10 @@ export async function publishBlueskyPresentation(
     destinationUrl: presentation.destinationUrl,
     usedSummary: presentation.usedSummary,
     graphemes: richText.graphemeLength,
-    facets: richText.facets?.length ?? 0,
+    facets: facets.length,
     embedType: embed.$type,
     cardTitle: presentation.cardTitle,
+    linkLabel: presentation.linkLabel,
     warnings,
   });
 

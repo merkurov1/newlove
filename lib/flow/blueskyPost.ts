@@ -20,6 +20,17 @@ export const BLUESKY_SUMMARY_MAX_GRAPHEMES = 180;
 /** Above this length the public slug URL is swapped for the short Flow URL. */
 export const BLUESKY_CANONICAL_URL_MAX_GRAPHEMES = 120;
 
+/** Human-readable, localized destination labels. A raw URL is never used. */
+export const BLUESKY_FLOW_LINK_LABELS: Record<'ru' | 'en', string> = {
+  ru: 'Читать в Flow →',
+  en: 'Read on Flow →',
+};
+
+export type BlueskyLinkFacet = {
+  index: { byteStart: number; byteEnd: number };
+  features: Array<{ $type: 'app.bsky.richtext.facet#link'; uri: string }>;
+};
+
 export type BlueskyPostInput = {
   title: string | null;
   bodyText: string;
@@ -34,9 +45,11 @@ export type BlueskyPost = {
   body: string;
   usedSummary: boolean;
   truncated: boolean;
+  linkLabel: string | null;
+  facets: BlueskyLinkFacet[];
 };
 
-const URL_PATTERN = /https?:\/\/[^\s<>"']+/gi;
+const URL_PATTERN = /(?:https?:\/\/|www\.)[^\s<>"']+/gi;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 /**
@@ -73,10 +86,87 @@ function stripUrls(value: string): string {
   return stripBlueskyUrls(value);
 }
 
-function neutralDescription(language: 'ru' | 'en'): string {
-  return language === 'ru'
-    ? 'Новая публикация в Flow Антона Меркурова.'
-    : 'A new publication on Anton Merkurov’s Flow.';
+/** UTF-8 byte length, which is what AT Protocol facet indexes count. */
+export function utf8ByteLength(value: string): number {
+  return new TextEncoder().encode(value).length;
+}
+
+export function blueskyFlowLinkLabel(language: 'ru' | 'en'): string {
+  return BLUESKY_FLOW_LINK_LABELS[language];
+}
+
+function linkFacet(text: string, label: string, url: string): BlueskyLinkFacet | null {
+  if (!url.trim() || !label) return null;
+
+  const byteStart = utf8ByteLength(text);
+  return {
+    index: {
+      byteStart,
+      byteEnd: byteStart + utf8ByteLength(label),
+    },
+    features: [{ $type: 'app.bsky.richtext.facet#link', uri: url }],
+  };
+}
+
+/**
+ * Append a short, human-readable link label instead of a naked URL. The
+ * returned facet uses UTF-8 byte offsets so Cyrillic, emoji and other
+ * multi-byte text remain correctly addressable by the AT Protocol client.
+ */
+export function appendBlueskyLinkLabel(input: {
+  body: string;
+  url: string;
+  language: 'ru' | 'en';
+  maxGraphemes?: number;
+  label?: string;
+  separator?: string;
+}): {
+  text: string;
+  body: string;
+  label: string;
+  facets: BlueskyLinkFacet[];
+  truncated: boolean;
+} {
+  const max = input.maxGraphemes ?? BLUESKY_MAX_GRAPHEMES;
+  const separator = input.separator ?? '\n\n';
+  const rawLabel = input.label?.trim() || blueskyFlowLinkLabel(input.language);
+  const label = graphemeLength(rawLabel) <= max ? rawLabel : truncateGraphemes(rawLabel, max, '');
+  const cleanBody = input.body.trim();
+  const available = max - graphemeLength(label) - graphemeLength(separator);
+
+  const body =
+    cleanBody && available > 0
+      ? graphemeLength(cleanBody) <= available
+        ? cleanBody
+        : truncateAtWord(cleanBody, available)
+      : '';
+
+  const prefix = body ? `${body}${separator}` : '';
+  const text = `${prefix}${label}`;
+  const facet = linkFacet(prefix, label, input.url.trim());
+
+  return {
+    text,
+    body,
+    label,
+    facets: facet ? [facet] : [],
+    truncated: Boolean(cleanBody) && body !== cleanBody,
+  };
+}
+
+/** Fit card-only copy into the post limit without adding a text link. */
+export function fitBlueskyPostText(
+  body: string,
+  max = BLUESKY_MAX_GRAPHEMES
+): { text: string; body: string; truncated: boolean } {
+  const clean = body.trim();
+  if (!clean) return { text: '', body: '', truncated: false };
+  if (graphemeLength(clean) <= max) {
+    return { text: clean, body: clean, truncated: false };
+  }
+
+  const limited = truncateAtWord(clean, max);
+  return { text: limited, body: limited, truncated: true };
 }
 
 export function truncateAtWord(value: string, max: number): string {
@@ -107,16 +197,11 @@ export function truncateAtWord(value: string, max: number): string {
  * Safe local fallback: keep the opening thought rather than an arbitrary
  * character slice. It is only used when the summary provider is unavailable.
  */
-export function fallbackBlueskySummary(
-  value: string,
-  max = BLUESKY_SUMMARY_MAX_GRAPHEMES
-): string {
+export function fallbackBlueskySummary(value: string, max = BLUESKY_SUMMARY_MAX_GRAPHEMES): string {
   const clean = stripUrls(value.replace(/\s+/g, ' ').trim());
   if (!clean) return '';
 
-  const sentences =
-    clean.match(/[^.!?…]+[.!?…]+(?:["'»”)]*)?/g)?.map((part) => part.trim()) ??
-    [];
+  const sentences = clean.match(/[^.!?…]+[.!?…]+(?:["'»”)]*)?/g)?.map((part) => part.trim()) ?? [];
 
   let result = '';
 
@@ -141,9 +226,7 @@ export function buildBlueskySummaryPrompt(
   const title = isTechnicalText(content.title) ? '' : content.title;
   const body = truncateGraphemes(content.bodyText, 3500);
 
-  return `Write one concise Bluesky post in ${
-    content.language === 'ru' ? 'Russian' : 'English'
-  }.
+  return `Write one concise Bluesky post in ${content.language === 'ru' ? 'Russian' : 'English'}.
 
 TASK:
 - Express the main point or argument of the material in 1–2 sentences.
@@ -162,29 +245,18 @@ SOURCE: ${content.sourceUrl || '(none)'}`;
 }
 
 /**
- * Compose the final Bluesky text. The Flow URL is mandatory and is appended
- * after all trimming.
+ * Compose the final Bluesky text. The Flow destination is mandatory, but it is
+ * represented by a short localized label with a link facet rather than a naked
+ * URL in the visible text.
  */
 export function composeBlueskyPost(input: BlueskyPostInput): BlueskyPost {
   const max = input.maxGraphemes ?? BLUESKY_MAX_GRAPHEMES;
   const url = input.flowUrl.trim();
-  const separator = '\n\n';
-  // Never reserve a minimum body budget when the URL itself is long: that
-  // could push the complete post over Bluesky's 300-grapheme limit.
-  const available = Math.max(0, max - graphemeLength(url) - graphemeLength(separator));
+  const shortBody = stripUrls(input.bodyText).replace(/\s+/g, ' ').trim();
+  const available =
+    max - graphemeLength(blueskyFlowLinkLabel(input.language)) - graphemeLength('\n\n');
 
-  if (available === 0) {
-    return {
-      text: url,
-      body: '',
-      usedSummary: false,
-      truncated: true,
-    };
-  }
-
-  const cleanTitle =
-    input.title && !isTechnicalText(input.title) ? input.title.trim() : '';
-  const shortBody = input.bodyText.replace(/\s+/g, ' ').trim();
+  const cleanTitle = input.title && !isTechnicalText(input.title) ? input.title.trim() : '';
   const shortCombined = [cleanTitle, shortBody].filter(Boolean).join('\n\n');
 
   let body = '';
@@ -193,24 +265,28 @@ export function composeBlueskyPost(input: BlueskyPostInput): BlueskyPost {
   if (input.summary?.trim()) {
     body = stripUrls(input.summary);
     usedSummary = true;
-  } else if (graphemeLength(shortCombined) <= available) {
+  } else if (available > 0 && graphemeLength(shortCombined) <= available) {
     body = shortCombined;
   } else {
-    body = fallbackBlueskySummary(shortBody || cleanTitle, available);
+    body = fallbackBlueskySummary(shortBody || cleanTitle, Math.max(1, available));
   }
 
-  if (!body) body = neutralDescription(input.language);
-  if (body.includes(url)) body = body.replace(url, '').trim();
+  if (url && body.includes(url)) body = body.replace(url, '').trim();
 
-  const originalLength = graphemeLength(body);
-  body = truncateAtWord(body, available);
-  const text = `${body}${separator}${url}`;
+  const linked = appendBlueskyLinkLabel({
+    body,
+    url,
+    language: input.language,
+    maxGraphemes: max,
+  });
 
   return {
-    text,
-    body,
+    text: linked.text,
+    body: linked.body,
     usedSummary,
-    truncated: originalLength > graphemeLength(body),
+    truncated: linked.truncated,
+    linkLabel: linked.label,
+    facets: linked.facets,
   };
 }
 

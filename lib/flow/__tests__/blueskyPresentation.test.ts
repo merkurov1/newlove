@@ -1,7 +1,7 @@
 /** @jest-environment node */
 
-import { describe, expect, it, jest } from '@jest/globals';
-import { RichText } from '@atproto/api';
+import { describe, expect, it } from '@jest/globals';
+import { AppBskyFeedPost, RichText } from '@atproto/api';
 
 import {
   buildBlueskyPresentation,
@@ -10,9 +10,10 @@ import {
   type BlueskyPresentation,
 } from '../blueskyPresentation';
 import { normalizeFlowItem, graphemeLength } from '../content';
-import { BLUESKY_MAX_GRAPHEMES } from '../blueskyPost';
+import { BLUESKY_FLOW_LINK_LABELS, BLUESKY_MAX_GRAPHEMES } from '../blueskyPost';
 
 const FLOW_URL = 'https://www.merkurov.love/flow/memory-notes';
+const LABEL_RU = BLUESKY_FLOW_LINK_LABELS.ru;
 
 function item(overrides: Record<string, unknown> = {}) {
   return {
@@ -50,7 +51,9 @@ describe('Bluesky presentation matrix', () => {
 
     expect(post.presentationMode).toBe('note');
     expect(post.postText).toContain('Короткая мысль о памяти и сетях.');
-    expect(post.postText.endsWith(FLOW_URL)).toBe(true);
+    expect(post.postText).not.toMatch(/https?:\/\//i);
+    expect(post.linkFacets).toEqual([]);
+    expect(post.destinationUrl).toBe(FLOW_URL);
     expect(post.cardTitle).toBe('Заметка');
     expect(post.cardDescription).toBeNull();
     expectValid(post);
@@ -85,7 +88,8 @@ describe('Bluesky presentation matrix', () => {
     expect(post.cardTitle).toBe(title);
     expect(post.postBody).not.toContain(title);
     expect(post.postBody.length).toBeGreaterThan(40);
-    expect(post.postText.endsWith(FLOW_URL)).toBe(true);
+    expect(post.postText).not.toMatch(/https?:\/\//i);
+    expect(post.linkFacets).toEqual([]);
     expect(graphemeLength(post.postText)).toBeLessThanOrEqual(BLUESKY_MAX_GRAPHEMES);
     expectValid(post);
   });
@@ -158,7 +162,10 @@ describe('Bluesky presentation matrix', () => {
     expect(post.nativeImageUrl).toBe('https://cdn.example.com/artwork.jpg');
     expect(post.imageAlt).toContain('Акварельный фрагмент');
     expect(post.postText).toContain('Фрагмент серии о памяти.');
-    expect(post.postText.endsWith(FLOW_URL)).toBe(true);
+    expect(post.postText.endsWith(LABEL_RU)).toBe(true);
+    expect(post.linkLabel).toBe(LABEL_RU);
+    expect(post.linkFacets[0].features[0].uri).toBe(FLOW_URL);
+    expect(post.postText).not.toMatch(/https?:\/\//i);
     expectValid(post);
   });
 
@@ -226,8 +233,10 @@ describe('Bluesky presentation matrix', () => {
     expect(post.cardTitle).toBe('Ký ức đô thị và những con đường');
     expect(post.cardDescription).toContain('Bài viết');
     expect(post.postBody).toContain('Русский комментарий');
-    expect(post.postText).toContain(FLOW_URL);
+    expect(post.postText).toContain(LABEL_RU);
+    expect(post.postText).not.toContain(FLOW_URL);
     expect(post.postText).not.toContain(sourceUrl);
+    expect(post.linkFacets[0].features[0].uri).toBe(FLOW_URL);
     expectValid(post);
   });
 
@@ -248,7 +257,8 @@ describe('Bluesky presentation matrix', () => {
 
     expect(post.destinationUrl).toBe(sourceUrl);
     expect(post.postText).not.toContain(sourceUrl);
-    expect(post.postText.endsWith(FLOW_URL)).toBe(true);
+    expect(post.postText.endsWith(LABEL_RU)).toBe(true);
+    expect(post.linkFacets[0].features[0].uri).toBe(FLOW_URL);
     expectValid(post);
   });
 
@@ -256,7 +266,9 @@ describe('Bluesky presentation matrix', () => {
     const post = presentation({ body_md: '', title: null, type: 'note', metadata: {} });
 
     expect(post.postBody).toBe('');
-    expect(post.postText).toBe(FLOW_URL);
+    expect(post.postText).toBe(LABEL_RU);
+    expect(post.postText).not.toContain(FLOW_URL);
+    expect(post.linkFacets).toHaveLength(1);
     expect(post.cardTitle).toBe('Заметка');
     expect(post.cardDescription).toBeNull();
     expectValid(post);
@@ -293,20 +305,35 @@ describe('Bluesky presentation matrix', () => {
   it('16. builds valid UTF-8 facets for Cyrillic and emoji text', () => {
     const post = presentation({
       body_md: 'Короткий текст с эмодзи 🙂 и кириллицей.',
-      type: 'note',
+      type: 'photo',
+      metadata: {
+        images: [
+          {
+            url: 'https://cdn.example.com/portrait.jpg',
+            alt: 'Портрет с тёплым светом и синей линией.',
+          },
+        ],
+      },
     });
     const richText = new RichText({ text: post.postText });
     richText.detectFacetsWithoutResolution();
 
-    const linkFacet = (richText.facets ?? []).find((facet) =>
-      facet.features.some((feature) => feature.$type === 'app.bsky.richtext.facet#link')
-    );
+    expect(post.embedType).toBe('images');
+    expect(post.linkFacets).toHaveLength(1);
     const bytes = Buffer.from(post.postText, 'utf8');
+    const facet = post.linkFacets[0];
 
-    expect(linkFacet).toBeDefined();
+    expect(facet.index.byteStart).toBeGreaterThan(Buffer.byteLength(post.postBody, 'utf8'));
+    expect(bytes.subarray(facet.index.byteStart, facet.index.byteEnd).toString('utf8')).toBe(
+      LABEL_RU
+    );
+    expect(facet.features[0].uri).toBe(FLOW_URL);
+    expect(post.postText).not.toMatch(/https?:\/\//i);
     expect(
-      bytes.subarray(linkFacet!.index.byteStart, linkFacet!.index.byteEnd).toString('utf8')
-    ).toBe(FLOW_URL);
+      (richText.facets ?? []).some((entry) =>
+        entry.features.some((feature) => feature.$type === 'app.bsky.richtext.facet#link')
+      )
+    ).toBe(false);
   });
 
   it('17. keeps a maximum-length post within the 300-grapheme limit', () => {
@@ -317,7 +344,7 @@ describe('Bluesky presentation matrix', () => {
     });
 
     expect(graphemeLength(post.postText)).toBeLessThanOrEqual(BLUESKY_MAX_GRAPHEMES);
-    expect(post.postText.endsWith(FLOW_URL)).toBe(true);
+    expect(post.postText).not.toMatch(/https?:\/\//i);
     expect(post.postText).not.toContain('undefined');
     expectValid(post);
   });
@@ -355,5 +382,118 @@ describe('Bluesky presentation matrix', () => {
     expect(post.cardTitle).not.toBe(title);
     expect(isBlueskyDuplicate(post.postBody, post.cardTitle)).toBe(false);
     expectValid(post);
+  });
+
+  it('20. removes a naked URL from authored copy and keeps the card as the destination', () => {
+    const post = presentation({
+      type: 'note',
+      body_md:
+        'Новая заметка о городской памяти. Подробнее: https://www.merkurov.love/flow/memory-notes и www.example.com/notes',
+    });
+
+    expect(post.postText).toContain('Новая заметка о городской памяти.');
+    expect(post.postText).not.toMatch(/https?:\/\//i);
+    expect(post.postText).not.toContain('www.example.com');
+    expect(post.postText).not.toContain(FLOW_URL);
+    expect(post.linkFacets).toEqual([]);
+    expect(post.destinationUrl).toBe(FLOW_URL);
+    expectValid(post);
+  });
+
+  it('21. adds exactly one Flow label for link posts whose card points to the source', () => {
+    const sourceUrl = 'https://example.com/source';
+    const post = presentation({
+      type: 'link',
+      body_md: 'Комментарий к источнику.',
+      source_url: sourceUrl,
+      metadata: {
+        link_preview: {
+          url: sourceUrl,
+          title: 'Источник',
+          description: 'Описание источника.',
+          site_name: 'Example',
+        },
+      },
+    });
+
+    expect(post.destinationUrl).toBe(sourceUrl);
+    expect(post.linkFacets).toHaveLength(1);
+    expect(post.linkFacets[0].features[0].uri).toBe(FLOW_URL);
+    expect(post.linkFacets.some((facet) => facet.features[0].uri === sourceUrl)).toBe(false);
+    expect(post.postText.endsWith(LABEL_RU)).toBe(true);
+    expect(post.postText).not.toMatch(/https?:\/\//i);
+    expectValid(post);
+  });
+
+  it('22. reproduces the reference post style without exposing the raw Flow address', () => {
+    const referenceUrl = 'https://www.merkurov.love/flow/flow-x-telegram-5m02k';
+    const post = buildBlueskyPresentation({
+      content: normalizeFlowItem(
+        item({
+          slug: 'flow-x-telegram-5m02k',
+          type: 'note',
+          body_md: `Как Flow и Telegram работают вместе.\n\n${referenceUrl}`,
+        })
+      ),
+    });
+
+    expect(post.postText).toContain('Как Flow и Telegram работают вместе.');
+    expect(post.postText).not.toContain(referenceUrl);
+    expect(post.postText).not.toMatch(/https?:\/\//i);
+    expect(post.destinationUrl).toBe(referenceUrl);
+    expect(post.cardTitle).toBe('Заметка');
+    expect(post.linkFacets).toEqual([]);
+    expectValid(post);
+  });
+
+  it('23. gracefully falls back when no metadata exists', () => {
+    const post = presentation({ body_md: '', title: null, type: 'note', metadata: {} });
+
+    expect(post.cardTitle).toBe('Заметка');
+    expect(post.cardDescription).toBeNull();
+    expect(post.cardImageSource).toBe('generated-flow-card');
+    expect(post.postText).toBe(LABEL_RU);
+    expect(post.linkFacets[0].features[0].uri).toBe(FLOW_URL);
+    expectValid(post);
+  });
+
+  it('24. passes the AT Protocol post lexicon with one link facet and one card', () => {
+    const sourceUrl = 'https://example.com/source';
+    const post = presentation({
+      type: 'link',
+      body_md: 'Комментарий к источнику.',
+      source_url: sourceUrl,
+      metadata: {
+        link_preview: {
+          url: sourceUrl,
+          title: 'Источник',
+          description: 'Описание источника.',
+          site_name: 'Example',
+        },
+      },
+    });
+
+    const record = {
+      $type: 'app.bsky.feed.post',
+      text: post.postText,
+      createdAt: '2026-11-10T09:00:00.000Z',
+      facets: post.linkFacets,
+      embed: {
+        $type: 'app.bsky.embed.external',
+        external: {
+          uri: post.destinationUrl,
+          title: post.cardTitle,
+          description: post.cardDescription ?? '',
+        },
+      },
+    };
+
+    const validated = AppBskyFeedPost.validateRecord(record);
+
+    expect(validated.success).toBe(true);
+    expect(record.facets).toHaveLength(1);
+    expect(record.facets[0].features[0].uri).toBe(FLOW_URL);
+    expect(record.embed.external.uri).toBe(sourceUrl);
+    expect(record.text).not.toMatch(/https?:\/\//i);
   });
 });
