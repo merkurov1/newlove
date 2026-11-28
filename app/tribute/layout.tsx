@@ -7,10 +7,10 @@ const TRIBUTE_IMAGE =
   'https://txvkqcitalfbjytmnawq.supabase.co/storage/v1/object/public/media/Heart1.png';
 
 export const metadata: Metadata = {
-  title: 'Tribute — Digital Temple',
+  title: 'Tribute — Digital Temple | Merkurov Love',
 
   description:
-    'Offer light to the Sanctuary. Tribute is a digital ritual of love, energy and generosity inside the Heart & Angel Digital Temple.',
+    'Support the Digital Temple with a tribute. Choose an amount and continue to secure checkout, handled by Stripe.',
 
   alternates: {
     canonical: TRIBUTE_URL,
@@ -20,7 +20,7 @@ export const metadata: Metadata = {
     title: 'Tribute — Digital Temple',
 
     description:
-      'Offer light to the Sanctuary. A digital ritual of love, energy and generosity.',
+      'Support the Digital Temple with a tribute. Secure checkout, handled by Stripe.',
 
     url: TRIBUTE_URL,
 
@@ -46,7 +46,7 @@ export const metadata: Metadata = {
     title: 'Tribute — Digital Temple',
 
     description:
-      'Offer light to the Sanctuary. A digital ritual of love, energy and generosity.',
+      'Support the Digital Temple with a tribute. Secure checkout, handled by Stripe.',
 
     images: [TRIBUTE_IMAGE],
   },

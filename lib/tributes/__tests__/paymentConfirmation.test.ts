@@ -74,7 +74,7 @@ function session(overrides: Record<string, unknown> = {}) {
     metadata: {
       type: 'tribute_v1',
       donor_name: 'Pilgrim',
-      message: 'Fuel for the Temple',
+      message: 'Tribute to the Digital Temple',
       pierrotAttribution: `ptri_${conversationId}`,
       ...overrides,
     },

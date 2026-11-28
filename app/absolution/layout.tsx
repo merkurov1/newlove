@@ -7,10 +7,10 @@ const ABSOLUTION_IMAGE =
   'https://txvkqcitalfbjytmnawq.supabase.co/storage/v1/object/public/media/IMG_0947.png';
 
 export const metadata: Metadata = {
-  title: 'Online Absolution — Digital Temple',
+  title: 'Online Absolution — Digital Temple | Merkurov Love',
 
   description:
-    'Receive digital absolution, release a burden and leave it behind in the Sanctuary.',
+    'Set down a burden and receive absolution in the Sanctuary. A quiet digital ritual inside the Heart & Angel Temple.',
 
   alternates: {
     canonical: ABSOLUTION_URL,
@@ -20,7 +20,7 @@ export const metadata: Metadata = {
     title: 'Online Absolution — Digital Temple',
 
     description:
-      'Release a burden and receive digital absolution in the Sanctuary.',
+      'Set down a burden and receive absolution in the Sanctuary.',
 
     url: ABSOLUTION_URL,
 
@@ -46,7 +46,7 @@ export const metadata: Metadata = {
     title: 'Online Absolution — Digital Temple',
 
     description:
-      'Release a burden and receive digital absolution in the Sanctuary.',
+      'Set down a burden and receive absolution in the Sanctuary.',
 
     images: [ABSOLUTION_IMAGE],
   },

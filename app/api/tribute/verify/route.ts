@@ -53,7 +53,7 @@ export async function GET(req: Request) {
       {
         status: 'processing',
         message:
-          'Payment verification is temporarily unavailable. Please check again.',
+          'We cannot check the payment right now. Please look again in a moment.',
       },
       { status: 503 }
     );
@@ -86,7 +86,7 @@ export async function GET(req: Request) {
         {
           status: 'processing',
           message:
-            'The payment could not be checked yet. Please try again without creating another donation.',
+            'We could not check the payment yet. Please try again without paying twice.',
         },
         { status: 503 }
       );
@@ -154,7 +154,7 @@ export async function GET(req: Request) {
       amount,
       currency,
       message:
-        'Payment was received. The Temple is still recording the tribute.',
+        'Payment was received. Your tribute is still being added to the Temple.',
     });
   }
 

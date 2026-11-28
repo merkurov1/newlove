@@ -150,8 +150,8 @@ export async function POST(req: Request) {
           ok: false,
           error: 'cooldown',
           message: result.remainingLabel
-            ? `You can light the heart again in ${result.remainingLabel}.`
-            : 'You can light the heart again soon.',
+            ? `Your next spark returns in ${result.remainingLabel}.`
+            : 'Your next spark returns soon.',
           remainingMs: result.remainingMs,
           remainingLabel: result.remainingLabel,
           lastSparkAt: result.lastSparkAt,
@@ -218,7 +218,7 @@ export async function POST(req: Request) {
     );
 
     return NextResponse.json(
-      { error: 'The spark could not be transmitted. Please try again.' },
+      { error: 'The spark did not reach the heart. Please try again.' },
       { status: 503 }
     );
   }

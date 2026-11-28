@@ -373,16 +373,16 @@ test.describe('Cast language selector, question and result stages', () => {
     await selectLanguage(page, 'page');
     await answerAllQuestions(page, 'page');
 
-    await expect(page.getByRole('button', { name: /Secure/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Save$/i })).toBeVisible();
 
     await page.screenshot({
       path: path.join(ARTIFACT_DIR, 'phone-390x844-standalone-result.png'),
     });
 
     await page.getByPlaceholder('name@domain.com').fill('pilgrim@example.com');
-    await page.getByRole('button', { name: /Secure/i }).click();
+    await page.getByRole('button', { name: /^Save$/i }).click();
 
-    await expect(page.getByText(/Reading secured to your email/i)).toBeVisible();
+    await expect(page.getByText(/Reading saved to your email/i)).toBeVisible();
 
     await page.screenshot({
       path: path.join(ARTIFACT_DIR, 'phone-390x844-standalone-email.png'),

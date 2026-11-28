@@ -66,7 +66,7 @@ export async function POST(req: Request) {
 
     if (!Number.isFinite(amount) || amount < 1) {
       return NextResponse.json(
-        { error: 'Invalid amount' },
+        { error: 'That amount is not valid. Please choose another amount.' },
         { status: 400 }
       );
     }
@@ -74,7 +74,7 @@ export async function POST(req: Request) {
     // Tribute currently exists as a USD flow.
     if (currency !== 'usd') {
       return NextResponse.json(
-        { error: 'Tribute currency must be USD' },
+        { error: 'Tributes are processed in US dollars.' },
         { status: 400 }
       );
     }
@@ -83,7 +83,7 @@ export async function POST(req: Request) {
 
     if (amountCents === null) {
       return NextResponse.json(
-        { error: 'Invalid amount' },
+        { error: 'That amount is not valid. Please choose another amount.' },
         { status: 400 }
       );
     }
@@ -101,7 +101,7 @@ export async function POST(req: Request) {
               product_data: {
                 name: 'Temple Tribute',
                 description:
-                  'Fuel for the Digital Altar',
+                  'A tribute that helps keep the Digital Temple open.',
               },
               unit_amount: amountCents,
             },
@@ -171,9 +171,7 @@ export async function POST(req: Request) {
     return NextResponse.json(
       {
         error:
-          error instanceof Error
-            ? error.message
-            : 'Unable to create payment session',
+          'The checkout could not be opened. Please try again.',
       },
       { status: 500 }
     );

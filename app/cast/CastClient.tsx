@@ -38,26 +38,26 @@ export type CastVariant = 'page' | 'modal';
 
 const QUESTIONS_EN = [
   'Which object in your home do you keep because it reminds you of **failed ambition** or a **bad compromise**?',
-  'At what age or event did you first realize the **person closest to you** could not protect you?',
-  'Which public virtue of yours (competence, calmness) is actually your **biggest defensive mechanism**?',
-  'If I deleted your digital presence right now, what % of your personality would remain?',
+  'At what age, or after what event, did you first realize the **person closest to you** could not protect you?',
+  'Which of your public virtues — competence, calmness — is really your **strongest defense**?',
+  'If your digital presence disappeared right now, what percentage of your personality would remain?',
   'Open your last 5 photos. Do they show a life you enjoy or a life you perform?',
   'What is the **most shameful** digital behavior you continue to engage in (scrolling, voyeurism, seeking validation)?',
-  'What is the **largest material asset** you acquired purely for **status confirmation**, not happiness?',
-  'In complete silence: do you attempt to **structure** future steps or **deconstruct** past mistakes?',
+  'What is the **largest material asset** you acquired purely for **status**, not happiness?',
+  'In complete silence, do you try to **structure** what comes next or **take apart** what went wrong?',
   "Finish the sentence: 'I am a person who...'",
   'Are you ready to see your archetype?',
 ];
 
 const QUESTIONS_RU = [
-  'Какой один предмет в вашем доме вы храните, потому что он напоминает о **нереализованном потенциале** или **неудачном компромиссе**?',
-  'В каком возрасте или событии вы впервые поняли, что **самый близкий вам человек** не может вас защитить?',
-  'Какое ваше публичное достоинство (компетентность, спокойствие) на самом деле **ваш самый большой защитный механизм**?',
-  'Если удалить все ваши соцсети прямо сейчас, какой процент личности останется?',
+  'Какой предмет в вашем доме вы храните, потому что он напоминает о **несбывшихся амбициях** или **плохом компромиссе**?',
+  'В каком возрасте или после какого события вы впервые поняли, что **самый близкий вам человек** не может вас защитить?',
+  'Какая ваша публичная добродетель — компетентность, спокойствие — на самом деле ваш **главный защитный механизм**?',
+  'Если все ваши соцсети исчезнут прямо сейчас, какой процент личности останется?',
   'Ваши последние 5 фото в телефоне: это жизнь, которой вы наслаждаетесь, или спектакль для других?',
-  'Что в вашем цифровом поведении — **самое стыдное**, но вы продолжаете это делать (скроллинг, подглядывание, поиск валидации)?',
-  'Какой **самый крупный материальный актив** вы приобрели исключительно для **утверждения своего статуса**, а не для счастья?',
-  'В полной тишине: вы пытаетесь **структурировать** будущие шаги или **деконструировать** прошлые ошибки?',
+  'Какое ваше **самое постыдное** цифровое поведение вы продолжаете (скроллинг, подглядывание, поиск одобрения)?',
+  'Какой **самый крупный материальный актив** вы приобрели исключительно для **статуса**, а не для счастья?',
+  'В полной тишине вы стараетесь **выстроить** следующие шаги или **разобрать** прошлые ошибки?',
   'Закончите фразу: «Я человек, который...»',
   'Вы готовы увидеть свой архетип?',
 ];
@@ -131,7 +131,7 @@ const CAST_COPY: Record<
     languageGroup: 'Reading language',
     disclosureTitle: 'Before you begin',
     disclosure:
-      'Your answers are sent to an external AI model (DeepSeek) to generate this reflection. The result is stored privately in the Temple Cast archive; signed-in readings keep the answers in your account, while anonymous readings do not retain raw answers. Adding an email links the result to you. Only the archetype and a display name may appear in the public Temple trace — never your answers. This is an interpretive ritual, not a clinical diagnosis.',
+      'Your answers are sent to an external AI model (DeepSeek) to generate this reflection. The result is stored privately in the Cast archive. For signed-in visitors, the answers stay in your account; anonymous readings do not retain raw answers. Adding an email links the result to you. Only the archetype and a display name may appear in the public Temple trace — never your answers. This is an interpretive ritual, not a clinical diagnosis.',
     questionCounter: (step) =>
       `Question ${String(step).padStart(2, '0')} / 10`,
     stageLabel: 'The Cast',
@@ -156,8 +156,8 @@ const CAST_COPY: Record<
     archiveTitle: 'Keep this reading',
     archiveBody:
       'Enter an email to keep this reading and receive a copy.',
-    saved: '✓ Reading secured to your email',
-    secure: 'Secure',
+    saved: '✓ Reading saved to your email',
+    secure: 'Save',
     returnToTemple: 'Return to the Temple',
     genericError: 'The reading could not be completed. Please try again.',
     emailError: 'This reading could not be linked to that email.',
@@ -166,7 +166,7 @@ const CAST_COPY: Record<
       scores: 'ARCHETYPE SCORES',
       summary: 'SUMMARY',
       weaknesses: 'WHERE YOU HESITATE',
-      assets: 'WHAT HOLDS YOU',
+      assets: 'WHAT SUPPORTS YOU',
       directive: 'WHAT TO DO NEXT',
     },
   },
@@ -178,12 +178,12 @@ const CAST_COPY: Record<
     languageGroup: 'Язык прочтения',
     disclosureTitle: 'Прежде чем начать',
     disclosure:
-      'Ответы отправляются внешней ИИ-модели (DeepSeek), чтобы создать это отражение. Результат хранится приватно в архиве Каста; у авторизованных чтений ответы остаются в аккаунте, а анонимные чтения не сохраняют сырые ответы. Если добавить email, результат привяжется к вам. В публичной хронике могут появиться только архетип и отображаемое имя — никогда ваши ответы. Это интерпретирующий ритуал, а не клинический диагноз.',
+      'Ответы передаются внешней ИИ-модели DeepSeek, чтобы создать это отражение. Результат хранится приватно в архиве Каста. У авторизованных посетителей ответы остаются в аккаунте; анонимные прочтения не сохраняют сырые ответы. Если добавить email, результат привяжется к вам. В публичной хронике могут появиться только архетип и отображаемое имя — никогда ваши ответы. Это интерпретирующий ритуал, а не клинический диагноз.',
     questionCounter: (step) =>
       `Вопрос ${String(step).padStart(2, '0')} / 10`,
     stageLabel: 'Каст',
     shortDisclosure:
-      'Ответы отправляются ИИ DeepSeek и хранятся приватно. Публично может появиться только архетип. Это не диагноз.',
+      'Ответы передаются ИИ DeepSeek и хранятся приватно. Публично может появиться только архетип. Это не диагноз.',
     placeholder: 'Пишите честно...',
     enterHint: '[ ENTER — ОТПРАВИТЬ ]',
     next: 'ДАЛЕЕ',
@@ -203,17 +203,17 @@ const CAST_COPY: Record<
     archiveTitle: 'Сохранить прочтение',
     archiveBody:
       'Введите email, чтобы сохранить прочтение и получить копию.',
-    saved: '✓ Прочтение привязано к вашему email',
+    saved: '✓ Прочтение сохранено и привязано к email',
     secure: 'Сохранить',
     returnToTemple: 'Вернуться в Храм',
     genericError: 'Прочтение не завершилось. Попробуйте ещё раз.',
     emailError: 'Не удалось привязать прочтение к этому email.',
     labels: {
-      agency: 'ИНДЕКС АГЕНТНОСТИ',
+      agency: 'ИНДЕКС СУБЪЕКТНОСТИ',
       scores: 'БАЛЛЫ АРХЕТИПОВ',
       summary: 'КОРОТКО',
-      weaknesses: 'ГДЕ ВЫ МЕДЛИТЕ',
-      assets: 'ЧТО ВАС ДЕРЖИТ',
+      weaknesses: 'ГДЕ ВЫ ОСТАНАВЛИВАЕТЕСЬ',
+      assets: 'ЧТО ВАС ПОДДЕРЖИВАЕТ',
       directive: 'ЧТО ДЕЛАТЬ ДАЛЬШЕ',
     },
   },
@@ -955,9 +955,9 @@ export default function CastClient({
                 lang="ru"
                 className={styles.disclosureBodyMuted}
               >
-                Ответы отправляются внешней ИИ-модели DeepSeek. Результат
-                хранится приватно; у авторизованных чтений ответы остаются в
-                аккаунте, а анонимные чтения не сохраняют сырые ответы. В
+                Ответы передаются внешней ИИ-модели DeepSeek. Результат
+                хранится приватно; у авторизованных посетителей ответы остаются
+                в аккаунте, а анонимные прочтения не сохраняют сырые ответы. В
                 публичной хронике появляются только архетип и отображаемое имя,
                 но не ответы. Это не клинический диагноз.
               </p>

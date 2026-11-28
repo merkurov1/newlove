@@ -153,14 +153,14 @@ const RITUAL_META: Record<
   },
   '/absolution': {
     key: 'absolution',
-    descriptor: 'Confession · Mercy',
+    descriptor: 'Confession · Lightness',
     accent: '#67836b',
     atmosphere: '#a9b79b',
     icon: AbsolutionSigil,
   },
   '/cast': {
     key: 'cast',
-    descriptor: 'The question · Fate',
+    descriptor: 'A question · Fate',
     accent: '#796fa0',
     atmosphere: '#b3a9c8',
     icon: CastSigil,
@@ -248,7 +248,7 @@ function getEventVisuals(eventType: string) {
       return {
         icon: Radio,
         accent: '#85786b',
-        label: eventType || 'Log',
+        label: eventType || 'Ritual',
       };
   }
 }
@@ -260,12 +260,12 @@ function getEventVisuals(eventType: string) {
  * rather than being mislabelled as navigation.
  */
 const TEMPLE_TRACE_ACTIONS: Record<string, string> = {
-  VIGIL: 'Lit the Vigil heart',
+  VIGIL: 'Kept watch at the Vigil',
   VIGIL_SPARK: 'Sent a Vigil spark',
   ASH: 'Released a burden',
   CAST: 'Cast an archetype',
-  ABSOLUTION: 'Received absolution',
-  TRIBUTE: 'Offered a Tribute',
+  ABSOLUTION: 'Kept the Absolution ritual',
+  TRIBUTE: 'Offered a tribute',
   MEDITATION: 'Found calm',
   SILENCE: 'Kept silence',
   HEARTANDANGEL: 'Held the heart',
@@ -355,7 +355,6 @@ export default function TempleClient({
     flameExpiresAt,
     flameLit: serverFlameLit,
     status: vigilStatus,
-    error: vigilError,
     refresh: refreshSupporters,
   } = useVigilSupporters();
 
@@ -593,7 +592,7 @@ export default function TempleClient({
       : '';
   const vigilStateProblem =
     vigilStatus === 'stale' || vigilStatus === 'error'
-      ? vigilError || 'The count is catching up'
+      ? 'The count is catching up'
       : null;
 
   const cooldownRemainingMs = cooldownEndsAt
@@ -608,7 +607,7 @@ export default function TempleClient({
     ? isOnCooldown
       ? `Spark returns in ${cooldownLabel}`
       : 'Tap to send a spark'
-    : 'Tap or hold the heart · Enter the Vigil';
+    : 'Tap the heart to enter the Vigil';
 
   /**
    * A clicked amount is a complete instruction. It starts the existing secure
@@ -632,7 +631,7 @@ export default function TempleClient({
         const { url } = await createTributeCheckout({
           amount,
           donorName,
-          message: 'Fuel for the Temple',
+          message: 'Tribute to the Digital Temple',
           publicIdentity: readPublicIdentityPreference(),
           search:
             typeof window !== 'undefined'
@@ -680,7 +679,7 @@ export default function TempleClient({
       setSparkMessage(
         cooldownLabel
           ? `Your next spark returns in ${cooldownLabel}.`
-          : 'Your next spark is still resting.'
+          : 'Your next spark is not ready yet.'
       );
       return;
     }
@@ -716,7 +715,7 @@ export default function TempleClient({
         const message =
           typeof payload?.message === 'string' && payload.message
             ? payload.message
-            : 'Your next spark is still resting.';
+            : 'Your next spark is not ready yet.';
 
         setSparkStatus('cooldown');
         setSparkMessage(message);
@@ -841,12 +840,12 @@ export default function TempleClient({
   // It is hidden while an in-page modal/payment surface owns the screen — and
   // while an intercepted ritual route (for example /vigil) is open above the
   // Temple — so the ritual's own Send Spark button can own the native action
-  // instead of leaving a stale "KEEP THE VIGIL" label on screen.
+  // instead of leaving a stale "ENTER THE VIGIL" label on screen.
   const modalOpen = isChroniclesOpen;
   const templeActionOwnsRoute = pathname === '/temple' && !modalOpen;
 
   useTelegramBottomButton({
-    text: 'KEEP THE VIGIL',
+    text: 'ENTER THE VIGIL',
     visible: isTelegramApp && templeActionOwnsRoute,
     enabled: hasVigilState,
     onClick: () => {
@@ -976,9 +975,11 @@ export default function TempleClient({
                 onContextMenu={(event) => {
                   if (isAuthenticated) event.preventDefault();
                 }}
-                aria-label={`Light the Vigil heart. ${
-                  lifetimeLabel ? `${lifetimeLabel}. ` : ''
-                }${supporterLabel} in the last 24 hours. ${vigilLabel}. ${heartInstruction}.`}
+                aria-label={`${
+                  isAuthenticated
+                    ? 'Send a spark to the Vigil heart.'
+                    : 'Enter the Vigil.'
+                } ${lifetimeLabel ? `${lifetimeLabel}. ` : ''}${supporterLabel} in the last 24 hours. ${vigilLabel}. ${heartInstruction}.`}
                 data-heart-auth={isAuthenticated ? 'authenticated' : 'anonymous'}
                 data-spark-status={sparkStatus}
                 className={styles.heartLink}
@@ -1046,7 +1047,7 @@ export default function TempleClient({
                 </span>
 
                 <span className={styles.vigilCaption}>
-                  VIGIL · TAP THE HEART TO KEEP WATCH
+                  Vigil · Tap the heart to keep watch
                 </span>
 
                 <span className={styles.vigilMeta}>
@@ -1211,8 +1212,7 @@ export default function TempleClient({
 
               <div className={styles.supportCard}>
                 <p className={styles.supportCopy}>
-                  Vigil contributes a spark. Tribute materially sustains the
-                  Temple.
+                  The Vigil keeps the flame. Tribute keeps the Temple open.
                 </p>
 
                 <Link
@@ -1255,13 +1255,13 @@ export default function TempleClient({
                 <p className={styles.supportStatus} aria-live="polite">
                   {pendingAmount !== null
                     ? 'Opening secure checkout…'
-                    : 'Amounts open secure checkout. You confirm the payment there.'}
+                    : 'Each amount opens secure checkout. You confirm the payment there.'}
                 </p>
               </div>
 
               {leftWithoutTrace && (
                 <p className={styles.leftWithoutTrace} role="status">
-                  Your visit stays with the Temple
+                  This visit stays between you and the Temple.
                 </p>
               )}
             </section>
@@ -1401,7 +1401,7 @@ export default function TempleClient({
                     Chambers
                   </h2>
                   <p className={styles.sectionNote}>
-                    A small library of rooms to wander
+                    A few rooms to wander through
                   </p>
                 </div>
               </div>

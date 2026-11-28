@@ -17,7 +17,7 @@ export const metadata: Metadata = {
   title: 'Keep Calm — Digital Temple | Merkurov Love',
 
   description:
-    'Keep Calm is an interactive digital ritual for slowing down, finding balance and holding a fragile heart in motion inside the Heart & Angel world.',
+    'Keep Calm is an interactive ritual for slowing down, breathing, and steadying a fragile heart inside the Heart & Angel world.',
 
   keywords: [
     'Keep Calm',
@@ -47,7 +47,7 @@ export const metadata: Metadata = {
   openGraph: {
     title: 'Keep Calm — Digital Temple',
     description:
-      'Find your balance and maintain calm in the digital space.',
+      'Slow down, breathe, and steady the heart.',
     url: CALM_URL,
     siteName: 'Merkurov Love',
 
@@ -68,7 +68,7 @@ export const metadata: Metadata = {
     card: 'summary_large_image',
     title: 'Keep Calm — Digital Temple',
     description:
-      'Find your balance and maintain calm in the digital space.',
+      'Slow down, breathe, and steady the heart.',
     images: [HEART_IMAGE],
     creator: '@merkurov',
   },
@@ -91,7 +91,7 @@ export const metadata: Metadata = {
 
 export default function CalmPage() {
   const CALM_DESCRIPTION =
-    'Keep Calm is an interactive digital ritual for slowing down, finding balance and holding a fragile heart in motion inside the Heart & Angel world.';
+    'Keep Calm is an interactive ritual for slowing down, breathing, and steadying a fragile heart inside the Heart & Angel world.';
 
   return (
     <>
@@ -125,7 +125,7 @@ export default function CalmPage() {
         </h1>
 
         <p>
-          Hold the heart gently, breathe and find
+          Hold the heart gently, breathe, and find
           a moment of calm inside the Heart &amp;
           Angel world.
         </p>

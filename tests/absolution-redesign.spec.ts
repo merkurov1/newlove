@@ -41,7 +41,7 @@ async function openAbsolutionModal(page: Page) {
 async function completeCeremony(page: Page, root?: Locator) {
   const scope = root ?? page.getByRole('dialog', { name: 'Absolution' });
 
-  await scope.getByLabel('Pilgrim Identity').fill('Audit Pilgrim');
+  await scope.getByLabel('Name on the certificate').fill('Audit Pilgrim');
   await scope
     .getByRole('button', { name: /RECEIVE ABSOLUTION/i })
     .click();
@@ -149,7 +149,7 @@ test.describe('Absolution compact modal and certificate', () => {
         .getByRole('button', { name: /SAVE CERTIFICATE/i })
         .boundingBox();
       const resetBox = await dialog
-        .getByRole('button', { name: /NEW ABSOLUTION/i })
+        .getByRole('button', { name: /Start a new absolution/i })
         .boundingBox();
 
       expect(saveBox).not.toBeNull();

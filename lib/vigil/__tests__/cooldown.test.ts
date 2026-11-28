@@ -48,7 +48,7 @@ describe('Vigil cooldown', () => {
     expect(formatVigilCooldown(30 * 1000)).toBe('1m');
     expect(formatVigilCooldown(0)).toBe('');
     expect(vigilCooldownMessage(90 * 1000)).toBe(
-      'You can light the heart again in 2m.'
+      'Your next spark returns in 2m.'
     );
   });
 });

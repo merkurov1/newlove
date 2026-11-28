@@ -61,7 +61,7 @@ export const TEMPLE_RITUAL_DEFINITIONS: Record<
   },
   VIGIL_SPARK: {
     label: 'Vigil',
-    description: 'Added a spark to the shared Vigil.',
+    description: 'Added a spark to the shared heart.',
   },
   ASH: {
     label: 'Let It Go',
@@ -81,7 +81,7 @@ export const TEMPLE_RITUAL_DEFINITIONS: Record<
   },
   MEDITATION: {
     label: 'Calm',
-    description: 'Completed a Calm meditation.',
+    description: 'Completed a Calm ritual.',
   },
   SILENCE: {
     label: 'Calm',

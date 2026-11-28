@@ -6,15 +6,15 @@ import { SpeedInsights } from '@vercel/speed-insights/next';
 const OG_IMAGE_URL = 'https://txvkqcitalfbjytmnawq.supabase.co/storage/v1/object/public/media/cast_og.jpeg'
 
 export const metadata: Metadata = {
-  title: 'THE CAST // MERKUROV',
-  description: '10 Questions. An AI reading. Are you Noise, Stone, or Void? The Cast is waiting.',
+  title: 'The Cast — A Reading of the Self | Merkurov Love',
+  description: 'Ten questions, one AI reading. Noise, Stone, Void, or Unframed — the Cast is waiting.',
   metadataBase: new URL('https://www.merkurov.love'),
   alternates: { canonical: 'https://www.merkurov.love/cast' },
   openGraph: {
-    title: 'THE CAST // MERKUROV',
-    description: 'A strict reading. No flattery. Only truth.',
+    title: 'The Cast — A Reading of the Self',
+    description: 'A direct reading. No flattery. No diagnosis.',
     url: '/cast',
-    siteName: 'MERKUROV.LOVE',
+    siteName: 'Merkurov Love',
     locale: 'en_US',
     type: 'website',
     images: [
@@ -28,8 +28,8 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'THE CAST // A READING',
-    description: 'A strict reading. No flattery. Only truth.',
+    title: 'The Cast — A Reading of the Self',
+    description: 'A direct reading. No flattery. No diagnosis.',
     images: [OG_IMAGE_URL],
   },
   robots: {

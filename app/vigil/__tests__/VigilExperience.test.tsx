@@ -270,7 +270,7 @@ describe('/vigil shared flame surface', () => {
   it('stages the ritual as an angel and the shared heart', () => {
     render(<VigilExperience />);
 
-    expect(screen.getByText(/an angel keeps a candle/i)).toBeInTheDocument();
+    expect(screen.getByText(/an angel keeps watch over a candle/i)).toBeInTheDocument();
     expect(
       screen.getByAltText(/guardian angel keeping the candle/i)
     ).toBeInTheDocument();
@@ -716,7 +716,7 @@ describe('/vigil shared flame surface', () => {
         if (url.includes('/api/vigil/claim')) {
           if (init?.method === 'POST') {
             return jsonResponse(
-              { error: 'The spark could not be transmitted.' },
+              { error: 'The spark did not reach the heart.' },
               503
             );
           }

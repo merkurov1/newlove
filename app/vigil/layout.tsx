@@ -8,10 +8,10 @@ const VIGIL_IMAGE =
   'https://txvkqcitalfbjytmnawq.supabase.co/storage/v1/object/public/media/IMG_0966.gif';
 
 export const metadata: Metadata = {
-  title: 'Vigil — Digital Temple',
+  title: 'Vigil — Digital Temple | Merkurov Love',
 
   description:
-    'An angel keeps a candle and lights the shared heart. Vigil is a digital ritual of presence, light and guardianship inside the Heart & Angel Digital Temple.',
+    'An angel keeps watch over a candle and lights the shared heart. Vigil is a digital ritual of presence, light, and guardianship inside the Heart & Angel Temple.',
 
   alternates: {
     canonical: VIGIL_URL,
@@ -21,7 +21,7 @@ export const metadata: Metadata = {
     title: 'Vigil — Digital Temple',
 
     description:
-      'An angel keeps a candle and lights the shared heart. A digital ritual of presence and light.',
+      'An angel keeps watch over a candle and lights the shared heart. A digital ritual of presence and light.',
 
     url: VIGIL_URL,
 
@@ -32,7 +32,7 @@ export const metadata: Metadata = {
         url: VIGIL_IMAGE,
         width: 800,
         height: 800,
-        alt: 'Vigil — the angel, the candle and the heart',
+        alt: 'Vigil — an angel, a candle, and the shared heart',
       },
     ],
 
@@ -47,7 +47,7 @@ export const metadata: Metadata = {
     title: 'Vigil — Digital Temple',
 
     description:
-      'An angel keeps a candle and lights the shared heart. A digital ritual of presence and light.',
+      'An angel keeps watch over a candle and lights the shared heart. A digital ritual of presence and light.',
 
     images: [VIGIL_IMAGE],
   },

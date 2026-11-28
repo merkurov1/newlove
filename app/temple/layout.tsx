@@ -21,7 +21,7 @@ export const metadata: Metadata = {
     title: 'The Sanctuary — Digital Temple',
 
     description:
-      'A quiet digital temple of presence, ritual, and traces.',
+      'A quiet digital temple of presence, ritual, and traces. Enter the Sanctuary and leave a trace.',
 
     url: TEMPLE_URL,
 
@@ -47,7 +47,7 @@ export const metadata: Metadata = {
     title: 'The Sanctuary — Digital Temple',
 
     description:
-      'A quiet digital temple of presence, ritual, and traces.',
+      'A quiet digital temple of presence, ritual, and traces. Enter the Sanctuary and leave a trace.',
 
     images: [TEMPLE_IMAGE],
   },

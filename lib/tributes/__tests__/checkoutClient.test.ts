@@ -36,7 +36,7 @@ describe('Tribute checkout client', () => {
     const result = await createTributeCheckout({
       amount: 20,
       donorName: 'Pilgrim',
-      message: 'Fuel for the Temple',
+      message: 'Tribute to the Digital Temple',
     });
 
     expect(result).toEqual({
@@ -55,7 +55,7 @@ describe('Tribute checkout client', () => {
       amount: 20,
       currency: 'usd',
       donor_name: 'Pilgrim',
-      message: 'Fuel for the Temple',
+      message: 'Tribute to the Digital Temple',
     });
   });
 

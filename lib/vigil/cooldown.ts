@@ -39,6 +39,6 @@ export function vigilCooldownMessage(remainingMs: number): string {
   const label = formatVigilCooldown(remainingMs);
 
   return label
-    ? `You can light the heart again in ${label}.`
-    : 'You can light the heart again now.';
+    ? `Your next spark returns in ${label}.`
+    : 'Your next spark is ready.';
 }

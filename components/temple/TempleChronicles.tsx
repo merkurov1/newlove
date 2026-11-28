@@ -196,7 +196,7 @@ export default function TempleChronicles({
           <span className={styles.statValue}>{vigilSparks}</span>
           <span className={styles.statLabel}>Vigil sparks</span>
           <span className={styles.statNote}>
-            Shared heart, last 30 days
+            Sent to the shared heart
           </span>
         </div>
 
@@ -231,7 +231,7 @@ export default function TempleChronicles({
           onChange={handleIdentityToggle}
         />
         <span>
-          Show my name beside future rituals. Off by default.
+          Show my name next to future rituals. Off by default.
         </span>
       </label>
 

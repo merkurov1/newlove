@@ -191,11 +191,11 @@ function jsonResponse(payload: unknown, status = 200): Response {
 
 const TRACE_DESCRIPTIONS: Record<string, string> = {
   ASH: 'Released a burden and let it go.',
-  VIGIL_SPARK: 'Added a spark to the shared Vigil.',
+  VIGIL_SPARK: 'Added a spark to the shared heart.',
   CAST: 'Completed the Cast ritual.',
   ABSOLUTION: 'Completed the Absolution ritual.',
   TRIBUTE: 'Offered a tribute to the Temple.',
-  MEDITATION: 'Completed a Calm meditation.',
+  MEDITATION: 'Completed a Calm ritual.',
   WHISPER: 'Left a whisper in the Temple.',
 };
 
@@ -234,7 +234,7 @@ function chroniclesPayload() {
         id: 'chronicle-1',
         ritual: 'VIGIL_SPARK',
         ritualLabel: 'Vigil',
-        description: 'Added a spark to the shared Vigil.',
+        description: 'Added a spark to the shared heart.',
         occurredAt: '2026-11-23T11:00:00.000Z',
         visitor: null,
       },
@@ -362,7 +362,7 @@ describe('Temple home composition', () => {
     render(<TempleClient />);
 
     expect(
-      screen.getByText('VIGIL · TAP THE HEART TO KEEP WATCH')
+      screen.getByText('Vigil · Tap the heart to keep watch')
     ).toBeInTheDocument();
     expect(screen.getByText('THE SANCTUARY')).toBeInTheDocument();
     expect(
@@ -537,18 +537,18 @@ describe('Temple home composition', () => {
     render(<TempleClient />);
 
     expect(
-      screen.getByRole('link', { name: /Light the Vigil heart/ })
+      screen.getByRole('link', { name: /Vigil/ })
     ).toHaveAttribute('href', '/vigil');
   });
 
   it('lets an anonymous visitor tap the heart without sending a spark', () => {
     render(<TempleClient />);
 
-    const heart = screen.getByRole('link', { name: /Light the Vigil heart/ });
+    const heart = screen.getByRole('link', { name: /Vigil/ });
 
     expect(heart).toHaveAttribute('data-heart-auth', 'anonymous');
     expect(
-      screen.getByText(/Tap or hold the heart · Enter the Vigil/)
+      screen.getByText(/Tap the heart to enter the Vigil/)
     ).toBeInTheDocument();
 
     fireEvent.click(heart);
@@ -587,7 +587,7 @@ describe('Temple home composition', () => {
 
     render(<TempleClient />);
 
-    const heart = screen.getByRole('link', { name: /Light the Vigil heart/ });
+    const heart = screen.getByRole('link', { name: /Vigil/ });
 
     expect(heart).toHaveAttribute('data-heart-auth', 'authenticated');
     expect(screen.getByText(/Tap to send a spark/)).toBeInTheDocument();
@@ -652,7 +652,7 @@ describe('Temple home composition', () => {
 
     render(<TempleClient />);
 
-    const heart = screen.getByRole('link', { name: /Light the Vigil heart/ });
+    const heart = screen.getByRole('link', { name: /Vigil/ });
 
     fireEvent.click(heart);
 
@@ -704,7 +704,7 @@ describe('Temple home composition', () => {
       expect(screen.getByText(/Spark returns in 2h/i)).toBeInTheDocument();
     });
 
-    fireEvent.click(screen.getByRole('link', { name: /Light the Vigil heart/ }));
+    fireEvent.click(screen.getByRole('link', { name: /Vigil/ }));
 
     expect(
       fetchMock.mock.calls.some(
@@ -750,7 +750,7 @@ describe('Temple home composition', () => {
 
       if (url.includes('/api/vigil/claim')) {
         return jsonResponse(
-          { error: 'The spark could not be transmitted.' },
+          { error: 'The spark did not reach the heart.' },
           503
         );
       }
@@ -761,7 +761,7 @@ describe('Temple home composition', () => {
     render(<TempleClient />);
 
     fireEvent.pointerDown(
-      screen.getByRole('link', { name: /Light the Vigil heart/ }),
+      screen.getByRole('link', { name: /Vigil/ }),
       { button: 0 }
     );
 
@@ -782,14 +782,14 @@ describe('Temple home composition', () => {
     jest.useRealTimers();
   });
 
-  it('adds a quiet tap-or-hold cue without replacing the Vigil caption', () => {
+  it('adds a quiet entry cue without replacing the Vigil caption', () => {
     render(<TempleClient />);
 
     expect(
-      screen.getByText('VIGIL · TAP THE HEART TO KEEP WATCH')
+      screen.getByText('Vigil · Tap the heart to keep watch')
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/Tap or hold the heart · Enter the Vigil/)
+      screen.getByText(/Tap the heart to enter the Vigil/)
     ).toBeInTheDocument();
   });
 
@@ -857,8 +857,8 @@ describe('Temple home composition', () => {
     expect(links.map(link => link.textContent)).toEqual([
       'CalmStillness · Breathe',
       'Let It GoRelease · Ash',
-      'AbsolutionConfession · Mercy',
-      'CastThe question · Fate',
+      'AbsolutionConfession · Lightness',
+      'CastA question · Fate',
     ]);
     expect(links).toHaveLength(4);
     links.forEach(link => {

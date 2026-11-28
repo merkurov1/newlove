@@ -21,30 +21,29 @@ const TRANSLATIONS = {
   en: {
     title: 'ABSOLUTION',
 
-    subtitle:
-      'Your digital burden is lifted. Lightness restored.',
+    subtitle: 'Set down what you carry. Leave lighter.',
 
-    placeholder: 'Your Name / Pilgrim',
+    placeholder: 'Your name',
 
     sins: {
-      doomscroll: 'Doomscrolling past 3 AM',
-      envy: "Envy: Stalking others' success",
-      crypto: 'Greed: Checking portfolio x100/day',
-      ai: 'Sloth: Using AI to write love letters',
-      vanity: 'Vanity: Googling my own name',
-      wrath: 'Wrath: Internet arguments',
-      lust: 'Lust: Digital voyeurism',
+      doomscroll: 'Doomscrolling past 3 a.m.',
+      envy: "Envy: following others' success too closely",
+      crypto: 'Greed: checking the portfolio a hundred times a day',
+      ai: 'Sloth: using AI to write love letters',
+      vanity: 'Vanity: searching my own name',
+      wrath: 'Wrath: arguing with strangers online',
+      lust: 'Lust: watching strangers online',
     },
 
     receipt: {
       header: 'SANCTUARY OF LIGHT',
-      footer: 'Pure energy. Absolute freedom.',
+      footer: 'What you carried is set down.',
       signature: 'Pierrot, AI Chaplain',
     },
 
     btn: 'RECEIVE ABSOLUTION',
-    save: 'SAVE CERTIFICATE',
-    newConfession: 'NEW ABSOLUTION',
+    save: 'Save certificate',
+    newConfession: 'Start a new absolution',
   },
 };
 
@@ -231,7 +230,7 @@ export default function AbsolutionClient({
         tg?.showPopup?.({
           title: 'Unable to save',
           message:
-            'The certificate could not be rendered. Please try again.',
+            'The certificate could not be saved. Please try again.',
           buttons: [
             {
               type: 'ok',
@@ -337,7 +336,7 @@ export default function AbsolutionClient({
                   htmlFor="absolution-burden"
                   className="block font-mono text-[10px] uppercase tracking-[0.22em] text-stone-400"
                 >
-                  Your Burden to Release
+                  Your burden to release
                 </label>
 
                 <select
@@ -367,7 +366,7 @@ export default function AbsolutionClient({
                   htmlFor="absolution-pilgrim"
                   className="block font-mono text-[10px] uppercase tracking-[0.22em] text-stone-400"
                 >
-                  Pilgrim Identity
+                  Name on the certificate
                 </label>
 
                 <input
@@ -427,7 +426,7 @@ export default function AbsolutionClient({
               className="font-mono text-[10px] font-semibold uppercase tracking-[0.3em] text-stone-400"
               role="status"
             >
-              Dissolving burdens into light...
+              Setting the burden down…
             </div>
           </div>
         )}
@@ -445,7 +444,7 @@ export default function AbsolutionClient({
               {traceStatus === 'saved'
                 ? 'Ceremony complete · kept in the chronicle'
                 : traceStatus === 'failed'
-                  ? 'Ceremony complete · held in this moment'
+                  ? 'Ceremony complete · this moment stays with you'
                   : 'Ceremony complete'}
             </p>
 
@@ -515,10 +514,10 @@ export default function AbsolutionClient({
                 <div className="flex items-end justify-between gap-3">
                   <div>
                     <dt className="text-[8px] uppercase tracking-[0.22em] text-stone-600">
-                      Karma balance
+                      Balance
                     </dt>
                     <dd className="font-serif text-sm font-semibold uppercase tracking-wide text-[#83601f]">
-                      ✨ Pure
+                      Clear
                     </dd>
                   </div>
 
@@ -574,7 +573,7 @@ export default function AbsolutionClient({
 
                 <span>
                   {isSaving
-                    ? 'SAVING...'
+                    ? 'Saving…'
                     : t.save}
                 </span>
               </button>
