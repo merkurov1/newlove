@@ -1,6 +1,7 @@
 import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import TelegramNavigation from '@/components/telegram/TelegramNavigation';
+import { PIERROT_AVATAR_SRC } from '@/lib/pierrot/config';
 import { hasTelegramBackHandler, runTopTelegramBackHandler } from '@/lib/telegram/backHandler';
 
 let mockPathname = '/flow';
@@ -279,10 +280,26 @@ describe('TelegramNavigation shared behaviour', () => {
     });
   });
 
+  it('renders the compact Pierrot avatar trigger without a text label', () => {
+    renderNavigation('/flow');
+
+    const trigger = screen.getByRole('button', { name: 'Open Pierrot' });
+    const avatar = trigger.querySelector('img');
+
+    expect(trigger.textContent).toBe('');
+    expect(trigger).toHaveAttribute('title', 'Pierrot');
+    expect(avatar).not.toBeNull();
+    expect(avatar).toHaveAttribute('src', PIERROT_AVATAR_SRC);
+    expect(avatar).toHaveAttribute('alt', '');
+    expect(avatar).toHaveAttribute('aria-hidden', 'true');
+  });
+
   it('keeps the separate Pierrot trigger intact', () => {
     renderNavigation('/flow');
 
-    fireEvent.click(screen.getByRole('button', { name: /^Open Pierrot/ }));
+    const trigger = screen.getByRole('button', { name: /^Open Pierrot/ });
+
+    fireEvent.click(trigger);
 
     expect(mockToggleConversation).toHaveBeenCalledTimes(1);
   });
