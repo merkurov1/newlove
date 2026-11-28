@@ -573,11 +573,15 @@ function FlowHero({
       {videosFirst && <VideoBlock videos={content.videos} />}
       {imagesFirst && <SmartGallery images={content.images} />}
 
-      {content.showTitle && (
-        <h1 className="break-words text-balance font-serif text-3xl font-light leading-[1.22] tracking-[-0.01em] text-stone-900 sm:text-4xl lg:text-[2.85rem]">
-          {content.title}
-        </h1>
-      )}
+      <h1
+        className={
+          content.showTitle
+            ? 'break-words text-balance font-serif text-3xl font-light leading-[1.22] tracking-[-0.01em] text-stone-900 sm:text-4xl lg:text-[2.85rem]'
+            : 'sr-only'
+        }
+      >
+        {content.title}
+      </h1>
 
       {content.body && <MarkdownBody body={content.body} headingIds={headingIds} />}
 

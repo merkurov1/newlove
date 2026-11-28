@@ -1,8 +1,12 @@
 import FlowIssueArticle from './FlowIssueArticle';
-import { issuePageTitle, type PublicFlowIssue } from '@/lib/flow-issue/public';
+import {
+  issueDescription,
+  issuePageTitle,
+  type PublicFlowIssue,
+} from '@/lib/flow-issue/public';
 import { flowIssuePath } from '@/lib/flow-issue/urls';
-
-const SITE = 'https://www.merkurov.love';
+import { JsonLd } from '@/components/seo/JsonLd';
+import { breadcrumbJsonLd, collectionPageJsonLd } from '@/lib/structuredData';
 
 type FlowIssueDetailProps = {
   issue: PublicFlowIssue;
@@ -19,39 +23,34 @@ export default function FlowIssueDetail({
   previousIssue = null,
   nextIssue = null,
 }: FlowIssueDetailProps) {
-  const period = issue.payload?.period;
+  // An issue is an editorial collection of that period's materials, not a
+  // single news report. NewsArticle made the title of one linked source look
+  // like the article's own headline and attributed it to the wrong publisher.
+  const items = (issue.payload?.items ?? [])
+    .map((entry) => ({
+      name: typeof entry.title === 'string' ? entry.title.trim() : '',
+      url: typeof entry.url === 'string' ? entry.url.trim() : '',
+    }))
+    .filter((entry) => entry.name && entry.url);
 
-  const articleSchema = {
-    '@context': 'https://schema.org',
-    '@type': 'NewsArticle',
-    headline: issuePageTitle(issue),
-    datePublished: issue.publishedAt || issue.createdAt || undefined,
+  const issueSchema = collectionPageJsonLd({
+    path: canonical,
+    name: issuePageTitle(issue),
+    description: issueDescription(issue),
+    items,
     inLanguage: issue.lang,
-    mainEntityOfPage: {
-      '@type': 'WebPage',
-      '@id': canonical,
-    },
-    author: {
-      '@type': 'Person',
-      name: 'Anton Merkurov',
-      url: SITE,
-    },
-    publisher: {
-      '@type': 'Person',
-      name: 'Anton Merkurov',
-      url: SITE,
-    },
-    ...(period ? { temporalCoverage: `${period.start}/${period.end}` } : {}),
-  };
+  });
+
+  const breadcrumbSchema = breadcrumbJsonLd([
+    { name: 'Home', path: '/' },
+    { name: issue.lang === 'ru' ? 'Выпуски' : 'Flow Issues', path: indexHref },
+    { name: issuePageTitle(issue), path: canonical },
+  ]);
 
   return (
     <>
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{
-          __html: JSON.stringify(articleSchema).replace(/</g, '\\u003c'),
-        }}
-      />
+      <JsonLd data={issueSchema} />
+      <JsonLd data={breadcrumbSchema} />
       <FlowIssueArticle
         htmlWeb={issue.htmlWeb}
         lang={issue.lang}

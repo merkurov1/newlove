@@ -576,7 +576,7 @@ export default function Header() {
 
         {isFlowRoute && (
           <div className="pointer-events-none absolute left-1/2 top-1/2 hidden -translate-x-1/2 -translate-y-1/2 flex-col items-center text-center lg:flex">
-            <h1 className="font-serif text-[18px] font-light leading-none text-stone-900">Flow</h1>
+            <div className="font-serif text-[18px] font-light leading-none text-stone-900">Flow</div>
             <p className="mt-1 font-serif text-[11px] leading-none text-stone-400">
               Stream of thoughts &amp; media
             </p>

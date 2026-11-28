@@ -124,14 +124,6 @@ export const metadata: Metadata = {
 
   manifest: '/manifest.webmanifest',
 
-  alternates: {
-    types: {
-      // Site-wide RSS discovery points at the canonical Journal feed.
-      // Flow pages override this with their own RSS/JSON alternates.
-      'application/rss+xml': `${SITE_URL}/feed.xml`,
-    },
-  },
-
   verification: {
     google: process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION || undefined,
   },

@@ -97,7 +97,7 @@ export function websiteJsonLd() {
     alternateName: [PERSON_NAME_RU, 'Merkurov.love'],
     description:
       'The official website of Anton Merkurov: art, heritage, advising, publishing and digital projects.',
-    publisher: { '@id': personId },
+    publisher: { '@id': organizationId },
     inLanguage: ['en', 'ru', 'de', 'fr', 'ar'],
   });
 }
@@ -162,15 +162,84 @@ export function professionalServiceJsonLd(input: {
 
 export type BreadcrumbItem = { name: string; path: string };
 
+export class InvalidBreadcrumbError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'InvalidBreadcrumbError';
+  }
+}
+
+/**
+ * A BreadcrumbList that Google can use needs at least two levels, one-based
+ * sequential positions, non-empty names and absolute URLs. The builder derives
+ * positions from array order, so callers can only get the hierarchy wrong, not
+ * the numbering. Validation happens here instead of silently emitting a block
+ * that will never qualify as a breadcrumb rich result.
+ */
+export function validateBreadcrumbItems(items: BreadcrumbItem[]): string[] {
+  const errors: string[] = [];
+
+  if (!Array.isArray(items) || items.length < 2) {
+    errors.push('a BreadcrumbList requires at least two items');
+    return errors;
+  }
+
+  const seen = new Set<string>();
+
+  items.forEach((item, index) => {
+    const position = index + 1;
+
+    if (!item || typeof item.name !== 'string' || !item.name.trim()) {
+      errors.push(`item ${position} has an empty name`);
+    }
+
+    if (!item || typeof item.path !== 'string' || !item.path.trim()) {
+      errors.push(`item ${position} has an empty path`);
+      return;
+    }
+
+    const url = absoluteUrl(item.path.trim());
+    let parsed: URL;
+
+    try {
+      parsed = new URL(url);
+    } catch {
+      errors.push(`item ${position} is not an absolute URL: ${url}`);
+      return;
+    }
+
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      errors.push(`item ${position} is not an http(s) URL: ${url}`);
+    }
+
+    if (parsed.search || parsed.hash) {
+      errors.push(`item ${position} must not contain a query or fragment: ${url}`);
+    }
+
+    if (seen.has(url)) {
+      errors.push(`item ${position} duplicates an earlier breadcrumb URL: ${url}`);
+    }
+    seen.add(url);
+  });
+
+  return errors;
+}
+
 export function breadcrumbJsonLd(items: BreadcrumbItem[]) {
+  const errors = validateBreadcrumbItems(items);
+
+  if (errors.length > 0) {
+    throw new InvalidBreadcrumbError(errors.join('; '));
+  }
+
   return compact({
     '@context': 'https://schema.org',
     '@type': 'BreadcrumbList',
     itemListElement: items.map((item, index) => ({
       '@type': 'ListItem',
       position: index + 1,
-      name: item.name,
-      item: absoluteUrl(item.path),
+      name: item.name.trim(),
+      item: absoluteUrl(item.path.trim()),
     })),
   });
 }
@@ -272,9 +341,10 @@ export function articleJsonLd(input: {
     datePublished: input.datePublished,
     dateModified: input.dateModified || input.datePublished,
     image: input.image ? [absoluteUrl(input.image)] : [DEFAULT_OG_IMAGE],
-    author: input.authorName
-      ? { '@type': 'Person', name: input.authorName, url: SITE_URL }
-      : { '@id': personId },
+    author:
+      input.authorName && input.authorName !== PERSON_NAME
+        ? { '@type': 'Person', name: input.authorName, url: SITE_URL }
+        : { '@id': personId },
     publisher: { '@id': organizationId },
     articleSection: input.section,
     inLanguage: input.inLanguage || SITE_LANGUAGE,

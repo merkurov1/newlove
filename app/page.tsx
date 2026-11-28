@@ -3,7 +3,7 @@ import HomeClient from '@/components/HomeClient';
 import { HomeIntro } from '@/components/home/HomeIntro';
 import { pageMetadata, ROUTE_COPY } from '@/lib/seo';
 import { JsonLd } from '@/components/seo/JsonLd';
-import { breadcrumbJsonLd, profilePageJsonLd } from '@/lib/structuredData';
+import { profilePageJsonLd } from '@/lib/structuredData';
 
 const copy = ROUTE_COPY['/'];
 
@@ -26,7 +26,6 @@ export default function Home() {
           description: copy.description,
         })}
       />
-      <JsonLd data={breadcrumbJsonLd([{ name: 'Home', path: '/' }])} />
       <HomeClient />
       <HomeIntro />
     </>
