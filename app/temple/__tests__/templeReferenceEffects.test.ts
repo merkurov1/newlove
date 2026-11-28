@@ -41,20 +41,44 @@ describe('Temple reference effect contract', () => {
     expectCss(temple, 'width: min(46%, 230px);');
     expectCss(temple, 'border-radius: 50%;');
     expectCss(temple, 'overflow: hidden;');
-    expectCss(
-      temple,
-      'box-shadow: 0 0 0 1px var(--line), 0 0 90px 10px rgba(200, 32, 43, 0.35);'
-    );
-    expectCss(
-      temple,
-      'box-shadow: 0 0 120px 24px rgba(200, 32, 43, 0.5);'
-    );
     expectCss(temple, 'animation: temple-heartbeat 5s ease-in-out infinite;');
     expectCss(temple, '@keyframes temple-heartbeat');
     expectCss(temple, '8% { transform: scale(1.035); }');
     expectCss(temple, '16% { transform: scale(1); }');
     expectCss(temple, '24% { transform: scale(1.025); }');
     expectCss(temple, '34% { transform: scale(1); }');
+  });
+
+  it('lets the home heart ring follow the active flame instead of a fixed glow', () => {
+    expectCss(temple, '--vigil-glow-alpha: 0;');
+    expectCss(temple, '--vigil-glow-blur: 90px;');
+    expectCss(temple, '--vigil-glow-spread: 10px;');
+    expectCss(
+      temple,
+      'box-shadow: 0 0 0 1px var(--line), 0 0 var(--vigil-glow-blur, 90px) var(--vigil-glow-spread, 10px) rgba(200, 32, 43, var(--vigil-glow-alpha, 0));'
+    );
+    expectCss(
+      temple,
+      'box-shadow: 0 0 0 1px var(--line), 0 0 calc(var(--vigil-glow-blur, 90px) + 16px) calc(var(--vigil-glow-spread, 10px) + 6px) rgba(200, 32, 43, var(--vigil-glow-alpha, 0));'
+    );
+    expect(flat(temple)).not.toContain(
+      flat('0 0 90px 10px rgba(200, 32, 43, 0.35)')
+    );
+    expect(flat(temple)).not.toContain(
+      flat('0 0 120px 24px rgba(200, 32, 43, 0.5)')
+    );
+  });
+
+  it('darkens the medallion backdrop without covering the source artwork', () => {
+    expectCss(
+      temple,
+      'background: radial-gradient(circle at 50% 36%, rgba(32, 23, 20, 0.2) 0%, rgba(39, 27, 23, 0.34) 58%, rgba(58, 41, 35, 0.46) 100%);'
+    );
+    expectCss(
+      temple,
+      'background: radial-gradient(circle at 50% 50%, rgba(20, 14, 12, 0) 0%, rgba(20, 14, 12, 0) 44%, rgba(20, 14, 12, 0.14) 68%, rgba(20, 14, 12, 0.3) 100%);'
+    );
+    expectCss(temple, 'object-fit: contain;');
   });
 
   it('keeps ritual-card hover and focus-visible exactly as referenced', () => {

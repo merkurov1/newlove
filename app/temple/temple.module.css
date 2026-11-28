@@ -552,7 +552,7 @@
  */
 .heartStage::before {
   position: absolute;
-  z-index: 2;
+  z-index: 3;
   inset: 1.5%;
   border: 1px solid rgba(125, 94, 44, 0.32);
   border-radius: 50%;
@@ -561,8 +561,29 @@
   pointer-events: none;
 }
 
+/*
+ * A shallow dark pool behind the medallion. It does not touch the artwork;
+ * it only lowers the surrounding wall so the warm heart and its red aura have
+ * more contrast to read against.
+ */
+.heartStage::after {
+  position: absolute;
+  z-index: 0;
+  inset: -8%;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    rgba(30, 21, 18, 0.28) 0%,
+    rgba(30, 21, 18, 0.17) 54%,
+    rgba(30, 21, 18, 0) 76%
+  );
+  content: '';
+  pointer-events: none;
+}
+
 .heartRedGlow {
   position: absolute;
+  z-index: 1;
   inset: 2%;
   border-radius: 999px;
   background:
@@ -573,8 +594,12 @@
 }
 
 .heartPulse {
+  --vigil-glow-alpha: 0;
+  --vigil-glow-blur: 90px;
+  --vigil-glow-spread: 10px;
+
   position: relative;
-  z-index: 1;
+  z-index: 2;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -582,14 +607,40 @@
   height: 100%;
   overflow: hidden;
   border-radius: 50%;
+  /*
+   * The medallion stays, but its old opaque cream wash was covering the red
+   * aura. A translucent warm darkness lets the flame glow through while
+   * improving the heart's local contrast.
+   */
   background:
-    radial-gradient(circle at 50% 34%, rgba(255, 249, 238, 0.92) 0%, rgba(242, 231, 212, 0.7) 56%, rgba(216, 200, 175, 0.55) 100%);
+    radial-gradient(circle at 50% 36%, rgba(32, 23, 20, 0.2) 0%, rgba(39, 27, 23, 0.34) 58%, rgba(58, 41, 35, 0.46) 100%);
   box-shadow:
     0 0 0 1px var(--line),
-    0 0 90px 10px rgba(200, 32, 43, 0.35);
+    0 0 var(--vigil-glow-blur, 90px) var(--vigil-glow-spread, 10px) rgba(200, 32, 43, var(--vigil-glow-alpha, 0));
   transform-origin: 50% 54%;
   animation: temple-heartbeat 5s ease-in-out infinite;
   will-change: transform;
+}
+
+/*
+ * The owner's medallion artwork already fills the circle, so a darker backing
+ * colour alone cannot be seen. This vignette sits over the glass surround but
+ * leaves the heart itself clear, adding contrast without recolouring or
+ * cropping the source image.
+ */
+.heartPulse::after {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle at 50% 50%,
+    rgba(20, 14, 12, 0) 0%,
+    rgba(20, 14, 12, 0) 44%,
+    rgba(20, 14, 12, 0.14) 68%,
+    rgba(20, 14, 12, 0.3) 100%
+  );
+  content: '';
+  pointer-events: none;
 }
 
 .heartImage {
@@ -606,7 +657,9 @@
 .heartLink:hover .heartPulse,
 .heartLink:focus .heartPulse,
 .heartLink:focus-visible .heartPulse {
-  box-shadow: 0 0 120px 24px rgba(200, 32, 43, 0.5);
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 0 calc(var(--vigil-glow-blur, 90px) + 16px) calc(var(--vigil-glow-spread, 10px) + 6px) rgba(200, 32, 43, var(--vigil-glow-alpha, 0));
 }
 
 @keyframes temple-heartbeat {
