@@ -5,16 +5,22 @@ import Link from 'next/link';
 import SaveAsPdfButton from '@/components/portfolio/SaveAsPdfButton';
 import { JsonLd } from '@/components/seo/JsonLd';
 import {
-  MEDIUM_SEQUENCE,
-  PORTFOLIO_IMAGES,
-  STATEMENT,
-  HEART_AND_ANGEL,
-  MOVEMENTS,
-  TEMPLE,
-  SHARED_WORLD,
-  OTHER_PROJECTS,
+  AFTER_THE_MONUMENT,
   BIOGRAPHY,
   CONTACT,
+  HEART_AND_ANGEL,
+  MEDIUM_SEQUENCE,
+  MOVEMENTS,
+  OTHER_PROJECTS,
+  PORTFOLIO_IMAGES,
+  PRACTICE_CHRONOLOGY,
+  RESIDENCY_PROPOSITIONS,
+  SHARED_WORLD,
+  STATEMENT,
+  TEMPLE,
+  WORK_KIND_LABELS,
+  WORK_KINDS,
+  describeWorkRecord,
   type PortfolioImage,
 } from '@/lib/portfolio/content';
 import { pageMetadata, ROUTE_COPY } from '@/lib/seo';
@@ -56,6 +62,8 @@ type FigureProps = {
 };
 
 function Figure({ image, className = '', sizes, preload = false }: FigureProps) {
+  const meta = describeWorkRecord(image.record);
+
   return (
     <figure className={`${styles.figure} ${className}`.trim()}>
       <div className={styles.imageFrame}>
@@ -70,7 +78,11 @@ function Figure({ image, className = '', sizes, preload = false }: FigureProps) 
           loading={preload ? undefined : 'eager'}
         />
       </div>
-      <figcaption className={styles.caption}>{image.caption}</figcaption>
+      <figcaption className={styles.caption}>
+        <span className={styles.captionKind}>{WORK_KIND_LABELS[image.record.kind]}</span>
+        <span className={styles.captionTitle}>{image.record.title}</span>
+        {meta ? <span className={styles.captionMeta}>{meta}</span> : null}
+      </figcaption>
     </figure>
   );
 }
@@ -84,7 +96,56 @@ function SectionLabel({ index, children }: { index: string; children: React.Reac
   );
 }
 
+function WorkRecordList({ image }: { image: PortfolioImage }) {
+  const { record } = image;
+
+  return (
+    <div className={styles.recordBody}>
+      <p className={styles.recordKind}>{WORK_KIND_LABELS[record.kind]}</p>
+      <h3 className={styles.recordTitle}>{record.title}</h3>
+      <dl className={styles.recordFields}>
+        {record.date ? (
+          <div>
+            <dt>Date</dt>
+            <dd>{record.date}</dd>
+          </div>
+        ) : null}
+        {record.series ? (
+          <div>
+            <dt>Series</dt>
+            <dd>{record.series}</dd>
+          </div>
+        ) : null}
+        {record.medium ? (
+          <div>
+            <dt>Medium</dt>
+            <dd>{record.medium}</dd>
+          </div>
+        ) : null}
+        {record.dimensions ? (
+          <div>
+            <dt>Dimensions</dt>
+            <dd>{record.dimensions}</dd>
+          </div>
+        ) : null}
+        {record.context ? (
+          <div>
+            <dt>Context</dt>
+            <dd>{record.context}</dd>
+          </div>
+        ) : null}
+        <div>
+          <dt>Image credit</dt>
+          <dd>{record.credit}</dd>
+        </div>
+      </dl>
+    </div>
+  );
+}
+
 export default function PortfolioPage() {
+  const register = Object.entries(PORTFOLIO_IMAGES);
+
   return (
     <div className={styles.page} data-portfolio-page>
       <SaveAsPdfButton />
@@ -97,6 +158,7 @@ export default function PortfolioPage() {
           items: [
             { name: 'Heart & Angel', url: '/heartandangel' },
             { name: 'The Temple', url: '/temple' },
+            { name: 'After the Monument', url: '/portfolio#after-the-monument' },
             { name: 'UNFRAMED', url: '/unframed' },
             { name: 'Heritage Archive', url: '/heritage' },
             { name: 'Media Archive', url: '/media' },
@@ -124,23 +186,27 @@ export default function PortfolioPage() {
       <article>
         <header className={styles.cover} id="top">
           <div className={styles.coverText}>
-            <p className={styles.eyebrow}>Portfolio · Selected works</p>
+            <p className={styles.eyebrow}>Portfolio · Artist dossier</p>
             <h1 className={styles.name}>
               <span>Anton</span> <span>Merkurov</span>
             </h1>
             <p className={styles.coverTitle}>Selected Works</p>
             <p className={styles.coverLede}>
-              An independent artistic practice moving between painting, drawing, physical objects,
-              public space and digital environments. At its centre is <em>Heart &amp; Angel</em>, an
-              evolving artistic universe begun in 2015.
+              Anton Merkurov is an artist and writer. Since 2015 his practice has developed{' '}
+              <em>Heart &amp; Angel</em>, a single visual language moving from drawing and painting
+              into objects, public space, digital environments and the Temple.
             </p>
-            <p className={styles.formula}>Made from the heart. Built with intention and craft.</p>
+            <p className={styles.formula}>
+              Drawing is the source. Every other form changes the conditions of encounter.
+            </p>
             <nav className={styles.coverNav} aria-label="Portfolio sections">
               <Link href="/">Home</Link>
               <a href="#statement">Statement</a>
               <a href="#heart-and-angel">Heart &amp; Angel</a>
               <a href="#temple">The Temple</a>
-              <a href="#biography">Biography</a>
+              <a href="#after-the-monument">After the Monument</a>
+              <a href="#biography">Chronology</a>
+              <a href="#residencies">Residencies</a>
               <a href="#contact">Contact</a>
             </nav>
             <p className={styles.coverMeta}>
@@ -166,6 +232,10 @@ export default function PortfolioPage() {
               {STATEMENT.paragraphs.map((paragraph) => (
                 <p key={paragraph}>{paragraph}</p>
               ))}
+              <div className={styles.researchQuestion} role="note">
+                <span className={styles.researchQuestionLabel}>Research question</span>
+                <p>{STATEMENT.question}</p>
+              </div>
               <p className={styles.pull}>
                 Image becomes object. Object enters public space. Public space becomes a digital
                 environment. The digital environment becomes a sacred space. The sacred space opens
@@ -214,6 +284,18 @@ export default function PortfolioPage() {
             ))}
           </ol>
 
+          <div className={styles.documentationIntro}>
+            <p>{HEART_AND_ANGEL.documentationNote}</p>
+            <ul className={styles.kindLegend} aria-label="Documentation key">
+              {WORK_KINDS.map((kind) => (
+                <li key={kind.id}>
+                  <span className={styles.kindLabel}>{kind.label}</span>
+                  <span className={styles.kindDescription}>{kind.description}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+
           <figure className={styles.worldFigure}>
             <div className={styles.worldFrame}>
               <Image
@@ -226,7 +308,15 @@ export default function PortfolioPage() {
                 loading="eager"
               />
             </div>
-            <figcaption className={styles.caption}>{PORTFOLIO_IMAGES.world.caption}</figcaption>
+            <figcaption className={styles.caption}>
+              <span className={styles.captionKind}>
+                {WORK_KIND_LABELS[PORTFOLIO_IMAGES.world.record.kind]}
+              </span>
+              <span className={styles.captionTitle}>{PORTFOLIO_IMAGES.world.record.title}</span>
+              <span className={styles.captionMeta}>
+                {describeWorkRecord(PORTFOLIO_IMAGES.world.record)}
+              </span>
+            </figcaption>
           </figure>
         </section>
 
@@ -246,6 +336,7 @@ export default function PortfolioPage() {
                 <h2 className={styles.movementTitle} id={`${movement.id}-title`}>
                   {movement.title}
                 </h2>
+                <p className={styles.movementChapter}>{movement.chapter}</p>
               </div>
             </div>
 
@@ -342,6 +433,26 @@ export default function PortfolioPage() {
           </section>
         ))}
 
+        <section className={styles.register} id="register" aria-labelledby="register-title">
+          <div className={styles.registerHeader}>
+            <SectionLabel index="02·A">Documentation register</SectionLabel>
+            <h2 className={styles.sectionTitle} id="register-title">
+              Work and image register
+            </h2>
+            <p className={styles.registerNote}>
+              Every image in this dossier is listed here with the facts that are actually known.
+              Missing dates, dimensions and locations are not filled in.
+            </p>
+          </div>
+          <ol className={styles.registerList} aria-label="Work and image register">
+            {register.map(([key, image]) => (
+              <li key={key} className={styles.registerItem}>
+                <WorkRecordList image={image} />
+              </li>
+            ))}
+          </ol>
+        </section>
+
         <section className={styles.temple} id="temple" aria-labelledby="temple-title">
           <div className={styles.templeHeader}>
             <SectionLabel index="03">Sacred space</SectionLabel>
@@ -364,6 +475,7 @@ export default function PortfolioPage() {
 
           <div className={styles.templeBody}>
             <div className={styles.templeCopy}>
+              <p className={styles.templeRelation}>{TEMPLE.relation}</p>
               {TEMPLE.paragraphs.map((paragraph) => (
                 <p key={paragraph}>{paragraph}</p>
               ))}
@@ -378,6 +490,8 @@ export default function PortfolioPage() {
               ))}
             </dl>
           </div>
+
+          <p className={styles.templeLiveNote}>{TEMPLE.liveNote}</p>
 
           <div className={styles.templeFoot}>
             <p className={styles.templeRitualLabel}>Rituals</p>
@@ -424,20 +538,85 @@ export default function PortfolioPage() {
         </section>
 
         <section
+          className={styles.afterMonument}
+          id="after-the-monument"
+          aria-labelledby="after-the-monument-title"
+        >
+          <div className={styles.afterMonumentTop}>
+            <SectionLabel index="05">Research direction</SectionLabel>
+            <p className={styles.status}>{AFTER_THE_MONUMENT.status}</p>
+          </div>
+          <div className={styles.afterMonumentGrid}>
+            <div className={styles.afterMonumentCopy}>
+              <h2 className={styles.afterMonumentTitle} id="after-the-monument-title">
+                {AFTER_THE_MONUMENT.title}
+              </h2>
+              <p className={styles.afterMonumentSubtitle}>{AFTER_THE_MONUMENT.subtitle}</p>
+              <p className={styles.afterMonumentLede}>{AFTER_THE_MONUMENT.lede}</p>
+              {AFTER_THE_MONUMENT.paragraphs.map((paragraph) => (
+                <p key={paragraph}>{paragraph}</p>
+              ))}
+              <div className={styles.afterQuestion} role="note">
+                <span className={styles.researchQuestionLabel}>Research question</span>
+                <p>{AFTER_THE_MONUMENT.question}</p>
+              </div>
+              <div className={styles.afterLists}>
+                <div>
+                  <h3>Possible methods</h3>
+                  <ul>
+                    {AFTER_THE_MONUMENT.methods.map((method) => (
+                      <li key={method}>{method}</li>
+                    ))}
+                  </ul>
+                </div>
+                <div>
+                  <h3>Possible outcomes</h3>
+                  <ul>
+                    {AFTER_THE_MONUMENT.outcomes.map((outcome) => (
+                      <li key={outcome}>{outcome}</li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+              <nav className={styles.sourceLinks} aria-label="After the Monument source material">
+                <p>Source material</p>
+                {AFTER_THE_MONUMENT.sources.map((source) => (
+                  <Link key={source.href} href={source.href}>
+                    {source.label} <span aria-hidden="true">→</span>
+                  </Link>
+                ))}
+              </nav>
+            </div>
+            <Figure
+              image={AFTER_THE_MONUMENT.image}
+              className={styles.afterMonumentFigure}
+              sizes="(max-width: 900px) 100vw, 38vw"
+            />
+          </div>
+        </section>
+
+        <section
           className={styles.otherProjects}
           id="other-projects"
           aria-labelledby="other-projects-title"
         >
-          <SectionLabel index="05">Selected other projects</SectionLabel>
+          <SectionLabel index="06">Related projects and archives</SectionLabel>
           <h2 className={styles.sectionTitle} id="other-projects-title">
             Other rooms of the same practice
           </h2>
+          <p className={styles.sectionIntro}>
+            These projects are context, archive and editorial work. They are not substitutes for the
+            artwork.
+          </p>
           <div className={styles.projectList}>
             {OTHER_PROJECTS.map((project) => (
               <article className={styles.projectRow} key={project.title}>
-                <h3 className={styles.projectTitle}>
-                  <Link href={project.href}>{project.title}</Link>
-                </h3>
+                <div>
+                  <h3 className={styles.projectTitle}>
+                    <Link href={project.href}>{project.title}</Link>
+                  </h3>
+                  <p className={styles.projectKind}>{project.kind}</p>
+                </div>
                 <p className={styles.projectBody}>{project.body}</p>
                 <Link
                   className={styles.projectLink}
@@ -452,7 +631,7 @@ export default function PortfolioPage() {
         </section>
 
         <section className={styles.biography} id="biography" aria-labelledby="biography-title">
-          <SectionLabel index="06">Biography / selected facts</SectionLabel>
+          <SectionLabel index="07">Biography / selected chronology</SectionLabel>
           <div className={styles.biographyGrid}>
             <div>
               <h2 className={styles.sectionTitle} id="biography-title">
@@ -474,10 +653,75 @@ export default function PortfolioPage() {
               ))}
             </dl>
           </div>
+
+          <div className={styles.chronology}>
+            <div className={styles.chronologyIntro}>
+              <h3>Selected projects and practice</h3>
+              <p>{PRACTICE_CHRONOLOGY.note}</p>
+            </div>
+            <ol className={styles.chronologyList}>
+              {PRACTICE_CHRONOLOGY.entries.map((entry) => (
+                <li key={`${entry.year}-${entry.title}`}>
+                  <p className={styles.chronologyYear}>{entry.year}</p>
+                  <div>
+                    <h4>{entry.title}</h4>
+                    <p>{entry.body}</p>
+                    <p className={styles.chronologyMeta}>
+                      {entry.kind} ·{' '}
+                      <Link href={entry.source}>
+                        Source <span aria-hidden="true">→</span>
+                      </Link>
+                    </p>
+                  </div>
+                </li>
+              ))}
+            </ol>
+          </div>
+        </section>
+
+        <section
+          className={styles.residencies}
+          id="residencies"
+          aria-labelledby="residencies-title"
+        >
+          <SectionLabel index="08">Residency and institutional context</SectionLabel>
+          <h2 className={styles.sectionTitle} id="residencies-title">
+            Research propositions
+          </h2>
+          <p className={styles.sectionIntro}>{RESIDENCY_PROPOSITIONS.intro}</p>
+          <ol className={styles.propositionList}>
+            {RESIDENCY_PROPOSITIONS.items.map((proposal) => (
+              <li key={proposal.number} className={styles.proposition}>
+                <p className={styles.propositionNumber} aria-hidden="true">
+                  {proposal.number}
+                </p>
+                <div>
+                  <div className={styles.propositionTop}>
+                    <h3>{proposal.title}</h3>
+                    <p className={styles.propositionStatus}>{proposal.status}</p>
+                  </div>
+                  <dl className={styles.propositionFields}>
+                    <div>
+                      <dt>Question</dt>
+                      <dd>{proposal.question}</dd>
+                    </div>
+                    <div>
+                      <dt>Possible method</dt>
+                      <dd>{proposal.method}</dd>
+                    </div>
+                    <div>
+                      <dt>Possible outcome</dt>
+                      <dd>{proposal.outcome}</dd>
+                    </div>
+                  </dl>
+                </div>
+              </li>
+            ))}
+          </ol>
         </section>
 
         <section className={styles.contact} id="contact" aria-labelledby="contact-title">
-          <SectionLabel index="07">Contact / links</SectionLabel>
+          <SectionLabel index="09">Contact / links</SectionLabel>
           <div className={styles.contactGrid}>
             <div>
               <h2 className={styles.contactTitle} id="contact-title">
@@ -506,8 +750,8 @@ export default function PortfolioPage() {
             </nav>
           </div>
           <p className={styles.colophon}>
-            Anton Merkurov — Selected Works · Edition 2026 · The web page is the source of the print
-            edition.
+            Anton Merkurov — Selected Works · Edition 2026 · Web artist dossier. A separate A4 PDF
+            edition is available from the Save as PDF control.
           </p>
         </section>
       </article>
