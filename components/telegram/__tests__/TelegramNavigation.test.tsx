@@ -88,7 +88,7 @@ describe('TelegramNavigation route-aware menu', () => {
     expect(within(dialog).queryByRole('link', { name: /Absolution/ })).not.toBeInTheDocument();
     expect(within(dialog).queryByRole('link', { name: /Cast/ })).not.toBeInTheDocument();
 
-    expect(within(dialog).getByRole('link', { name: /Visit the sanctuary/i })).toHaveAttribute(
+    expect(within(dialog).getByRole('link', { name: /Enter the Sanctuary/i })).toHaveAttribute(
       'href',
       '/temple'
     );
@@ -108,7 +108,7 @@ describe('TelegramNavigation route-aware menu', () => {
     ).toHaveAttribute('href', '/heartandangel/world');
 
     const templeLink = within(dialog).getByRole('link', {
-      name: /Temple\s*The sanctuary/i,
+      name: /Temple\s*The Sanctuary/i,
     });
 
     expect(templeLink).toHaveAttribute('href', '/temple');

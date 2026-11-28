@@ -474,7 +474,7 @@ test.describe('Telegram navigation — Temple', () => {
       '/heartandangel/world'
     );
 
-    const templeLink = dialog.getByRole('link', { name: /Temple\s*The sanctuary/ });
+    const templeLink = dialog.getByRole('link', { name: /Temple\s*The Sanctuary/ });
 
     await expect(templeLink).toHaveAttribute('href', '/temple');
     await expect(templeLink).toHaveAttribute('aria-current', 'page');
@@ -523,7 +523,7 @@ test.describe('Telegram navigation — Temple', () => {
       'aria-current',
       'page'
     );
-    await expect(dialog.getByRole('link', { name: /Temple\s*The sanctuary/ })).not.toHaveAttribute(
+    await expect(dialog.getByRole('link', { name: /Temple\s*The Sanctuary/ })).not.toHaveAttribute(
       'aria-current'
     );
 

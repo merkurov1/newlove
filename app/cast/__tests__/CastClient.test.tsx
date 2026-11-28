@@ -225,7 +225,7 @@ describe('Cast language selector', () => {
     );
 
     expect(screen.getByText(/Вопрос 01 \/ 10/i)).toBeInTheDocument();
-    expect(container).toHaveTextContent(/нереализованном потенциале/i);
+    expect(container).toHaveTextContent(/несбывшихся амбициях/i);
     expect(screen.getByRole('textbox')).toHaveAttribute('placeholder', 'Пишите честно...');
   });
 });
@@ -250,7 +250,7 @@ describe('Cast drafts and presentation switching', () => {
     const { container } = render(<CastClient />);
 
     expect(screen.getByText(/Вопрос 03 \/ 10/i)).toBeInTheDocument();
-    expect(container).toHaveTextContent(/самый большой защитный механизм/i);
+    expect(container).toHaveTextContent(/главный защитный механизм/i);
     expect(screen.getByRole('textbox')).toHaveValue('черновик ответа');
   });
 
@@ -279,7 +279,7 @@ describe('Cast drafts and presentation switching', () => {
     expect(container).toHaveTextContent(/AGENCY INDEX/i);
     expect(container).toHaveTextContent(/82\/100/);
     expect(screen.getByText('[UNFRAMED]')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Secure/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Save$/i })).toBeInTheDocument();
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -394,7 +394,7 @@ describe('Cast analysis, result and email capture', () => {
       target: { value: 'pilgrim@example.com' },
     });
 
-    fireEvent.click(screen.getByRole('button', { name: /Secure/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
 
     await flushPromises();
     await flushPromises();
@@ -411,7 +411,7 @@ describe('Cast analysis, result and email capture', () => {
       })
     );
 
-    expect(screen.getByText(/Reading secured to your email/i)).toBeInTheDocument();
+    expect(screen.getByText(/Reading saved to your email/i)).toBeInTheDocument();
   });
 
   it('shows a retry path when the analysis fails', async () => {

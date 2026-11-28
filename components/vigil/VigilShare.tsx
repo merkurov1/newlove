@@ -33,7 +33,7 @@ export default function VigilShare() {
           title: 'A spark was sent in the Temple.',
           url: VIGIL_URL,
           imageUrl: TEMPLE_HOME_ASSETS.heart,
-          excerpt: 'Keep the Vigil together.',
+          excerpt: 'Keep the Vigil with me.',
         },
         storyApi: tg,
         openTelegramLink: tg?.openLink ? (link) => tg.openLink?.(link) : undefined,

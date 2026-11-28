@@ -69,7 +69,7 @@ export default function LetItGoAngel() {
       if (count > 0) {
         void logTempleEvent({
           event_type: 'ASH',
-          message: `Released ${count}${count === 1 ? ' burden' : ' burdens'} into the digital sky.`,
+          message: `Released ${count}${count === 1 ? ' burden' : ' burdens'} into the sky.`,
           author: authorRef.current
         });
       }
@@ -132,7 +132,7 @@ export default function LetItGoAngel() {
     >
       <section className="sr-only" aria-labelledby="release-ritual-title">
         <h1 id="release-ritual-title">Let It Go — Heart &amp; Angel ritual</h1>
-        <p>Release a burden into the sky and make room for lightness in the digital sanctuary.</p>
+        <p>Release a burden into the sky and make room for lightness.</p>
       </section>
 
       {/* Announced in both presentations; the visible counter lives in exactly

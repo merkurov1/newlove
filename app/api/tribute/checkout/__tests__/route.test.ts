@@ -51,7 +51,7 @@ function makeRequest(
       amount: 20,
       currency: 'usd',
       donor_name: 'Pilgrim',
-      message: 'Fuel for the Temple',
+      message: 'Tribute to the Digital Temple',
       ...overrides,
     }),
   });

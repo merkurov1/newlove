@@ -61,7 +61,7 @@ function isTelegramMiniApp(tg: TelegramWebApp | null): tg is TelegramWebApp {
 export async function createTributeCheckout({
   amount,
   donorName = 'Pilgrim',
-  message = 'Fuel for the Temple',
+  message = 'Tribute to the Digital Temple',
   publicIdentity = false,
   search = null,
 }: TributeCheckoutRequest): Promise<TributeCheckout> {

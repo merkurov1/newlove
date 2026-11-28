@@ -101,7 +101,7 @@ describe('Absolution ceremony and trace status', () => {
 
     await waitFor(() =>
       expect(
-        screen.getByText(/held in this moment/i)
+        screen.getByText(/this moment stays with you/i)
       ).toBeInTheDocument()
     );
     expect(
@@ -122,7 +122,7 @@ describe('Absolution ceremony and trace status', () => {
       expect(screen.getByText(/kept in the chronicle/i)).toBeInTheDocument()
     );
     expect(
-      screen.queryByText(/held in this moment/i)
+      screen.queryByText(/this moment stays with you/i)
     ).not.toBeInTheDocument();
   });
 
@@ -134,7 +134,7 @@ describe('Absolution ceremony and trace status', () => {
     await flushTrace();
 
     expect(
-      screen.getByText(/Dissolving burdens into light/i)
+      screen.getByText(/Setting the burden down/i)
     ).toBeInTheDocument();
 
     await advanceCeremony();
@@ -210,7 +210,7 @@ describe('Absolution ceremony and trace status', () => {
     await revealStamp();
 
     fireEvent.click(
-      screen.getByRole('button', { name: /NEW ABSOLUTION/i })
+      screen.getByRole('button', { name: /Start a new absolution/i })
     );
 
     expect(

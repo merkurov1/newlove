@@ -49,7 +49,6 @@ export default function VigilExperience({
     flameVisuals,
     flameReady,
     flameStatus,
-    flameError,
     supporterCount,
     lifetimeTotal,
     analyticsAvailable,
@@ -244,13 +243,13 @@ export default function VigilExperience({
         <header className={styles.heading}>
           <p className={styles.eyebrow}>Heart &amp; Angel · Digital Temple</p>
           <h1 className={styles.title}>Vigil</h1>
-          <p className={styles.subtitle}>An angel keeps a candle. Your spark becomes the light.</p>
+          <p className={styles.subtitle}>An angel keeps watch over a candle. Your spark becomes its light.</p>
         </header>
 
         <section
           className={styles.altar}
           style={sceneStyle}
-          aria-label="The angel, the candle and the shared heart"
+          aria-label="The angel, the candle, and the shared heart"
         >
           <div className={styles.arch} aria-hidden="true">
             <span className={styles.archLine} />
@@ -511,7 +510,7 @@ export default function VigilExperience({
 
           {(flameStatus === 'stale' || flameStatus === 'error') && (
             <p className={styles.notice} role="status">
-              {flameError || 'The shared flame is catching up'}
+              The shared flame is catching up
             </p>
           )}
 
@@ -578,7 +577,7 @@ export default function VigilExperience({
         </section>
 
         <p className={styles.footnote}>
-          One candle. One heart. Keep the light alive for another day.
+          One candle. One heart. Keep the light alive another day.
         </p>
       </main>
     </div>

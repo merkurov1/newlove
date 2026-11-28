@@ -316,7 +316,7 @@ export default function WorldScene() {
 
         <p>
           An interactive digital landscape where
-          angels, demons, weather, memory and love
+          angels, demons, weather, memory, and love
           coexist.
         </p>
 

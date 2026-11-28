@@ -24,7 +24,7 @@ const works = [
     path: '/heartandangel/calm',
     name: 'Heart & Angel — Keep Calm',
     description:
-      'An interactive digital ritual for slowing down, finding balance and holding a fragile heart in motion.',
+      'An interactive ritual for slowing down, breathing, and steadying a fragile heart.',
     image:
       'https://txvkqcitalfbjytmnawq.supabase.co/storage/v1/object/public/media/Heart1.png',
   },
@@ -32,7 +32,7 @@ const works = [
     path: '/heartandangel/letitgo',
     name: 'Heart & Angel — Let It Go',
     description:
-      'An interactive ritual for releasing digital burdens into the sky within the Heart & Angel world.',
+      'An interactive ritual for releasing a burden into the sky within the Heart & Angel world.',
     image:
       'https://txvkqcitalfbjytmnawq.supabase.co/storage/v1/object/public/media/IMG_0919.png',
   },

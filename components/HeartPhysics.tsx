@@ -733,7 +733,7 @@ export default function HeartPhysics({
         }}
       >
         {completed
-          ? 'Calm complete · ritual threshold reached'
+          ? 'Calm complete · the ritual is kept'
           : `Stay with the heart for ${CALM_COMPLETION_THRESHOLD_SECONDS} seconds to complete the ritual`}
       </p>
 
@@ -769,7 +769,7 @@ export default function HeartPhysics({
             zIndex: 30,
           }}
         >
-          Enable Gyroscope
+          Enable motion
         </button>
       )}
 
@@ -795,7 +795,7 @@ export default function HeartPhysics({
             zIndex: 30,
           }}
         >
-          Gyroscope unavailable. Touch the heart instead.
+          Motion control is unavailable. Touch the heart instead.
         </p>
       )}
 

@@ -66,7 +66,7 @@ describe('Temple visitor copy inventory', () => {
       'utf8'
     );
 
-    expect(temple).toContain('Your visit stays with the Temple');
+    expect(temple).toContain('This visit stays between you and the Temple.');
     expect(temple).toContain('No traces yet. The first ritual will leave a mark.');
     expect(chronicles).toContain('The chronicle is still empty.');
     expect(chronicles).toContain('Rituals kept');

@@ -65,7 +65,7 @@ export default function TempleSupportClient() {
         const { url } = await createTributeCheckout({
           amount,
           donorName,
-          message: 'Fuel for the Temple',
+          message: 'Tribute to the Digital Temple',
           publicIdentity: readPublicIdentityPreference(),
           search:
             typeof window !== 'undefined'
@@ -121,8 +121,8 @@ export default function TempleSupportClient() {
             <p className={styles.supportEyebrow}>THE SANCTUARY</p>
             <h1 className={styles.supportHeading}>Support the Temple</h1>
             <p className={styles.supportLead}>
-              Choose an amount. Secure checkout opens immediately; nothing is
-              charged until you confirm there.
+              Choose an amount. Secure checkout opens right away; nothing is
+              charged until you confirm it there.
             </p>
           </div>
 
@@ -131,7 +131,7 @@ export default function TempleSupportClient() {
             aria-labelledby="support-amount-title"
           >
             <p id="support-amount-title" className={styles.supportFormLabel}>
-              Choose an offering
+              Choose an amount
             </p>
 
             <div className={styles.supportPresets}>
@@ -194,7 +194,7 @@ export default function TempleSupportClient() {
             <p className={styles.supportStatus} aria-live="polite">
               {pending !== null
                 ? 'Opening secure checkout…'
-                : 'Preset amounts open secure checkout immediately.'}
+                : 'Preset amounts open secure checkout right away.'}
             </p>
           </section>
 
@@ -214,8 +214,7 @@ export default function TempleSupportClient() {
               aria-hidden="true"
               style={{ display: 'inline', verticalAlign: '-2px' }}
             />{' '}
-            Tribute materially sustains the Temple. Thank you for keeping the
-            Sanctuary alive.
+            Your tribute helps keep the Temple open. Thank you.
           </p>
         </main>
       </div>

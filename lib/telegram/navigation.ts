@@ -75,11 +75,11 @@ const RITUAL_COPY: Record<string, { description: string; icon: TelegramNavigatio
     icon: 'release',
   },
   '/absolution': {
-    description: 'Confession · Mercy',
+    description: 'Confession · Lightness',
     icon: 'absolution',
   },
   '/cast': {
-    description: 'The question · Fate',
+    description: 'A question · Fate',
     icon: 'cast',
   },
 };
@@ -101,7 +101,7 @@ const WORLD_LINK: TelegramNavigationLink = {
 const TEMPLE_LINK: TelegramNavigationLink = {
   href: TELEGRAM_NAV_TEMPLE_HREF,
   label: 'Temple',
-  description: 'The sanctuary',
+  description: 'The Sanctuary',
   icon: 'temple',
 };
 
@@ -126,7 +126,7 @@ const TEMPLE_NAVIGATION: NavigationDefinition = {
   triggerAriaLabel: 'Open Temple navigation',
   eyebrow: 'Heart & Angel',
   title: 'Temple',
-  note: 'The sanctuary, its rituals, and the World.',
+  note: 'The Sanctuary, its rituals, and the World.',
   groups: [
     {
       id: 'place',
@@ -158,7 +158,7 @@ const FLOW_NAVIGATION: NavigationDefinition = {
   crossSpace: {
     href: TELEGRAM_NAV_TEMPLE_HREF,
     label: 'Temple',
-    description: 'Visit the sanctuary',
+    description: 'Enter the Sanctuary',
     icon: 'temple',
   },
 };

@@ -354,7 +354,7 @@ test.describe('Temple Sanctuary', () => {
       await expect(page.getByTestId('temple-left-panel')).toBeVisible();
       await expect(page.getByTestId('temple-right-panel')).toBeVisible();
       await expect(page.getByTestId('temple-heart')).toBeVisible();
-      await expect(page.getByText('VIGIL · TAP THE HEART TO KEEP WATCH')).toBeVisible();
+      await expect(page.getByText('Vigil · Tap the heart to keep watch')).toBeVisible();
 
       await expectNoHorizontalOverflow(page);
       await expectLightCanvas(page);
@@ -443,7 +443,7 @@ test.describe('Temple Sanctuary', () => {
     await openTemple(page);
 
     await expect(page.locator('body')).toHaveClass(/telegram-app/);
-    await expect(page.getByText('VIGIL · TAP THE HEART TO KEEP WATCH')).toBeVisible();
+    await expect(page.getByText('Vigil · Tap the heart to keep watch')).toBeVisible();
     await expectNoHorizontalOverflow(page);
     await expectLightCanvas(page);
 
@@ -514,7 +514,7 @@ test.describe('Temple Sanctuary', () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await openTemple(page);
 
-    const heartLink = page.getByRole('link', { name: /Light the Vigil heart/ });
+    const heartLink = page.getByRole('link', { name: /Vigil/ });
     const pulse = page.getByTestId('temple-heart-pulse');
 
     const animation = () =>
@@ -562,7 +562,7 @@ test.describe('Temple Sanctuary', () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await openTemple(page);
 
-    const heartLink = page.getByRole('link', { name: /Light the Vigil heart/ });
+    const heartLink = page.getByRole('link', { name: /Vigil/ });
 
     await expect(heartLink).toHaveAttribute('href', '/vigil');
     await expect(heartLink).toHaveAttribute('data-heart-auth', 'anonymous');
@@ -646,7 +646,7 @@ test.describe('Temple Sanctuary', () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await openTemple(page);
 
-    const heart = page.getByRole('link', { name: /Light the Vigil heart/ });
+    const heart = page.getByRole('link', { name: /Vigil/ });
 
     await expect(heart).toHaveAttribute('data-heart-auth', 'authenticated');
     await heart.click();
@@ -727,7 +727,7 @@ test.describe('Temple Sanctuary', () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await openTemple(page);
 
-    const heart = page.getByRole('link', { name: /Light the Vigil heart/ });
+    const heart = page.getByRole('link', { name: /Vigil/ });
 
     await expect(heart).toHaveAttribute('data-heart-auth', 'authenticated');
 
@@ -903,7 +903,7 @@ test.describe('Temple Sanctuary', () => {
     expect(checkoutBodies[0]).toMatchObject({
       amount: 5,
       currency: 'usd',
-      message: 'Fuel for the Temple',
+      message: 'Tribute to the Digital Temple',
     });
 
     await expect(
@@ -1027,7 +1027,7 @@ test.describe('Temple ritual modal reveal', () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await openTemple(page);
 
-    const heart = page.getByRole('link', { name: /Light the Vigil heart/ });
+    const heart = page.getByRole('link', { name: /Vigil/ });
 
     await heart.scrollIntoViewIfNeeded();
 
@@ -1074,7 +1074,7 @@ test.describe('Temple ritual modal reveal', () => {
     expect(heartbeat.easing).toBe('ease-in-out');
     expect(heartbeat.iteration).toBe('infinite');
 
-    const heart = page.getByRole('link', { name: /Light the Vigil heart/ });
+    const heart = page.getByRole('link', { name: /Vigil/ });
 
     await heart.scrollIntoViewIfNeeded();
     await heart.click();

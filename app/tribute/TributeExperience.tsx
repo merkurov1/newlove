@@ -240,7 +240,7 @@ export default function TributeExperience({
   const triggerPulse = useCallback(
     (donorName: string | null) => {
       setPulse(true);
-      setLastDonor(donorName?.trim() || 'PILGRIM');
+      setLastDonor(donorName?.trim() || 'Pilgrim');
 
       triggerHaptic('heavy');
 
@@ -275,9 +275,9 @@ export default function TributeExperience({
           ? previous
           : {
               state: 'verifying',
-              title: 'Confirming with the Temple',
+              title: 'Confirming your tribute',
               detail:
-                'Checking the payment directly with Stripe. The browser return alone is not treated as confirmation.',
+                'Checking the payment directly with Stripe. Returning to this page alone does not confirm it.',
             }
       );
 
@@ -304,7 +304,7 @@ export default function TributeExperience({
           setResult({
             state: 'confirmed',
             title: 'Tribute received',
-            detail: `${received} has reached the Temple. Thank you for keeping the Sanctuary alive.`,
+            detail: `${received} has reached the Temple. Thank you for keeping it open.`,
           });
 
           setPendingSessionId(null);
@@ -327,7 +327,7 @@ export default function TributeExperience({
             state: 'cancelled',
             title: 'Checkout closed',
             detail:
-              'No payment was completed. The flame is unchanged, and you can offer again whenever you wish.',
+              'Nothing was charged. You can offer again whenever you wish.',
           });
 
           setPendingSessionId(null);
@@ -343,7 +343,7 @@ export default function TributeExperience({
             title: 'Payment not confirmed',
             detail:
               payload.message ||
-              'This checkout could not be verified. No successful donation was recorded.',
+              'We could not confirm this payment. Nothing was recorded as a tribute.',
           });
 
           setPendingSessionId(null);
@@ -371,7 +371,7 @@ export default function TributeExperience({
           state: 'processing',
           title: 'Confirmation delayed',
           detail:
-            'The Temple could not be reached to confirm the payment. You can check again without creating another donation.',
+            'We could not reach the Temple to confirm the payment. You can check again without paying twice.',
         });
 
         setPendingSessionId(sessionId);
@@ -450,7 +450,7 @@ export default function TributeExperience({
         state: 'cancelled',
         title: 'Checkout closed',
         detail:
-          'No payment was completed. The flame is unchanged, and you can offer again whenever you wish.',
+          'Nothing was charged. You can offer again whenever you wish.',
       });
 
       setPendingSessionId(null);
@@ -467,7 +467,7 @@ export default function TributeExperience({
           state: 'failed',
           title: 'Payment not confirmed',
           detail:
-            'The return link did not include a checkout reference. No successful donation was recorded.',
+            'The return link did not include a checkout reference. No tribute was recorded.',
         });
 
         return;
@@ -580,7 +580,7 @@ export default function TributeExperience({
           amount: Math.round(submitAmount * 100) / 100,
           currency: 'usd',
           donor_name: donorName,
-          message: 'Fuel for the Temple',
+          message: 'Tribute to the Digital Temple',
           ...(pierrotAttribution ? { pierrotAttribution } : {}),
         }),
       });
@@ -592,19 +592,23 @@ export default function TributeExperience({
         data = (await res.json().catch(() => ({}))) as CheckoutResponse;
       } else {
         const text = await res.text().catch(() => '');
-        data = { error: text || 'Invalid server response.' };
+        data = {
+          error: text || 'The checkout could not be opened. Please try again.',
+        };
       }
 
       if (!res.ok) {
         throw new Error(
           data.error ||
             data.message ||
-            `Payment gateway busy (${res.status}). Try again.`
+            'The checkout is busy right now. Please try again.'
         );
       }
 
       if (!data.url) {
-        throw new Error('Payment link generation failed.');
+        throw new Error(
+          'The checkout link could not be created. Please try again.'
+        );
       }
 
       if (typeof data.sessionId === 'string' && data.sessionId) {
@@ -650,7 +654,7 @@ export default function TributeExperience({
       setErrorMsg(
         error instanceof Error
           ? error.message
-          : 'Connection failed.'
+          : 'The connection dropped. Please try again.'
       );
       setLoading(false);
       triggerNotification('error');
@@ -735,7 +739,7 @@ export default function TributeExperience({
             className="mt-2 font-mono text-[10px] font-medium uppercase tracking-[0.22em] text-stone-400"
             aria-live="polite"
           >
-            Radiant Energy: ${total24h.toFixed(0)} / 24H
+            Tributes in the last 24 hours: ${total24h.toFixed(0)}
           </div>
         </header>
 
@@ -767,7 +771,7 @@ export default function TributeExperience({
                 onClick={() => setResult(null)}
                 className="mt-3 min-h-[44px] rounded-full border border-white/15 bg-white/5 px-4 font-mono text-[10px] uppercase tracking-[0.14em] text-stone-200 transition-colors hover:bg-white/10"
               >
-                Offer light
+                Offer again
               </button>
             )}
           </div>
@@ -788,7 +792,7 @@ export default function TributeExperience({
             muted
             playsInline
             preload="metadata"
-            aria-label="Radiant Heart"
+            aria-label="The shared heart"
             className="relative h-full w-full rounded-full border border-white/10 object-cover"
             style={{
               filter: style.filter,
@@ -824,7 +828,7 @@ export default function TributeExperience({
                 className="absolute -bottom-9 w-full rounded-full border border-amber-300/25 bg-stone-950/75 px-3 py-1.5 text-center font-mono text-[10px] uppercase tracking-[0.14em] text-stone-200 shadow-lg backdrop-blur-md"
               >
                 <span className="text-amber-400">♥</span>{' '}
-                {lastDonor} offered light
+                {lastDonor} offered a tribute
               </motion.div>
             )}
           </AnimatePresence>
@@ -933,8 +937,8 @@ export default function TributeExperience({
               role="status"
             >
               <p className="font-mono text-[10px] uppercase leading-relaxed tracking-[0.14em] text-amber-100/90">
-                Telegram in-app browser cannot complete card or wallet
-                payment here. Your checkout is saved.
+                Card and wallet payments do not work inside Telegram&rsquo;s browser.
+                Your checkout is saved.
               </p>
 
               <a
@@ -966,17 +970,17 @@ export default function TributeExperience({
           >
             {busy
               ? result?.state === 'verifying'
-                ? 'Verifying...'
-                : 'Radiating...'
+                ? 'Verifying…'
+                : 'Opening checkout…'
               : canSubmit
                 ? `Offer $${formatAmount(selectedAmount)} for the Temple`
                 : 'Enter an amount'}
           </button>
 
           <p className="mt-5 text-center font-mono text-[9px] uppercase leading-relaxed tracking-[0.12em] text-stone-500">
-            Your tribute nourishes the Sanctuary.
+            Your tribute keeps the Temple open.
             <br />
-            Energy flows, expands, and illuminates all.
+            Thank you for tending the light.
           </p>
         </div>
       </section>

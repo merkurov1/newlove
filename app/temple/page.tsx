@@ -14,13 +14,13 @@ const TEMPLE_URL = 'https://www.merkurov.love/temple';
 const TEMPLE_IMAGE = TEMPLE_HOME_ASSETS.heart;
 
 const TEMPLE_IMAGE_ALT =
-  'The shared heart medallion at the centre of the Digital Temple';
+  'The shared heart medallion at the center of the Digital Temple';
 
 export const metadata: Metadata = {
   title: 'The Sanctuary — Digital Temple | Merkurov Love',
 
   description:
-    'A living digital sanctuary of presence, ritual and traces. Enter the Digital Temple by Merkurov Love and leave a mark in the chronicle.',
+    'A quiet digital temple of presence, ritual, and traces. Enter the Sanctuary and leave a trace.',
 
   keywords: [
     'Digital Temple',
@@ -51,7 +51,7 @@ export const metadata: Metadata = {
     title: 'The Sanctuary — Digital Temple',
 
     description:
-      'A living digital sanctuary of presence, ritual and traces. Enter the Digital Temple by Merkurov Love and leave a mark in the chronicle.',
+      'A quiet digital temple of presence, ritual, and traces. Enter the Sanctuary and leave a trace.',
 
     url: TEMPLE_URL,
 
@@ -77,7 +77,7 @@ export const metadata: Metadata = {
     title: 'The Sanctuary — Digital Temple',
 
     description:
-      'A living digital sanctuary of presence, ritual and traces.',
+      'A quiet digital temple of presence, ritual, and traces. Enter the Sanctuary and leave a trace.',
 
     images: [
       {
