@@ -139,3 +139,12 @@ toggles to the owner only. Existing human-request notifications remain in place.
   disabled gracefully when `OPENAI_API_KEY` is absent.
 - Production webhook registration is an owner action and must be verified with
   `getWebhookInfo`.
+
+## 10. Ecosystem audit and design package
+
+The read-only audit of the current Telegram surfaces, the metric inventory for
+Flow / UNFRAMED and Temple / Heart & Angel, and the design for the main channel,
+the community group and Pierrot's modes live in
+[`docs/telegram/ecosystem/`](./telegram/ecosystem/README.md). That package is a
+proposal: it changes no code, migration or integration until the owner approves
+a later stage.
