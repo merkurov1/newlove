@@ -127,6 +127,54 @@ describe('Bluesky publication safety', () => {
     const record = mockPost.mock.calls[0][0] as any;
     expect(record.text).toContain('Городская память');
     expect(record.text).not.toContain('undefined');
+    expect(record.text).not.toMatch(/https?:\/\//i);
+    expect(record.embed.$type).toBe('app.bsky.embed.external');
+    expect(record.embed.external.uri).toBe('https://www.merkurov.love/flow/argument');
+  });
+
+  it('16. publishes a link post with a readable Flow facet and the source card', async () => {
+    const sourceUrl = 'https://example.com/city-memory';
+    const result = await publishToBluesky({
+      id: 'item-link',
+      slug: 'city-memory',
+      title: 'Городская память',
+      body_md: 'Комментарий к источнику о городской памяти.',
+      source_url: sourceUrl,
+      type: 'link',
+      lang: 'ru',
+      metadata: {
+        link_preview: {
+          url: sourceUrl,
+          title: 'Источник о городской памяти',
+          description: 'Как улицы сохраняют воспоминания.',
+          site_name: 'Example',
+        },
+      },
+    });
+
+    expect(result).toMatchObject({
+      uri: 'at://did:plc:test/app.bsky.feed.post/1',
+    });
+
+    const record = mockPost.mock.calls[0][0] as any;
+    const label = 'Читать в Flow →';
+    const bytes = Buffer.from(record.text, 'utf8');
+    const flowFacet = (record.facets ?? []).find((facet: any) =>
+      facet.features.some(
+        (feature: any) => feature.uri === 'https://www.merkurov.love/flow/city-memory'
+      )
+    );
+
+    expect(record.text).not.toMatch(/https?:\/\//i);
+    expect(record.text.endsWith(label)).toBe(true);
+    expect(flowFacet).toBeDefined();
+    expect(
+      bytes.subarray(flowFacet.index.byteStart, flowFacet.index.byteEnd).toString('utf8')
+    ).toBe(label);
+    expect(record.embed.$type).toBe('app.bsky.embed.external');
+    expect(record.embed.external.uri).toBe(sourceUrl);
+    expect(record.embed.external.title).toBe('Источник о городской памяти');
+    expect(record.embed.external.description).toBe('Как улицы сохраняют воспоминания.');
   });
 
   it('refuses to post when the complete presentation is invalid', async () => {

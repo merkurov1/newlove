@@ -4,6 +4,7 @@ import { describe, expect, it } from '@jest/globals';
 import { RichText } from '@atproto/api';
 
 import {
+  BLUESKY_FLOW_LINK_LABELS,
   BLUESKY_MAX_GRAPHEMES,
   composeBlueskyPost,
   fallbackBlueskySummary,
@@ -12,6 +13,7 @@ import {
 import { graphemeLength } from '../content';
 
 const FLOW_URL = 'https://www.merkurov.love/flow/memory-notes?ref=flow&x=1';
+const LABEL_RU = BLUESKY_FLOW_LINK_LABELS.ru;
 
 function facetsFor(text: string) {
   const richText = new RichText({ text });
@@ -20,7 +22,7 @@ function facetsFor(text: string) {
 }
 
 describe('Bluesky post composition', () => {
-  it('uses short text in full and appends the exact Flow URL', () => {
+  it('uses short text in full and appends a readable Flow label instead of the URL', () => {
     const post = composeBlueskyPost({
       title: 'Заметка',
       bodyText: 'Короткая мысль о памяти.',
@@ -29,7 +31,11 @@ describe('Bluesky post composition', () => {
     });
 
     expect(post.text).toContain('Короткая мысль о памяти.');
-    expect(post.text.endsWith(FLOW_URL)).toBe(true);
+    expect(post.text.endsWith(LABEL_RU)).toBe(true);
+    expect(post.text).not.toContain(FLOW_URL);
+    expect(post.text).not.toMatch(/https?:\/\//i);
+    expect(post.facets).toHaveLength(1);
+    expect(post.facets[0].features[0].uri).toBe(FLOW_URL);
     expect(graphemeLength(post.text)).toBeLessThanOrEqual(BLUESKY_MAX_GRAPHEMES);
   });
 
@@ -48,7 +54,7 @@ describe('Bluesky post composition', () => {
       flowUrl: FLOW_URL,
     });
 
-    expect(post.text.endsWith(FLOW_URL)).toBe(true);
+    expect(post.text.endsWith(LABEL_RU)).toBe(true);
     expect(post.body).toContain('Городская память');
     expect(post.body).toContain('Инфраструктура');
     expect(post.body).not.toContain('Четвёртое предложение');
@@ -66,7 +72,8 @@ describe('Bluesky post composition', () => {
 
     expect(post.usedSummary).toBe(true);
     expect(post.body).toBe('A precise summary of the argument.');
-    expect(post.text.endsWith(FLOW_URL)).toBe(true);
+    expect(post.text.endsWith(BLUESKY_FLOW_LINK_LABELS.en)).toBe(true);
+    expect(post.text).not.toContain('https://invented.example');
   });
 
   it('uses the short Flow redirect for long percent-encoded Cyrillic slugs', () => {
@@ -94,11 +101,12 @@ describe('Bluesky post composition', () => {
       flowUrl: shareUrl,
     });
 
-    expect(post.text.endsWith(shareUrl)).toBe(true);
+    expect(post.text.endsWith(LABEL_RU)).toBe(true);
+    expect(post.facets[0].features[0].uri).toBe(shareUrl);
     expect(graphemeLength(post.text)).toBeLessThanOrEqual(BLUESKY_MAX_GRAPHEMES);
   });
 
-  it('never truncates the URL, including query parameters', () => {
+  it('never truncates the destination, including query parameters', () => {
     const post = composeBlueskyPost({
       title: 'Title',
       bodyText: 'Слово '.repeat(200),
@@ -106,8 +114,8 @@ describe('Bluesky post composition', () => {
       flowUrl: FLOW_URL,
     });
 
-    expect(post.text).toContain(FLOW_URL);
-    expect(post.text).toContain('?ref=flow&x=1');
+    expect(post.text).not.toContain(FLOW_URL);
+    expect(post.facets[0].features[0].uri).toContain('?ref=flow&x=1');
   });
 
   it('builds correct UTF-8 facets for Cyrillic and emoji text', () => {
@@ -120,18 +128,26 @@ describe('Bluesky post composition', () => {
 
     const { facets } = facetsFor(post.text);
     const bytes = Buffer.from(post.text, 'utf8');
-    const linkFacet = facets.find((facet) =>
-      facet.features.some((feature) => feature.$type === 'app.bsky.richtext.facet#link')
-    );
 
-    expect(linkFacet).toBeDefined();
-    expect(linkFacet?.index.byteStart).toBeGreaterThan(post.text.indexOf(FLOW_URL));
+    // The label is not a URL, so automatic detection must not invent a second
+    // link facet. The authored facet is the single source of truth.
     expect(
-      bytes.subarray(linkFacet!.index.byteStart, linkFacet!.index.byteEnd).toString('utf8')
-    ).toBe(FLOW_URL);
+      facets.some((facet) =>
+        facet.features.some((feature) => feature.$type === 'app.bsky.richtext.facet#link')
+      )
+    ).toBe(false);
+
+    const authored = post.facets[0];
+    expect(authored.index.byteEnd - authored.index.byteStart).toBe(
+      Buffer.byteLength(LABEL_RU, 'utf8')
+    );
+    expect(bytes.subarray(authored.index.byteStart, authored.index.byteEnd).toString('utf8')).toBe(
+      LABEL_RU
+    );
+    expect(authored.features[0].uri).toBe(FLOW_URL);
   });
 
-  it('produces a neutral, linked post when there is no text', () => {
+  it('keeps the link label as the only post copy when there is no authored text', () => {
     const post = composeBlueskyPost({
       title: null,
       bodyText: '',
@@ -139,8 +155,9 @@ describe('Bluesky post composition', () => {
       flowUrl: FLOW_URL,
     });
 
-    expect(post.body).toBe('A new publication on Anton Merkurov’s Flow.');
-    expect(post.text.endsWith(FLOW_URL)).toBe(true);
+    expect(post.body).toBe('');
+    expect(post.text).toBe(BLUESKY_FLOW_LINK_LABELS.en);
+    expect(post.text).not.toContain(FLOW_URL);
   });
 
   it('falls back safely when summary generation fails', () => {
