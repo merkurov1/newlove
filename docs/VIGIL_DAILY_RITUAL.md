@@ -164,8 +164,25 @@ committed before the outbox is touched, so no Telegram failure rolls it back.
 `/api/cron/vigil-outbox` (scheduled every five minutes) retries due events. If
 the outbox migration has not been applied yet, the claim route deliberately
 keeps the previous single best-effort `publishVigilChannelPost` call. The
-existing channel id, anonymous copy and
-`https://t.me/Love_Temple_bot?profile` link are unchanged.
+existing channel id and anonymous copy are preserved. The announcement now
+includes the authoritative live total on a second line:
+
+```
+Зажгли ещё одно сердечко. ❤️
+Всего сейчас — {TOTAL}
+```
+
+`TOTAL` is read immediately before the Telegram call from
+`vigil_spark_metrics.lifetime_total`, falling back to the singleton
+`vigil_spark_stats.lifetime_total` and then to the committed canonical
+`VIGIL`/`VIGIL_SPARK` log count before the additive metrics migration exists.
+The browser never supplies it. If no authoritative source is readable the
+event stays pending; the code never invents a number.
+
+The `Открыть храм` link is
+`https://t.me/Love_Temple_bot?startapp=temple`, not the bot chat. The same
+allowlist in `lib/telegram/miniAppRoutes.ts` that the Mini App shell uses
+resolves `temple` to `/temple`, so Telegram opens the Temple screen directly.
 
 The unit tests cover:
 

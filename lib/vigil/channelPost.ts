@@ -1,13 +1,25 @@
 import { assertServerOnly } from '@/lib/serverOnly';
+import { buildTelegramMiniAppUrl } from '@/lib/telegram/miniAppLinks';
+import { normalizeVigilHeartTotal } from '@/lib/vigil/liveTotal';
 
 assertServerOnly('lib/vigil/channelPost');
 
 const DEFAULT_TEMPLE_CHANNEL_ID = '@heartandangel';
+const DEFAULT_TEMPLE_BOT_USERNAME = 'Love_Temple_bot';
 const REQUEST_TIMEOUT_MS = 8_000;
 
 export const VIGIL_CHANNEL_MESSAGE = 'Зажгли ещё одно сердечко. ❤️';
+export const VIGIL_CHANNEL_TOTAL_PREFIX = 'Всего сейчас — ';
 export const VIGIL_CHANNEL_LINK_LABEL = 'Открыть храм';
-export const VIGIL_CHANNEL_DESTINATION = 'https://t.me/Love_Temple_bot?profile';
+export const VIGIL_CHANNEL_BOT_USERNAME = DEFAULT_TEMPLE_BOT_USERNAME;
+
+/**
+ * The channel link must open the Temple screen inside the Telegram Mini App,
+ * not the bot chat. `startapp=temple` is resolved by the shared allowlist in
+ * `lib/telegram/miniAppRoutes.ts` to `/temple`; the fallback keeps the same
+ * direct route if the link builder ever rejects the configured username.
+ */
+export const VIGIL_CHANNEL_DESTINATION = `https://t.me/${DEFAULT_TEMPLE_BOT_USERNAME}?startapp=temple`;
 
 export type VigilChannelPostResult =
   | { ok: true; messageId: number; chatId: number }
@@ -28,6 +40,8 @@ export type VigilChannelPostDeps = {
   channelId?: string;
   siteUrl?: string;
   timeoutMs?: number;
+  /** Authoritative live heart total read by the outbox immediately before send. */
+  total: number;
 };
 
 function escapeHtmlAttribute(value: string): string {
@@ -51,15 +65,40 @@ function readTempleChannelId(): string {
   ).trim();
 }
 
-export function getVigilChannelDestination(_siteUrl?: string): string {
-  return VIGIL_CHANNEL_DESTINATION;
+function templeBotUsername(): string {
+  return (
+    process.env.TEMPLE_BOT_USERNAME ||
+    process.env.TELEGRAM_TEMPLE_BOT_USERNAME ||
+    DEFAULT_TEMPLE_BOT_USERNAME
+  ).trim();
 }
 
-export function buildVigilChannelPost(_siteUrl?: string): string {
+/** Exact channel copy: one fixed line plus the current authoritative total. */
+export function buildVigilChannelMessage(total: number): string {
+  const normalized = normalizeVigilHeartTotal(total);
+
+  if (normalized === null) {
+    throw new Error('A finite authoritative heart total is required.');
+  }
+
+  return `${VIGIL_CHANNEL_MESSAGE}\n${VIGIL_CHANNEL_TOTAL_PREFIX}${normalized}`;
+}
+
+export function getVigilChannelDestination(_siteUrl?: string): string {
+  // The builder validates the bot username and the allowlisted `/temple`
+  // route. Only an accepted Mini App link is used; otherwise the fixed
+  // documented bot + startapp route remains the destination.
+  return (
+    buildTelegramMiniAppUrl('/temple', templeBotUsername()) ??
+    VIGIL_CHANNEL_DESTINATION
+  );
+}
+
+export function buildVigilChannelPost(total: number, _siteUrl?: string): string {
   const destination = getVigilChannelDestination();
 
   return [
-    VIGIL_CHANNEL_MESSAGE,
+    buildVigilChannelMessage(total),
     '',
     `<a href="${escapeHtmlAttribute(destination)}">${VIGIL_CHANNEL_LINK_LABEL}</a>`,
   ].join('\n');
@@ -72,14 +111,20 @@ export function buildVigilChannelPost(_siteUrl?: string): string {
  * never change the outcome of the Vigil itself.
  */
 export async function publishVigilChannelPost(
-  deps: VigilChannelPostDeps = {}
+  deps: VigilChannelPostDeps
 ): Promise<VigilChannelPostResult> {
   const token = deps.token ?? readTempleBotToken();
   const channelId = deps.channelId ?? readTempleChannelId();
+  const total = normalizeVigilHeartTotal(deps.total);
 
   if (!token || !channelId) {
     console.warn('[vigil] Channel post skipped: Temple bot token or channel is not configured.');
     return { ok: false, reason: 'not_configured' };
+  }
+
+  if (total === null) {
+    console.warn('[vigil] Channel post skipped: no authoritative heart total.');
+    return { ok: false, reason: 'request_failed' };
   }
 
   const fetcher = deps.fetch ?? fetch;
@@ -90,7 +135,7 @@ export async function publishVigilChannelPost(
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         chat_id: channelId,
-        text: buildVigilChannelPost(deps.siteUrl),
+        text: buildVigilChannelPost(total, deps.siteUrl),
         parse_mode: 'HTML',
         link_preview_options: { is_disabled: true },
       }),

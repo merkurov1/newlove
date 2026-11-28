@@ -397,6 +397,44 @@ export async function setSetting(key: string, value: unknown): Promise<void> {
   if (error) throw error;
 }
 
+/**
+ * Atomically create a setting only when the key does not exist.
+ *
+ * Returns `true` only for the writer that inserted the row. This is used as a
+ * delivery claim so two concurrent completion retries cannot both send the
+ * same owner notification.
+ */
+export async function tryClaimSetting(key: string, value: unknown): Promise<boolean> {
+  try {
+    const { data, error } = await store()
+      .from('pierrot_dev_settings')
+      .upsert(
+        { key, value, updated_at: new Date().toISOString() },
+        { onConflict: 'key', ignoreDuplicates: true }
+      )
+      .select('key')
+      .maybeSingle();
+
+    if (error) return false;
+    return Boolean(data);
+  } catch {
+    return false;
+  }
+}
+
+/** Release a delivery claim after a failed send so a retry can try again. */
+export async function deleteSetting(key: string): Promise<void> {
+  try {
+    const { error } = await store()
+      .from('pierrot_dev_settings')
+      .delete()
+      .eq('key', key);
+    if (error) throw error;
+  } catch {
+    // A stale claim expires after the notification helper's lease window.
+  }
+}
+
 export async function getIntegrationSuccessMap(): Promise<Record<string, string>> {
   try {
     const { data, error } = await store()

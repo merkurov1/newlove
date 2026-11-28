@@ -494,6 +494,30 @@ function normalizeFiles(value: unknown): string[] {
   ].slice(0, MAX_FILES);
 }
 
+/**
+ * One completion notification per attempt, regardless of task priority.
+ *
+ * The event key is stable for the attempt. `notifyDevOwner` claims that key
+ * before the Telegram call and marks it sent afterwards, so a duplicate
+ * completion delivery or a later outbox retry cannot send a second message,
+ * while a failed send releases the claim for a genuine retry.
+ */
+async function notifyTaskCompleted(
+  task: DevWorkbenchTask,
+  attempt: DevAttempt,
+  attemptId: string
+): Promise<void> {
+  await notifyDevOwner({
+    eventKey: `task-completed:${task.id}:${attemptId}`,
+    title: 'Pierrot Dev · task completed',
+    lines: [
+      task.title,
+      `Attempt ${attempt.attemptNumber} finished and was handed to review.`,
+    ],
+    url: task.pullRequests.slice(-1)[0] || null,
+  }).catch(() => {});
+}
+
 /** Complete an attempt and move the task to review. Never sets verified. */
 export async function completeAttempt(
   workerId: string,
@@ -506,6 +530,10 @@ export async function completeAttempt(
     const existingTask = await getTaskRowUnscoped(attempt.taskId);
     if (existingTask) {
       await ensurePullRequest({ task: existingTask, attempt, workerId });
+      const completedTask = await getTaskRowUnscoped(attempt.taskId);
+      if (completedTask) {
+        await notifyTaskCompleted(completedTask, attempt, attemptId);
+      }
     }
     return {
       attempt: (await getAttempt(attemptId)) || attempt,
@@ -654,16 +682,8 @@ export async function completeAttempt(
       workerId,
     });
     const completedTask = await getTaskRowUnscoped(task.id);
-    if (completedTask && completedTask.priority >= 10) {
-      await notifyDevOwner({
-        eventKey: `task-completed:${completedTask.id}:${attemptId}`,
-        title: 'Pierrot Dev · important task completed',
-        lines: [
-          completedTask.title,
-          `Attempt ${attempt.attemptNumber} finished and was handed to review.`,
-        ],
-        url: completedTask.pullRequests.slice(-1)[0] || null,
-      }).catch(() => {});
+    if (completedTask) {
+      await notifyTaskCompleted(completedTask, updatedAttempt, attemptId);
     }
   }
 

@@ -19,7 +19,9 @@ const { notifyVigilChannelSpark } = require('@/lib/vigil/channelNotification') a
 
 type Row = Record<string, any>;
 
-function createOutboxAdmin(options: { missingTable?: boolean } = {}) {
+function createOutboxAdmin(
+  options: { missingTable?: boolean; totalUnavailable?: boolean } = {}
+) {
   const rows = new Map<string, Row>();
 
   function applyConditions(row: Row, conditions: Array<(row: Row) => boolean>) {
@@ -140,6 +142,21 @@ function createOutboxAdmin(options: { missingTable?: boolean } = {}) {
   return {
     rows,
     from(table: string) {
+      if (table === 'vigil_spark_metrics') {
+        return {
+          select: () => ({
+            maybeSingle: async () =>
+              options.totalUnavailable
+                ? { data: null, error: { message: 'metrics unavailable' } }
+                : { data: { lifetime_total: rows.size }, error: null },
+          }),
+        };
+      }
+
+      if (table === 'vigil_spark_stats' || table === 'temple_log') {
+        throw new Error(`Unexpected total fallback ${table}`);
+      }
+
       if (table !== VIGIL_CHANNEL_OUTBOX_TABLE) {
         throw new Error(`Unexpected table ${table}`);
       }
@@ -212,8 +229,35 @@ describe('Vigil channel outbox', () => {
     expect(delivered).toMatchObject({ ok: true, delivered: true });
     expect(duplicate).toMatchObject({ ok: false, delivered: false });
     expect(mockPublish).toHaveBeenCalledTimes(1);
+    // The total is read from the authoritative source right before delivery,
+    // not supplied by the browser or frozen at enqueue time.
+    expect(mockPublish).toHaveBeenCalledWith(
+      expect.objectContaining({ total: 1 })
+    );
     expect(admin.rows.get(first.eventKey)?.status).toBe('sent');
     expect(admin.rows.get(first.eventKey)?.message_id).toBe(42);
+  });
+
+  it('leaves the event pending when no authoritative total can be read', async () => {
+    const admin = createOutboxAdmin({ totalUnavailable: true });
+
+    const enqueued = await enqueueVigilChannelEvent(admin as any, {
+      identityKey,
+      sparkAt,
+    });
+    const result = await deliverVigilChannelEvent(admin as any, enqueued.eventKey);
+
+    expect(result).toMatchObject({
+      ok: false,
+      delivered: false,
+      reason: 'total_unavailable',
+    });
+    expect(mockPublish).not.toHaveBeenCalled();
+    expect(admin.rows.get(enqueued.eventKey)?.status).toBe('pending');
+    expect(admin.rows.get(enqueued.eventKey)?.last_error).toBe(
+      'total_unavailable'
+    );
+    expect(admin.rows.get(enqueued.eventKey)?.next_attempt_at).toBeTruthy();
   });
 
   it('keeps a failed Telegram delivery pending and retries without duplication', async () => {

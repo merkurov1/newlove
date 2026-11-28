@@ -7,8 +7,11 @@ import {
   type VigilChannelPostDeps,
   type VigilChannelPostResult,
 } from '@/lib/vigil/channelPost';
+import { getVigilLiveHeartTotal } from '@/lib/vigil/liveTotal';
 
 assertServerOnly('lib/vigil/channelOutbox');
+
+export type VigilChannelDeliveryDeps = Omit<VigilChannelPostDeps, 'total'>;
 
 export const VIGIL_CHANNEL_OUTBOX_TABLE = 'vigil_channel_outbox';
 export const VIGIL_CHANNEL_OUTBOX_MAX_ATTEMPTS_BEFORE_HOUR = 8;
@@ -26,7 +29,13 @@ export type VigilChannelNotificationResult = {
   ok: boolean;
   eventKey: string;
   delivered: boolean;
-  reason?: 'enqueue_failed' | 'store_error' | 'not_pending' | 'not_configured' | 'request_failed';
+  reason?:
+    | 'enqueue_failed'
+    | 'store_error'
+    | 'not_pending'
+    | 'not_configured'
+    | 'request_failed'
+    | 'total_unavailable';
 };
 
 /**
@@ -105,7 +114,7 @@ export async function enqueueVigilChannelEvent(
 export async function deliverVigilChannelEvent(
   supabaseAdmin: SupabaseClient,
   eventKey: string,
-  deps: VigilChannelPostDeps = {},
+  deps: VigilChannelDeliveryDeps = {},
   nowMs: number = Date.now()
 ): Promise<VigilChannelNotificationResult> {
   let row: OutboxRow | null = null;
@@ -158,10 +167,40 @@ export async function deliverVigilChannelEvent(
     return { ok: false, eventKey, delivered: false, reason: 'store_error' };
   }
 
+  // Read the authoritative total immediately before sending. The metrics
+  // counter is advanced in the same transaction as the committed claim, so a
+  // concurrent spark can only make this number newer, never lose a heart.
+  const total = await getVigilLiveHeartTotal(supabaseAdmin);
+
+  if (total === null) {
+    const { error } = await supabaseAdmin
+      .from(VIGIL_CHANNEL_OUTBOX_TABLE)
+      .update({
+        status: 'pending',
+        attempts,
+        last_error: 'total_unavailable',
+        next_attempt_at: backoffIso(attempts, nowMs),
+        updated_at: new Date(nowMs).toISOString(),
+      })
+      .eq('event_key', eventKey)
+      .eq('status', 'sending');
+
+    if (error) {
+      return { ok: false, eventKey, delivered: false, reason: 'store_error' };
+    }
+
+    return {
+      ok: false,
+      eventKey,
+      delivered: false,
+      reason: 'total_unavailable',
+    };
+  }
+
   let result: VigilChannelPostResult;
 
   try {
-    result = await publishVigilChannelPost(deps);
+    result = await publishVigilChannelPost({ ...deps, total });
   } catch {
     result = { ok: false, reason: 'request_failed' };
   }
@@ -222,7 +261,7 @@ export async function deliverVigilChannelEvent(
  */
 export async function flushVigilChannelOutbox(
   supabaseAdmin: SupabaseClient,
-  options: { limit?: number; nowMs?: number; deps?: VigilChannelPostDeps } = {}
+  options: { limit?: number; nowMs?: number; deps?: VigilChannelDeliveryDeps } = {}
 ): Promise<{
   ok: boolean;
   processed: number;
