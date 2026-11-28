@@ -177,6 +177,109 @@ describe('Bluesky publication safety', () => {
     expect(record.embed.external.description).toBe('Как улицы сохраняют воспоминания.');
   });
 
+  it('17. publishes an authored photo title with multiple native images and ALT text', async () => {
+    const png = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=',
+      'base64'
+    );
+    global.fetch = jest.fn(
+      async () =>
+        new Response(png, {
+          status: 200,
+          headers: { 'content-type': 'image/png' },
+        })
+    ) as unknown as typeof fetch;
+
+    const result = await publishToBluesky({
+      id: 'item-photo',
+      slug: 'photo-title',
+      title: 'Акварель',
+      body_md: 'Фрагмент серии о памяти.',
+      type: 'photo',
+      lang: 'ru',
+      metadata: {
+        images: [
+          {
+            url: 'https://cdn.example.com/one.png',
+            alt: 'Первый кадр с синей линией.',
+          },
+          {
+            url: 'https://cdn.example.com/two.png',
+            alt: 'Второй кадр с тёплым пятном.',
+          },
+        ],
+      },
+    });
+
+    expect(result).toMatchObject({
+      uri: 'at://did:plc:test/app.bsky.feed.post/1',
+      presentation: expect.objectContaining({ embedType: 'images' }),
+    });
+    expect(mockUploadBlob).toHaveBeenCalledTimes(2);
+    expect(mockPost).toHaveBeenCalledTimes(1);
+
+    const record = mockPost.mock.calls[0][0] as any;
+    const label = 'Читать в Flow →';
+
+    expect(record.text).toBe(`Акварель\n\nФрагмент серии о памяти.\n\n${label}`);
+    expect(record.text.match(/Акварель/g)).toHaveLength(1);
+    expect(record.embed.$type).toBe('app.bsky.embed.images');
+    expect(record.embed.images).toHaveLength(2);
+    expect(record.embed.images.map((image: any) => image.alt)).toEqual([
+      'Первый кадр с синей линией.',
+      'Второй кадр с тёплым пятном.',
+    ]);
+    expect(record.text).not.toMatch(/https?:\/\//i);
+  });
+
+  it('18. retries once with a fresh session after an expired Bluesky token', async () => {
+    mockPost.mockRejectedValueOnce({
+      status: 401,
+      error: 'ExpiredToken',
+      message: 'Expired token',
+    });
+
+    const result = await publishToBluesky({
+      id: 'item-note',
+      slug: 'retry-note',
+      title: null,
+      body_md: 'Короткая заметка о памяти.',
+      type: 'note',
+      lang: 'ru',
+      metadata: {},
+    });
+
+    expect(result).toMatchObject({
+      uri: 'at://did:plc:test/app.bsky.feed.post/1',
+    });
+    expect(mockPost).toHaveBeenCalledTimes(2);
+    expect(BskyAgent).toHaveBeenCalledTimes(2);
+  });
+
+  it('19. reports an uncertain outcome for an unavailable Bluesky PDS', async () => {
+    mockPost.mockRejectedValueOnce({
+      status: 503,
+      error: 'ServiceUnavailable',
+      message: 'Service Unavailable',
+    });
+
+    const result = await publishToBluesky({
+      id: 'item-note',
+      slug: 'uncertain-note',
+      title: null,
+      body_md: 'Короткая заметка о памяти.',
+      type: 'note',
+      lang: 'ru',
+      metadata: {},
+    });
+
+    expect(result).toMatchObject({
+      error: expect.stringContaining('unavailable'),
+      uncertain: true,
+    });
+    expect(mockPost).toHaveBeenCalledTimes(1);
+  });
+
   it('refuses to post when the complete presentation is invalid', async () => {
     const presentationModule = await import('@/lib/flow/blueskyPresentation');
     const contentModule = await import('@/lib/flow/content');

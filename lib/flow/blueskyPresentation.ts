@@ -32,6 +32,11 @@ import { resolveFlowMetadataFromContent } from './metadata';
 export type BlueskyPresentationMode = 'note' | 'article' | 'visual' | 'link';
 export type BlueskyEmbedType = 'external' | 'images';
 
+export type BlueskyNativeImage = {
+  url: string;
+  alt: string;
+};
+
 export type BlueskyPresentation = {
   postText: string;
   postBody: string;
@@ -50,7 +55,10 @@ export type BlueskyPresentation = {
   language: FlowLanguage;
   presentationMode: BlueskyPresentationMode;
   embedType: BlueskyEmbedType;
+  /** First native image, kept for callers that only need one visual. */
   nativeImageUrl: string | null;
+  /** Native images with their ALT text (at most four, the Bluesky limit). */
+  nativeImages: BlueskyNativeImage[];
   cardImageSource:
     | 'content-image'
     | 'video-thumbnail'
@@ -158,6 +166,13 @@ function wordSet(value: string): Set<string> {
   return new Set(normalizeForComparison(value).split(' ').filter(Boolean));
 }
 
+function normalizedStartsWith(value: string, prefix: string): boolean {
+  const a = normalizeForComparison(prefix);
+  const b = normalizeForComparison(value);
+  if (!a || !b) return false;
+  return b === a || b.startsWith(`${a} `);
+}
+
 /** Exact and deterministic near-duplicate detection for presentation text. */
 export function isBlueskyDuplicate(first: string, second: string): boolean {
   const a = normalizeForComparison(first);
@@ -231,17 +246,25 @@ function isMeaningfulAlt(value: string | null | undefined): value is string {
   return candidate.length >= 3;
 }
 
-function resolveImageAlt(content: FlowContent, image: FlowImage | null): string | null {
+function resolveImageAlt(
+  content: FlowContent,
+  image: FlowImage | null,
+  options: { includeContentMetadata?: boolean } = {}
+): string | null {
   if (!image) return null;
 
   const metadata = content.metadata;
   const candidates = [
     image.alt,
     image.caption,
-    textValue(metadata.image_alt),
-    textValue(metadata.imageAlt),
-    textValue(metadata.alt),
-    textValue(metadata.caption),
+    ...(options.includeContentMetadata === false
+      ? []
+      : [
+          textValue(metadata.image_alt),
+          textValue(metadata.imageAlt),
+          textValue(metadata.alt),
+          textValue(metadata.caption),
+        ]),
   ];
 
   for (const candidate of candidates) {
@@ -253,7 +276,34 @@ function resolveImageAlt(content: FlowContent, image: FlowImage | null): string 
   return null;
 }
 
+/** Resolve up to four native images, each with its own real ALT text. */
+export function resolveBlueskyNativeImages(content: FlowContent): BlueskyNativeImage[] {
+  const images: BlueskyNativeImage[] = [];
+  const seen = new Set<string>();
+
+  for (const [index, image] of content.images.entries()) {
+    if (images.length >= 4) break;
+    if (!image.url || seen.has(image.url)) continue;
+
+    const alt = resolveImageAlt(content, image, {
+      includeContentMetadata: index === 0,
+    });
+
+    if (!alt) continue;
+
+    seen.add(image.url);
+    images.push({ url: image.url, alt });
+  }
+
+  return images;
+}
+
 export function resolveBlueskyPresentationMode(content: FlowContent): BlueskyPresentationMode {
+  // A publication explicitly authored as a photo stays a photo even when its
+  // caption is long enough for the generic resolver to treat it as an article.
+  if (content.rawType === 'photo' && content.images.length > 0) {
+    return 'visual';
+  }
   if (content.contentType === 'photo' || content.contentType === 'video') {
     return 'visual';
   }
@@ -306,7 +356,8 @@ function resolveCardTitle(input: {
     preferred &&
     !isTechnicalText(preferred) &&
     !isHttpUrl(preferred) &&
-    !isBlueskyDuplicate(preferred, input.postBody)
+    !isBlueskyDuplicate(preferred, input.postBody) &&
+    !normalizedStartsWith(input.postBody, preferred)
   ) {
     return truncateGraphemes(preferred, MAX_CARD_TITLE).trim();
   }
@@ -385,19 +436,24 @@ function noteOrVisualBody(
   return title && !ALLOWED_CARD_LABELS.has(oneLine(title)) ? title : '';
 }
 
+function authoredTitle(content: FlowContent): string {
+  if (!content.showTitle) return '';
+  if (content.titleSource !== 'manual' && content.titleSource !== 'heading') return '';
+  return meaningfulTitle(content.title);
+}
+
 function linkBody(content: FlowContent, link: FlowLink | null): string {
   const body = cleanBlueskyText(content.bodyText);
   if (body) {
     return graphemeLength(body) <= 260 ? body : fallbackBlueskySummary(body, 220);
   }
 
-  const sourceTitle = oneLine(cleanBlueskyText(link?.title));
-  if (sourceTitle && !isTechnicalText(sourceTitle)) return sourceTitle;
+  // Source titles belong to the native card. Only an authored title that the
+  // card will not show is allowed to become post text.
+  const title = authoredTitle(content);
+  const sourceTitle = meaningfulTitle(link?.title);
 
-  const sourceDescription = oneLine(cleanBlueskyText(link?.description));
-  if (sourceDescription) return sourceDescription;
-
-  return bodyTitle(content);
+  return title && !isBlueskyDuplicate(title, sourceTitle) ? title : '';
 }
 
 function buildPostText(input: {
@@ -406,6 +462,7 @@ function buildPostText(input: {
   language: FlowLanguage;
   max: number;
   includeTextLink: boolean;
+  title?: string | null;
 }): {
   text: string;
   body: string;
@@ -416,6 +473,7 @@ function buildPostText(input: {
   if (input.includeTextLink) {
     const linked = appendBlueskyLinkLabel({
       body: input.body,
+      title: input.title,
       url: input.flowUrl,
       language: input.language,
       maxGraphemes: input.max,
@@ -430,7 +488,7 @@ function buildPostText(input: {
     };
   }
 
-  const fitted = fitBlueskyPostText(input.body, input.max);
+  const fitted = fitBlueskyPostText(input.body, input.max, input.title);
   return {
     text: fitted.text,
     body: fitted.body,
@@ -482,19 +540,18 @@ export function buildBlueskyPresentation(input: BlueskyPresentationInput): Blues
   const generatedCard = generatedCardUrl(content);
   const source = mode === 'link' ? externalSource(content, flowUrl) : null;
 
-  const nativeImage =
-    mode === 'visual' &&
-    content.contentType !== 'video' &&
-    content.videos.length === 0 &&
-    firstImage
-      ? firstImage
-      : null;
-  const imageAlt = resolveImageAlt(content, firstImage ?? null);
-  const useNativeImage = Boolean(nativeImage && imageAlt);
+  const nativeImages =
+    mode === 'visual' && content.contentType !== 'video' && content.videos.length === 0
+      ? resolveBlueskyNativeImages(content)
+      : [];
+  const useNativeImage = nativeImages.length > 0;
+  const imageAlt = nativeImages[0]?.alt ?? null;
 
   let postBody = '';
-  let cardTitle = '';
-  let cardDescription: string | null = null;
+  let titleForText: string | null = null;
+  let preferredCardTitle = '';
+  let cardTitleFallback = '';
+  let cardDescriptionCandidates: Array<string | null | undefined> = [];
   let cardImage: string | null = null;
   let cardImageSource: BlueskyPresentation['cardImageSource'] = null;
   let destinationUrl = flowUrl;
@@ -505,34 +562,18 @@ export function buildBlueskyPresentation(input: BlueskyPresentationInput): Blues
     destinationUrl = source?.url ?? flowUrl;
     sourceUrl = source?.url ?? content.sourceUrl;
     postBody = linkBody(content, source?.link ?? null);
-
-    cardTitle = resolveCardTitle({
-      preferred: source?.link?.title ?? content.title,
-      fallback: linkLabel(content, source?.link ?? null),
-      postBody,
-    });
-    cardDescription = resolveCardDescription({
-      candidates: [source?.link?.description, content.description],
-      postBody,
-      cardTitle,
-    });
+    preferredCardTitle = source?.link?.title ?? content.title;
+    cardTitleFallback = linkLabel(content, source?.link ?? null);
+    cardDescriptionCandidates = [source?.link?.description, content.description];
     cardImage = source?.link?.image ?? null;
     cardImageSource = cardImage ? 'link-preview' : null;
   } else if (mode === 'article') {
     const preparedSummary = prepareSummary(input.summary, meaningfulTitle(content.title));
     usedSummary = Boolean(preparedSummary);
     postBody = articleBody(content, input.summary);
-
-    cardTitle = resolveCardTitle({
-      preferred: content.title,
-      fallback: typeLabel('article', content.language),
-      postBody,
-    });
-    cardDescription = resolveCardDescription({
-      candidates: [content.description],
-      postBody,
-      cardTitle,
-    });
+    preferredCardTitle = content.title;
+    cardTitleFallback = typeLabel('article', content.language);
+    cardDescriptionCandidates = [content.description];
     cardImage = firstImage?.url ?? firstLinkImage(content) ?? generatedCard;
     cardImageSource = firstImage?.url
       ? 'content-image'
@@ -544,16 +585,19 @@ export function buildBlueskyPresentation(input: BlueskyPresentationInput): Blues
   } else if (mode === 'visual') {
     postBody = noteOrVisualBody(content, firstImage, input.summary);
 
-    cardTitle = resolveCardTitle({
-      preferred: firstVideo?.title ?? content.title,
-      fallback: visualLabel(content),
-      postBody,
-    });
-    cardDescription = resolveCardDescription({
-      candidates: [content.description],
-      postBody,
-      cardTitle,
-    });
+    // A native image/video embed does not render the external card. When the
+    // post chose an image embed, a title that is not already in the body must
+    // become the first line of the text instead of disappearing with the card.
+    if (useNativeImage) {
+      const title = authoredTitle(content);
+      if (title && !isBlueskyDuplicate(title, postBody)) {
+        titleForText = title;
+      }
+    }
+
+    preferredCardTitle = firstVideo?.title ?? content.title;
+    cardTitleFallback = visualLabel(content);
+    cardDescriptionCandidates = [content.description];
 
     if (content.contentType === 'video' || content.videos.length > 0) {
       cardImage = firstVideo?.thumbnail ?? generatedCard;
@@ -572,17 +616,9 @@ export function buildBlueskyPresentation(input: BlueskyPresentationInput): Blues
     }
   } else {
     postBody = noteOrVisualBody(content, firstImage, input.summary);
-
-    cardTitle = resolveCardTitle({
-      preferred: content.title,
-      fallback: typeLabel('note', content.language),
-      postBody,
-    });
-    cardDescription = resolveCardDescription({
-      candidates: [content.description],
-      postBody,
-      cardTitle,
-    });
+    preferredCardTitle = content.title;
+    cardTitleFallback = typeLabel('note', content.language);
+    cardDescriptionCandidates = [content.description];
     cardImage = firstImage?.url ?? generatedCard;
     cardImageSource = firstImage?.url
       ? 'content-image'
@@ -595,13 +631,34 @@ export function buildBlueskyPresentation(input: BlueskyPresentationInput): Blues
   // visible label is only needed when the card points elsewhere (link posts)
   // or when there is no external card (native image embeds / empty text).
   const includeTextLink =
-    (mode === 'link' && destinationUrl !== flowUrl) || useNativeImage || !postBody.trim();
+    (mode === 'link' && destinationUrl !== flowUrl) ||
+    useNativeImage ||
+    (!postBody.trim() && !titleForText);
   const text = buildPostText({
     body: postBody,
+    title: titleForText,
     flowUrl,
     language: content.language,
     max,
     includeTextLink,
+  });
+
+  // Card copy is resolved against the final visible body, after title
+  // insertion and truncation, so the title cannot appear twice and a truncated
+  // body cannot produce stale duplicate checks. A native-image post has no
+  // external card, so the title lives in the text and the unused card label
+  // stays generic instead of repeating it.
+  const cardTitle = useNativeImage
+    ? cardTitleFallback
+    : resolveCardTitle({
+        preferred: preferredCardTitle,
+        fallback: cardTitleFallback,
+        postBody: text.body,
+      });
+  const cardDescription = resolveCardDescription({
+    candidates: cardDescriptionCandidates,
+    postBody: text.body,
+    cardTitle,
   });
 
   return {
@@ -620,7 +677,8 @@ export function buildBlueskyPresentation(input: BlueskyPresentationInput): Blues
     language: content.language,
     presentationMode: mode,
     embedType: useNativeImage ? 'images' : 'external',
-    nativeImageUrl: useNativeImage ? (nativeImage?.url ?? null) : null,
+    nativeImageUrl: nativeImages[0]?.url ?? null,
+    nativeImages,
     cardImageSource,
     usedSummary,
     truncated: text.truncated,
@@ -859,12 +917,37 @@ export function validateBlueskyPresentation(
   }
 
   if (presentation.embedType === 'images') {
-    if (!presentation.nativeImageUrl || !isHttpUrl(presentation.nativeImageUrl)) {
+    const images = presentation.nativeImages ?? [];
+
+    if (images.length === 0) {
       issues.push({
         code: 'missing_native_image',
-        message: 'Native-image mode has no valid image URL.',
+        message: 'Native-image mode has no image.',
       });
     }
+
+    if (images.length > 4) {
+      issues.push({
+        code: 'too_many_native_images',
+        message: 'Bluesky supports at most four images per embed.',
+      });
+    }
+
+    for (const image of images) {
+      if (!image.url || !isHttpUrl(image.url)) {
+        issues.push({
+          code: 'missing_native_image',
+          message: 'Native-image mode has no valid image URL.',
+        });
+      }
+      if (!image.alt?.trim()) {
+        issues.push({
+          code: 'missing_native_image_alt',
+          message: 'Native-image mode has no meaningful ALT text.',
+        });
+      }
+    }
+
     if (!presentation.imageAlt?.trim()) {
       issues.push({
         code: 'missing_native_image_alt',

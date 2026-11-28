@@ -41,6 +41,13 @@ function expectValid(post: BlueskyPresentation) {
   expect(validateBlueskyPresentation(post)).toEqual([]);
 }
 
+function facetSlice(post: BlueskyPresentation, index: number): string {
+  const facet = post.linkFacets[index];
+  return Buffer.from(post.postText, 'utf8')
+    .subarray(facet.index.byteStart, facet.index.byteEnd)
+    .toString('utf8');
+}
+
 describe('Bluesky presentation matrix', () => {
   it('1. keeps a short Russian note as the actual thought', () => {
     const post = presentation({
@@ -495,5 +502,372 @@ describe('Bluesky presentation matrix', () => {
     expect(record.facets[0].features[0].uri).toBe(FLOW_URL);
     expect(record.embed.external.uri).toBe(sourceUrl);
     expect(record.text).not.toMatch(/https?:\/\//i);
+  });
+
+  it('25. puts an authored photo title above the body so the native image keeps it', () => {
+    const title = 'Акварель';
+    const body = 'Фрагмент серии о памяти.';
+    const post = presentation({
+      type: 'photo',
+      title,
+      body_md: body,
+      metadata: {
+        images: [
+          {
+            url: 'https://cdn.example.com/artwork.jpg',
+            alt: 'Акварельный фрагмент с синей линией.',
+          },
+        ],
+      },
+    });
+
+    expect(post.embedType).toBe('images');
+    expect(post.postText).toBe(`${title}\n\n${body}\n\n${LABEL_RU}`);
+    expect(post.postText.split(title)).toHaveLength(2);
+    expect(post.cardTitle).not.toBe(title);
+    expect(isBlueskyDuplicate(post.postBody, post.cardTitle)).toBe(false);
+    expect(facetSlice(post, 0)).toBe(LABEL_RU);
+    expectValid(post);
+  });
+
+  it('26. keeps an authored photo title when only an image caption exists', () => {
+    const title = 'Акварель';
+    const caption = 'Подпись к фотографии.';
+    const post = presentation({
+      type: 'photo',
+      title,
+      metadata: {
+        images: [
+          {
+            url: 'https://cdn.example.com/artwork.jpg',
+            alt: 'Акварельный фрагмент с синей линией.',
+            caption,
+          },
+        ],
+      },
+    });
+
+    expect(post.embedType).toBe('images');
+    expect(post.postText).toBe(`${title}\n\n${caption}\n\n${LABEL_RU}`);
+    expect(post.postText.split(title)).toHaveLength(2);
+    expectValid(post);
+  });
+
+  it('27. does not turn image ALT text into a visible photo title', () => {
+    const body = 'Фрагмент серии о памяти.';
+    const alt = 'Акварельный фрагмент с синей линией.';
+    const post = presentation({
+      type: 'photo',
+      body_md: body,
+      metadata: {
+        images: [{ url: 'https://cdn.example.com/artwork.jpg', alt }],
+      },
+    });
+
+    expect(post.embedType).toBe('images');
+    expect(post.imageAlt).toBe(alt);
+    expect(post.postText).toBe(`${body}\n\n${LABEL_RU}`);
+    expect(post.postText).not.toContain(alt);
+    expectValid(post);
+  });
+
+  it('28. does not insert a title that already opens the photo text', () => {
+    const title = 'Город как интерфейс';
+    const body = `${title}. Первое предложение о памяти и протоколах.`;
+    const post = presentation({
+      type: 'photo',
+      title,
+      body_md: body,
+      metadata: {
+        images: [
+          {
+            url: 'https://cdn.example.com/city.jpg',
+            alt: 'Городская улица в вечернем свете.',
+          },
+        ],
+      },
+    });
+
+    expect(post.embedType).toBe('images');
+    expect(post.postText.match(/Город как интерфейс/g)).toHaveLength(1);
+    expect(post.postText).toContain('Первое предложение о памяти');
+    expectValid(post);
+  });
+
+  it('29. publishes multiple native images once each with their real ALT text', () => {
+    const post = presentation({
+      type: 'photo',
+      title: 'Серия',
+      body_md: 'Два кадра.',
+      metadata: {
+        images: [
+          { url: 'https://cdn.example.com/one.jpg', alt: 'Первый кадр с линией.' },
+          { url: 'https://cdn.example.com/two.jpg', alt: 'Второй кадр с пятном.' },
+          { url: 'https://cdn.example.com/three.jpg' },
+        ],
+      },
+    });
+
+    expect(post.embedType).toBe('images');
+    expect(post.nativeImages).toEqual([
+      { url: 'https://cdn.example.com/one.jpg', alt: 'Первый кадр с линией.' },
+      { url: 'https://cdn.example.com/two.jpg', alt: 'Второй кадр с пятном.' },
+    ]);
+    expect(new Set(post.nativeImages.map((image) => image.url)).size).toBe(2);
+    expect(post.postText.split('Серия')).toHaveLength(2);
+    expectValid(post);
+  });
+
+  it('30. keeps video metadata on the card without repeating the title in text', () => {
+    const title = 'Видео о городе';
+    const post = presentation({
+      type: 'video',
+      title,
+      body_md: 'Комментарий к видео.',
+      metadata: {
+        youtube: {
+          video_id: 'dQw4w9WgXcQ',
+          title,
+          thumbnail_url: 'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg',
+        },
+      },
+    });
+
+    expect(post.presentationMode).toBe('visual');
+    expect(post.embedType).toBe('external');
+    expect(post.nativeImages).toEqual([]);
+    expect(post.cardTitle).toBe(title);
+    expect(post.cardImageSource).toBe('video-thumbnail');
+    expect(post.destinationUrl).toBe(FLOW_URL);
+    expect(post.postText).not.toContain(title);
+    expect(post.postText).toContain('Комментарий к видео.');
+    expectValid(post);
+  });
+
+  it('31. uses complete Open Graph metadata for one external article card', () => {
+    const sourceUrl = 'https://example.com/article';
+    const post = presentation({
+      type: 'link',
+      source_url: sourceUrl,
+      body_md: 'Авторский комментарий к статье.',
+      metadata: {
+        link_preview: {
+          url: sourceUrl,
+          title: 'Статья о городе',
+          description: 'Описание статьи из Open Graph.',
+          image: 'https://example.com/cover.jpg',
+          site_name: 'Example',
+        },
+      },
+    });
+
+    expect(post.embedType).toBe('external');
+    expect(post.destinationUrl).toBe(sourceUrl);
+    expect(post.cardTitle).toBe('Статья о городе');
+    expect(post.cardDescription).toBe('Описание статьи из Open Graph.');
+    expect(post.cardImage).toBe('https://example.com/cover.jpg');
+    expect(post.postText).not.toContain('Статья о городе');
+    expect(post.postText).toContain('Авторский комментарий к статье.');
+    expect(post.linkFacets).toHaveLength(1);
+    expect(post.linkFacets[0].features[0].uri).toBe(FLOW_URL);
+    expectValid(post);
+  });
+
+  it('32. degrades a partial Open Graph card without inventing description or image', () => {
+    const sourceUrl = 'https://example.com/article';
+    const post = presentation({
+      type: 'link',
+      source_url: sourceUrl,
+      metadata: {
+        link_preview: {
+          url: sourceUrl,
+          title: 'Статья без описания',
+          site_name: 'Example',
+        },
+      },
+    });
+
+    expect(post.destinationUrl).toBe(sourceUrl);
+    expect(post.postText).toBe(LABEL_RU);
+    expect(post.cardTitle).toBe('Статья без описания');
+    expect(post.cardDescription).toBeNull();
+    expect(post.cardImage).toBeNull();
+    expect(post.linkFacets).toHaveLength(1);
+    expectValid(post);
+  });
+
+  it('33. uses a readable local card label when Open Graph metadata is absent', () => {
+    const sourceUrl = 'https://example.com/article';
+    const post = presentation({
+      type: 'link',
+      source_url: sourceUrl,
+      metadata: {},
+    });
+
+    expect(post.destinationUrl).toBe(sourceUrl);
+    expect(post.postText).toBe(LABEL_RU);
+    expect(post.cardTitle.trim()).not.toBe('');
+    expect(post.cardTitle).not.toMatch(/https?:\/\//i);
+    expect(post.cardDescription).toBeNull();
+    expect(post.cardImage).toBeNull();
+    expectValid(post);
+  });
+
+  it('34. keeps a YouTube destination as a video card instead of a generic link', () => {
+    const videoUrl = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
+    const post = presentation({
+      type: 'link',
+      source_url: videoUrl,
+      body_md: 'Комментарий к видео.',
+      metadata: {
+        youtube: {
+          video_id: 'dQw4w9WgXcQ',
+          title: 'Название видео',
+          thumbnail_url: 'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg',
+        },
+      },
+    });
+
+    expect(post.presentationMode).toBe('visual');
+    expect(post.embedType).toBe('external');
+    expect(post.destinationUrl).toBe(FLOW_URL);
+    expect(post.sourceUrl).toBe(videoUrl);
+    expect(post.cardTitle).toBe('Название видео');
+    expect(post.cardImage).toContain('i.ytimg.com');
+    expect(post.cardImageSource).toBe('video-thumbnail');
+    expect(post.postText).not.toMatch(/https?:\/\//i);
+    expect(post.postText).not.toContain('Название видео');
+    expectValid(post);
+  });
+
+  it('35. points one external card at the article and one facet at the Flow item', () => {
+    const sourceUrl = 'https://example.com/city';
+    const post = presentation({
+      type: 'link',
+      source_url: sourceUrl,
+      body_md: 'Комментарий.',
+      metadata: {
+        link_preview: {
+          url: sourceUrl,
+          title: 'Статья о городе',
+          description: 'Описание.',
+          image: 'https://example.com/cover.jpg',
+          site_name: 'Example',
+        },
+      },
+    });
+
+    expect(post.embedType).toBe('external');
+    expect(post.destinationUrl).toBe(sourceUrl);
+    expect(post.linkFacets).toHaveLength(1);
+    expect(post.linkFacets[0].features[0].uri).toBe(FLOW_URL);
+    expect(post.linkFacets.some((facet) => facet.features[0].uri === sourceUrl)).toBe(false);
+    expect(facetSlice(post, 0)).toBe(LABEL_RU);
+    expectValid(post);
+  });
+
+  it('36. keeps an authored link title when the card shows a different source title', () => {
+    const sourceUrl = 'https://example.com/article';
+    const post = presentation({
+      type: 'link',
+      title: 'Мой ручной заголовок',
+      source_url: sourceUrl,
+      metadata: {
+        link_preview: {
+          url: sourceUrl,
+          title: 'Open Graph title',
+          description: 'Open Graph description.',
+          site_name: 'Example',
+        },
+      },
+    });
+
+    expect(post.postText).toBe(`Мой ручной заголовок\n\n${LABEL_RU}`);
+    expect(post.cardTitle).toBe('Open Graph title');
+    expect(post.cardDescription).toBe('Open Graph description.');
+    expect(post.linkFacets).toHaveLength(1);
+    expectValid(post);
+  });
+
+  it('37. does not repeat a source title that belongs on an empty link card', () => {
+    const sourceUrl = 'https://example.com/article';
+    const post = presentation({
+      type: 'link',
+      source_url: sourceUrl,
+      metadata: {
+        link_preview: {
+          url: sourceUrl,
+          title: 'Open Graph title',
+          description: 'Open Graph description.',
+          site_name: 'Example',
+        },
+      },
+    });
+
+    expect(post.postText).toBe(LABEL_RU);
+    expect(post.postBody).toBe('');
+    expect(post.cardTitle).toBe('Open Graph title');
+    expect(post.postText).not.toContain('Open Graph title');
+    expectValid(post);
+  });
+
+  it('38. protects the photo title and facet offsets when the body is truncated', () => {
+    const title = 'Заголовок о памяти и протоколах города';
+    const body = 'Слово '.repeat(42).trim();
+    const post = presentation({
+      type: 'photo',
+      title,
+      body_md: body,
+      metadata: {
+        images: [{ url: 'https://cdn.example.com/long.jpg', alt: 'Кадр с линией.' }],
+      },
+    });
+
+    expect(post.embedType).toBe('images');
+    expect(post.truncated).toBe(true);
+    expect(post.postText.startsWith(`${title}\n\n`)).toBe(true);
+    expect(post.postText.endsWith(LABEL_RU)).toBe(true);
+    expect(post.postText.match(new RegExp(title, 'g'))).toHaveLength(1);
+    expect(graphemeLength(post.postText)).toBeLessThanOrEqual(BLUESKY_MAX_GRAPHEMES);
+    expect(facetSlice(post, 0)).toBe(LABEL_RU);
+    expect(post.linkFacets[0].index.byteStart).toBe(
+      Buffer.byteLength(post.postText.slice(0, -LABEL_RU.length), 'utf8')
+    );
+    expectValid(post);
+  });
+
+  it('39. computes UTF-8 facet offsets after title insertion with emoji', () => {
+    const title = 'Память 🙂 города';
+    const body = 'Фрагмент с эмодзи 🌆 и кириллицей.';
+    const post = presentation({
+      type: 'photo',
+      title,
+      body_md: body,
+      metadata: {
+        images: [{ url: 'https://cdn.example.com/emoji.jpg', alt: 'Кадр с эмодзи 🌆.' }],
+      },
+    });
+
+    expect(post.postText).toBe(`${title}\n\n${body}\n\n${LABEL_RU}`);
+    expect(post.linkFacets[0].index.byteStart).toBe(
+      Buffer.byteLength(`${title}\n\n${body}\n\n`, 'utf8')
+    );
+    expect(facetSlice(post, 0)).toBe(LABEL_RU);
+    expectValid(post);
+  });
+
+  it('40. strips raw links from a Unicode text-only note without creating facets', () => {
+    const post = presentation({
+      type: 'note',
+      body_md:
+        'Мысль 🙂 о ссылках: https://one.example/a и https://two.example/b — обе убираются.',
+    });
+
+    expect(post.presentationMode).toBe('note');
+    expect(post.postText).toContain('Мысль 🙂 о ссылках:');
+    expect(post.postText).not.toMatch(/https?:\/\//i);
+    expect(post.linkFacets).toEqual([]);
+    expect(post.destinationUrl).toBe(FLOW_URL);
+    expectValid(post);
   });
 });
