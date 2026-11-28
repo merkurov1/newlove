@@ -746,21 +746,6 @@ describe('Temple home composition', () => {
     expect(screen.queryByTestId('shared-vigil-group')).toBeNull();
   });
 
-  it('gives Shared Vigil its own community group inside Telegram', () => {
-    useIsTelegramMock.mockReturnValue(true);
-
-    render(<TempleClient />);
-
-    const community = screen.getByTestId('shared-vigil-group');
-
-    expect(
-      within(community).getByRole('heading', { name: 'Shared Vigil' })
-    ).toBeInTheDocument();
-    expect(
-      within(community).getByText(/available in group chats/i)
-    ).toBeInTheDocument();
-  });
-
   it('renders exactly four canonical ritual links', () => {
     render(<TempleClient />);
 

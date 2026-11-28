@@ -783,44 +783,6 @@
   opacity: 0.75;
 }
 
-.groupHeading {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.65rem;
-  text-align: left;
-}
-
-.groupIcon {
-  display: inline-flex;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: center;
-  width: 1.8rem;
-  height: 1.8rem;
-  border: 1px solid var(--gold-soft);
-  border-radius: 999px;
-  background: rgba(255, 253, 249, 0.55);
-  color: var(--gold);
-}
-
-.groupTitle {
-  margin: 0;
-  color: var(--ink);
-  font-family: var(--font-display);
-  font-size: 1.08rem;
-  font-weight: 600;
-  line-height: 1.15;
-}
-
-.groupNote {
-  margin: 0.15rem 0 0;
-  color: var(--faint);
-  font-size: 8px;
-  letter-spacing: 0.12em;
-  line-height: 1.5;
-  text-transform: uppercase;
-}
-
 /* --- Four chamber entrances -------------------------------------------- */
 
 .ritualsSection {
@@ -1293,20 +1255,7 @@
   text-align: center;
 }
 
-/* --- Community / home-screen groups ------------------------------------- */
-
-.communitySection {
-  padding-top: clamp(1.1rem, 2.6vh, 1.8rem);
-}
-
-.communityCard {
-  padding: 0.9rem 1rem;
-  border: 1px solid var(--gold-soft);
-  border-radius: 0.35rem;
-  background:
-    radial-gradient(ellipse 90% 130% at 50% 0%, rgba(125, 94, 44, 0.1) 0%, rgba(125, 94, 44, 0) 74%),
-    rgba(255, 253, 249, 0.38);
-}
+/* --- Home-screen group -------------------------------------------------- */
 
 .homeHintSection {
   width: 100%;
@@ -2152,7 +2101,6 @@
       'left right'
       'rituals rituals'
       'support support'
-      'community community'
       'home home'
       'traces traces'
       'chambers chambers'
@@ -2227,10 +2175,6 @@
 
   .supportSection {
     grid-area: support;
-  }
-
-  .communitySection {
-    grid-area: community;
   }
 
   .homeHintSection {

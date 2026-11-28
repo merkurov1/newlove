@@ -234,6 +234,17 @@ const supabaseIdentity: VigilIdentity = {
 };
 
 describe('Vigil spark claim', () => {
+  it('always targets the one canonical heart even when a caller passes another id', async () => {
+    const admin = createAdmin();
+
+    const result = await claimVigilSpark(admin as any, telegram, 6);
+
+    expect(result.allowed).toBe(true);
+    expect(admin.hearts.get(1)?.owner_name).toBe('Anna');
+    expect(admin.hearts.has(6)).toBe(false);
+    expect(admin.logs).toHaveLength(1);
+  });
+
   it('allows the first spark, records the heart once and writes the public log', async () => {
     const admin = createAdmin();
 

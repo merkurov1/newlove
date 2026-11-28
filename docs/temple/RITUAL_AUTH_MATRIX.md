@@ -38,11 +38,12 @@ Precedence:
 3. No credential means anonymous. A forged, stale or malformed credential
    resolves to anonymous and cannot be upgraded by a client body field.
 
-| Identity  | Key                        | Stored UUID          | Display name source                                                      |
-| --------- | -------------------------- | -------------------- | ------------------------------------------------------------------------ |
-| Telegram  | `tg:<numeric telegram id>` | never (stays `null`) | signed session payload                                                   |
-| Supabase  | `sb:<supabase uuid>`       | Supabase UUID        | `public.profiles.name`, `public.users.name`, metadata, then email prefix |
-| Anonymous | none                       | `null`               | explicit public label only, never treated as a user                      |
+| Identity        | Key                        | Stored UUID          | Display name source                                                      |
+| --------------- | -------------------------- | -------------------- | ------------------------------------------------------------------------ |
+| Telegram        | `tg:<numeric telegram id>` | never (stays `null`) | signed session payload                                                   |
+| Supabase        | `sb:<supabase uuid>`       | Supabase UUID        | `public.profiles.name`, `public.users.name`, metadata, then email prefix |
+| Explicitly linked | `lnk:<link id>`          | Supabase UUID        | the verified credential that made the request                            |
+| Anonymous       | none                       | `null`               | explicit public label only, never treated as a user                      |
 
 `/api/temple/auth` is the only place that exchanges Telegram `initData` for a
 session. It verifies the HMAC, freshness and user payload before signing the
@@ -59,7 +60,6 @@ HttpOnly `temple_session` cookie. No Google prompt is involved.
 | Absolution                      | `/absolution` (modal)                   | name field required for the local ceremony                                                                   | best-effort `POST /api/temple_logs` as an anonymous completion-only event           | server write allowlist in `/api/temple_logs`                         | never public                                                                   | trace rate limit 20/min/IP                                                                   | certificate stays in the browser; public trace contains no name, burden or confession text; legacy rows redacted on read                                                                                                                 | Works without Google                                                                                                                                                                                                                             | Works without sign-in; editable display name stays local                                                                                             | Works; public trace is always `Anonymous`                                                                                                                                                   |
 | Cast                            | `/cast` (modal)                         | disclosure precedes the first question; answers only; no account required                                    | `POST /api/cast`; optional `POST /api/cast/capture` with signed capture token       | `resolveTempleIdentity` in `/api/cast`                               | `tg:<id>` or `sb:<uuid>`; anonymous has none                                   | trace limiter as above; capture token is HMAC-bound to record id + creation time             | signed-in answers and every analysis stay in the private `casts` table; anonymous protocols do not retain raw answers; only the completed ritual appears in `temple_log`                                                                 | Participates without Google; verified Telegram name and no invented UUID                                                                                                                                                                         | Supabase user recorded with UUID/email                                                                                                               | Participates anonymously after seeing the disclosure                                                                                                                                        |
 | Tribute / Support               | `/tribute`, `/temple/support`           | amount validation is client-side for UX                                                                      | `POST /api/tribute/checkout`; `GET /api/tribute/verify`; `POST /api/stripe/webhook` | none by design: guest and signed-in donors use the same payment flow | none                                                                           | verify 30/min/IP; Stripe owns payment anti-abuse                                             | `tributes` writes only after server-side Stripe retrieval or verified webhook; `temple_log` TRIBUTE signal is server-only                                                                                                                | Opens the same hosted Stripe Checkout; no Google prompt                                                                                                                                                                                          | Same hosted Stripe Checkout                                                                                                                          | Same hosted Stripe Checkout; no registration                                                                                                                                                |
-| Shared group Vigil              | `/vigil` from a Telegram group          | none                                                                                                         | `POST /api/telegram/group-vigil` (`join` / `leave` / `status`)                      | `verifyGroupVigilContext` from signed `initData`                     | Telegram group id + signed `chat_instance`; participant is Telegram numeric id | 30/min/IP                                                                                    | `telegram_group_vigil_*` private (RLS on, no policies, service role only)                                                                                                                                                                | Works only inside Telegram; group context is never taken from a client body field                                                                                                                                                                | Not available                                                                                                                                        | Not available (no Telegram group context)                                                                                                                                                   |
 | Whisper capture                 | `/temple/whispers`                      | owner UI                                                                                                     | `POST /api/whispers`; `POST /api/whispers/reply`                                    | `requireAdminFromRequest`                                            | Supabase admin UUID or allowlisted Telegram admin                              | 10/min and 20/min/IP                                                                         | `whispers` private; service role only                                                                                                                                                                                                    | Allowlisted Telegram admin only                                                                                                                                                                                                                  | Supabase admin only                                                                                                                                  | Rejected 401                                                                                                                                                                                |
 | Live Heart share                | `/liveheart`                            | none                                                                                                         | `POST /api/liveheart/save`                                                          | none: this creates a public share, not an identity action            | none                                                                           | 20/hour/IP                                                                                   | `liveheart_shares` private (RLS on, no Data API grants); service role only                                                                                                                                                               | Works                                                                                                                                                                                                                                            | Works                                                                                                                                                | Works                                                                                                                                                                                       |
 
@@ -82,7 +82,8 @@ types cannot be written through that public trace endpoint.
 | `/api/temple_logs`          | POST   | Public trace; a verified identity overrides the body author, but grants nothing           |
 | `/api/temple/analytics`     | POST   | Public privacy-safe page/ritual-navigation beacon; completion is rejected                 |
 | `/api/temple/analytics`     | GET    | Admin (`requireAdminFromRequest`); aggregate-only report                                  |
-| `/api/telegram/group-vigil` | POST   | Verified Telegram `initData` with signed group context                                    |
+| `/api/temple/identity/link` | POST   | Requires fresh signed Telegram `initData` **and** a valid Supabase Auth token              |
+| `/api/cron/vigil-outbox`    | GET    | `CRON_SECRET` bearer; retries due anonymous Vigil announcements                           |
 | `/api/tribute/checkout`     | POST   | Public payment initiation; server validates amount/currency                               |
 | `/api/tribute/verify`       | GET    | Public; confirms only a paid Stripe session                                               |
 | `/api/stripe/webhook`       | POST   | Stripe signature verification                                                             |
@@ -92,21 +93,29 @@ types cannot be written through that public trace endpoint.
 
 ## 5. Cooldown semantics decision
 
-The Vigil cooldown key is the namespaced identity (`tg:<id>` or `sb:<uuid>`).
-Telegram and Supabase records are deliberately not merged, so a person who can
-present both identities has two independent 24-hour windows. This is an
-explicit decision, not an accidental bypass:
+The default Vigil cooldown key is the namespaced credential identity
+(`tg:<id>` or `sb:<uuid>`). Telegram and Supabase records are never merged by
+email, username or display name. A person who explicitly links both identities
+through `POST /api/temple/identity/link` uses one canonical `lnk:<link id>`
+cooldown; until that explicit proof is supplied, the two namespaces have two
+independent 24-hour windows. This is an explicit decision, not an accidental
+bypass:
 
-- merging by email/username would violate the identity policy and would let an
-  attacker claim another person's cooldown;
+- automatic merging by email/username would violate the identity policy and
+  would let an attacker claim another person's cooldown;
+- linking requires fresh HMAC-signed Telegram `initData` and a valid Supabase
+  Auth token in the same confirmed request; body-supplied ids are ignored;
+- linking seeds the canonical cooldown from the later legacy timestamp, and
+  unlinking carries it back to both legacy keys, so link/unlink/relink cannot
+  grant an extra spark;
 - the server also applies a per-IP rate limit (20 claims/minute) as a separate
   anti-abuse layer;
 - a single identity cannot bypass its own 24-hour window: the conditional
   `UPDATE ... WHERE last_spark_at <= now() - 24h` is atomic, and concurrent
   requests produce exactly one successful claim.
 
-Changing this decision later requires a product-level identity-linking flow,
-not an implicit lookup by display name or email.
+All Vigil entry points target the one canonical heart `vigil_hearts.id = 1`.
+There are no group-scoped, per-entry or per-chat counters.
 
 ## 6. Exceptions and their justification
 
@@ -115,7 +124,6 @@ not an implicit lookup by display name or email.
 | Calm, Let It Go, Absolution trace writes                              | The ritual itself is local; the trace is a public, best-effort chronicle. It changes no ownership, payment or private record. A verified name is used when available, but an anonymous label grants nothing.       |
 | Cast without an account                                               | Cast is intentionally open. When a credential is supplied it is verified and recorded; an invalid credential is ignored rather than converted into a privileged identity.                                          |
 | Tribute checkout                                                      | The product requirement is a guest donation. Identity is not needed to pay; payment truth comes only from Stripe server retrieval/webhook, never from the browser.                                                 |
-| Shared group Vigil                                                    | Available only from a signed Telegram group launch; the browser has no group context, so there is no alternate identity to accept.                                                                                 |
 | Legacy `POST /api/temple/log` and `POST /api/absolution/save-receipt` | Not called by any current ritual UI. They remain public utilities and are not used for ownership or payment. They should be removed or guarded in a separate cleanup, not silently given a new auth contract here. |
 
 ## 7. Payment invariants

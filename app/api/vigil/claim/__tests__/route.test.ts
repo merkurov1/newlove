@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 const mockIdentity = jest.fn();
 const mockClaim = jest.fn();
 const mockStatus = jest.fn();
-const mockChannelPost = jest.fn();
+const mockNotify = jest.fn();
 
 jest.mock('@/lib/vigil/identity', () => ({
   resolveVigilIdentity: (...args: unknown[]) => mockIdentity(...args),
@@ -16,8 +16,8 @@ jest.mock('@/lib/vigil/claim', () => ({
   getVigilSparkStatus: (...args: unknown[]) => mockStatus(...args),
 }));
 
-jest.mock('@/lib/vigil/channelPost', () => ({
-  publishVigilChannelPost: (...args: unknown[]) => mockChannelPost(...args),
+jest.mock('@/lib/vigil/channelNotification', () => ({
+  notifyVigilChannelSpark: (...args: unknown[]) => mockNotify(...args),
 }));
 
 jest.mock('@supabase/supabase-js', () => ({
@@ -66,10 +66,11 @@ beforeEach(() => {
     allowed: true,
     lastSparkAt: '2026-11-04T12:00:00.000Z',
   });
-  mockChannelPost.mockResolvedValue({
+  mockNotify.mockResolvedValue({
     ok: true,
-    messageId: 42,
-    chatId: -1001,
+    eventKey: 'event-key',
+    delivered: true,
+    durable: true,
   });
 });
 
@@ -81,7 +82,7 @@ describe('/api/vigil/claim', () => {
 
     expect(response.status).toBe(401);
     expect(mockClaim).not.toHaveBeenCalled();
-    expect(mockChannelPost).not.toHaveBeenCalled();
+    expect(mockNotify).not.toHaveBeenCalled();
   });
 
   it('returns 429 with the server-calculated remaining time', async () => {
@@ -102,7 +103,7 @@ describe('/api/vigil/claim', () => {
       remainingMs: 23 * 60 * 60 * 1000,
       remainingLabel: '23h',
     });
-    expect(mockChannelPost).not.toHaveBeenCalled();
+    expect(mockNotify).not.toHaveBeenCalled();
   });
 
   it('returns the verified identity result and never trusts a client name', async () => {
@@ -120,30 +121,34 @@ describe('/api/vigil/claim', () => {
       null,
       false
     );
-    expect(mockChannelPost).toHaveBeenCalledTimes(1);
+    expect(mockNotify).toHaveBeenCalledWith(expect.anything(), {
+      identityKey: identity.key,
+      sparkAt: '2026-11-04T12:00:00.000Z',
+    });
+    expect(mockNotify).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps the Vigil successful when the channel post fails', async () => {
-    mockChannelPost.mockRejectedValueOnce(new Error('Telegram unavailable'));
+  it('keeps the Vigil successful when the channel announcement fails', async () => {
+    mockNotify.mockRejectedValueOnce(new Error('Telegram unavailable'));
 
     const response = await POST(makeRequest());
     const payload = (await response.json()) as Record<string, unknown>;
 
     expect(response.status).toBe(200);
     expect(payload.ok).toBe(true);
-    expect(mockChannelPost).toHaveBeenCalledTimes(1);
+    expect(mockNotify).toHaveBeenCalledTimes(1);
   });
 
-  it('sends no channel post when the claim fails before committing', async () => {
+  it('sends no channel announcement when the claim fails before committing', async () => {
     mockClaim.mockRejectedValueOnce(new Error('database unavailable'));
 
     const response = await POST(makeRequest());
 
     expect(response.status).toBe(503);
-    expect(mockChannelPost).not.toHaveBeenCalled();
+    expect(mockNotify).not.toHaveBeenCalled();
   });
 
-  it('sends no second channel post for a duplicate request', async () => {
+  it('sends no second channel announcement for a duplicate request', async () => {
     mockClaim.mockResolvedValueOnce({
       allowed: true,
       lastSparkAt: '2026-11-04T12:00:00.000Z',
@@ -157,7 +162,7 @@ describe('/api/vigil/claim', () => {
 
     expect((await POST(makeRequest())).status).toBe(200);
     expect((await POST(makeRequest())).status).toBe(429);
-    expect(mockChannelPost).toHaveBeenCalledTimes(1);
+    expect(mockNotify).toHaveBeenCalledTimes(1);
   });
 
   it('passes explicit public-name consent to the claim writer', async () => {
@@ -198,14 +203,14 @@ describe('/api/vigil/claim', () => {
     );
   });
 
-  it('accepts heart ids above the removed five-heart product cap', async () => {
+  it('always claims the one canonical heart even when a client sends another id', async () => {
     const response = await POST(makeRequest({ id: 6 }));
 
     expect(response.status).toBe(200);
     expect(mockClaim).toHaveBeenCalledWith(
       expect.anything(),
       identity,
-      6,
+      1,
       null,
       false
     );

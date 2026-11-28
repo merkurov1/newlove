@@ -27,7 +27,6 @@ where n.nspname = 'public'
   and (
     c.relname like 'temple%'
     or c.relname like 'vigil%'
-    or c.relname like 'telegram_group_vigil%'
   )
 order by c.relname;
 

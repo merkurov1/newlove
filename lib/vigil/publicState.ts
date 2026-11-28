@@ -4,6 +4,7 @@ import {
   EMPTY_VIGIL_METRICS,
   buildVigilMetrics,
 } from '@/lib/vigil/analytics';
+import { VIGIL_CANONICAL_HEART_ID } from '@/lib/vigil/heart';
 import {
   globalFlameExpiresAt,
   globalFlameRemainingMs,
@@ -16,7 +17,6 @@ import {
 
 assertServerOnly('lib/vigil/publicState');
 
-const FLAME_ID = 1;
 const METRICS_VIEW = 'vigil_spark_metrics';
 
 type CountResult = {
@@ -58,7 +58,7 @@ export async function getVigilPublicState(
     supabaseAdmin
       .from('vigil_hearts')
       .select('last_lit_at')
-      .eq('id', FLAME_ID)
+      .eq('id', VIGIL_CANONICAL_HEART_ID)
       .maybeSingle() as unknown as Promise<FlameResult>,
     supabaseAdmin
       .from(METRICS_VIEW)

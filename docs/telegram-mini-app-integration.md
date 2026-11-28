@@ -14,7 +14,6 @@ added.
 | Stories | `WebApp.shareToStory` + HTTPS media (Temple heart asset or published Flow card) | Prepared message → Telegram share link → `navigator.share` → copy |
 | `shareMessage` | Bot API 8.0+ `savePreparedInlineMessage` and a server bot token (`PIERROT_BOT_TOKEN`, `OSIRIS_BOT_TOKEN` or `TELEGRAM_BOT_TOKEN`) | Telegram share deep link, native share, copy canonical URL |
 | Add to Home Screen | `checkHomeScreenStatus` + `addToHomeScreen` | Prompt is not shown |
-| Shared Vigil | Group launch where Bot API supplies HMAC-signed `chat_type` + `chat_instance` in raw `initData` | UI reports “available in group chats”; server refuses to bind |
 
 `savePreparedInlineMessage` must be allowed for the production bot. If the bot
 or token cannot call it, `/api/telegram/share/prepared` returns 503 and the
@@ -26,11 +25,12 @@ client falls back; no prepared id is fabricated.
 - `initDataUnsafe` is only used for the `start_param` hint and Telegram display
   name. `start_param` is resolved through a typed allowlist in
   `lib/telegram/miniAppRoutes.ts`.
-- A client-supplied `chat_instance`/`chat_type` is ignored. The Shared Vigil
-  route derives the group from the signed `initData` payload only.
-- Group participation is stored in private service-role tables
-  (`migrations/2026-11-24_telegram_group_vigil.sql`, RLS enabled, no anon
-  grants) and never changes `vigil_hearts`/public supporter totals.
+- `chat_instance` / `chat_type` are parsed only as general Telegram context for
+  authentication/presentation. They are never a Vigil identity, scope or
+  counter. A client-supplied chat context is never trusted for a mutation.
+- There is no Shared/group Vigil: no join/leave/status route, no
+  `telegram_group_vigil_*` tables and no group-scoped supporter count. All
+  entry points use the one canonical Temple heart and `/api/vigil/state`.
 - Share payloads contain only published canonical URLs and public titles.
 
 ## Before / after

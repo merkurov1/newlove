@@ -12,10 +12,10 @@ import {
   vigilCooldownMessage,
 } from '@/lib/vigil/cooldown';
 import { resolveVigilFlame } from '@/lib/vigil/flame';
+import { VIGIL_CANONICAL_HEART_ID } from '@/lib/vigil/heart';
 import { useVigilSupporters } from '@/hooks/useVigilSupporters';
 import { hapticNotification } from '@/lib/telegram/webApp';
 
-const FLAME_ID = 1;
 const CLOCK_REFRESH_MS = 30_000;
 const CLAIM_TIMEOUT_MS = 20_000;
 const TOKEN_READ_TIMEOUT_MS = 8_000;
@@ -196,7 +196,7 @@ export function useVigilController() {
         // Only public-safe columns are readable by anon/authenticated. owner_id
         // and intention are private and never selected here.
         .select('id, owner_name, last_lit_at')
-        .eq('id', FLAME_ID)
+        .eq('id', VIGIL_CANONICAL_HEART_ID)
         .maybeSingle();
 
       if (error) {
@@ -576,7 +576,7 @@ export function useVigilController() {
                 'Content-Type': 'application/json',
                 ...(token ? { Authorization: `Bearer ${token}` } : {}),
               },
-              body: JSON.stringify({ id: FLAME_ID }),
+              body: JSON.stringify({ id: VIGIL_CANONICAL_HEART_ID }),
             });
 
             const payload = await response.json().catch(() => null);
@@ -670,7 +670,7 @@ export function useVigilController() {
 
         setFlameData((current) => ({
           ...(current ?? {
-            id: FLAME_ID,
+            id: VIGIL_CANONICAL_HEART_ID,
             owner_name: null,
             last_lit_at: null,
           }),
