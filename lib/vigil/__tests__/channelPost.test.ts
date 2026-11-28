@@ -6,10 +6,13 @@ import {
   VIGIL_CHANNEL_DESTINATION,
   VIGIL_CHANNEL_LINK_LABEL,
   VIGIL_CHANNEL_MESSAGE,
+  VIGIL_CHANNEL_TOTAL_PREFIX,
+  buildVigilChannelMessage,
   buildVigilChannelPost,
   getVigilChannelDestination,
   publishVigilChannelPost,
 } from '../channelPost';
+import { resolveTelegramStartParam } from '@/lib/telegram/miniAppRoutes';
 
 const originalEnv = { ...process.env };
 
@@ -55,6 +58,8 @@ beforeEach(() => {
   delete process.env.TEMPLE_BOT_TOKEN;
   delete process.env.TEMPLE_CHANNEL_ID;
   delete process.env.HEART_AND_ANGEL_CHANNEL_ID;
+  delete process.env.TEMPLE_BOT_USERNAME;
+  delete process.env.TELEGRAM_TEMPLE_BOT_USERNAME;
   delete process.env.NEXT_PUBLIC_APP_URL;
   delete process.env.NEXT_PUBLIC_SITE_URL;
 });
@@ -65,29 +70,56 @@ afterEach(() => {
 });
 
 describe('Vigil channel post', () => {
-  it('builds one short anonymous post that opens the Telegram bot', () => {
-    expect(VIGIL_CHANNEL_DESTINATION).toBe('https://t.me/Love_Temple_bot?profile');
-    expect(buildVigilChannelPost('https://www.merkurov.love/')).toBe(
-      `${VIGIL_CHANNEL_MESSAGE}\n\n<a href="https://t.me/Love_Temple_bot?profile">${VIGIL_CHANNEL_LINK_LABEL}</a>`
+  it('uses the exact copy with the dynamic authoritative total', () => {
+    expect(buildVigilChannelMessage(137)).toBe('Зажгли ещё одно сердечко. ❤️\nВсего сейчас — 137');
+    expect(buildVigilChannelMessage(138)).toBe(
+      `${VIGIL_CHANNEL_MESSAGE}\n${VIGIL_CHANNEL_TOTAL_PREFIX}138`
     );
-    expect(getVigilChannelDestination()).toBe('https://t.me/Love_Temple_bot?profile');
+    expect(buildVigilChannelMessage(0)).toBe('Зажгли ещё одно сердечко. ❤️\nВсего сейчас — 0');
+  });
+
+  it('builds one short anonymous post that opens the Temple inside the Mini App', () => {
+    expect(VIGIL_CHANNEL_DESTINATION).toBe('https://t.me/Love_Temple_bot/temple?startapp=temple');
+    expect(buildVigilChannelPost(137, 'https://www.merkurov.love/')).toBe(
+      `${buildVigilChannelMessage(137)}\n\n<a href="https://t.me/Love_Temple_bot/temple?startapp=temple">${VIGIL_CHANNEL_LINK_LABEL}</a>`
+    );
+    expect(getVigilChannelDestination()).toBe(
+      'https://t.me/Love_Temple_bot/temple?startapp=temple'
+    );
 
     const destination = new URL(getVigilChannelDestination());
     expect(destination.protocol).toBe('https:');
     expect(destination.hostname).toBe('t.me');
-    expect(destination.pathname).toBe('/Love_Temple_bot');
-    expect(destination.search).toBe('?profile');
+    expect(destination.pathname).toBe('/Love_Temple_bot/temple');
+
+    const startParam = destination.searchParams.get('startapp');
+    expect(startParam).toBe('temple');
+    // The same allowlist the Mini App shell uses resolves this to /temple.
+    expect(resolveTelegramStartParam(startParam)).toBe('/temple');
   });
 
-  it('always opens the bot instead of a site page, even when a site URL is configured', () => {
+  it('always opens the Temple route instead of the bot chat', () => {
     process.env.NEXT_PUBLIC_APP_URL = 'https://staging.example.test';
 
-    const post = buildVigilChannelPost('https://staging.example.test');
+    const post = buildVigilChannelPost(7, 'https://staging.example.test');
 
-    expect(post).toContain('href="https://t.me/Love_Temple_bot?profile"');
+    expect(post).toContain('href="https://t.me/Love_Temple_bot/temple?startapp=temple"');
     expect(post).not.toContain('href="https://t.me/Love_Temple_bot"');
-    expect(post).not.toContain('/temple');
+    expect(post).not.toContain('?profile');
+    expect(post).not.toContain('merkurov.love/temple');
     expect(post).not.toContain('staging.example.test');
+  });
+
+  it('accepts a configured Temple bot username but never guesses one', () => {
+    process.env.TEMPLE_BOT_USERNAME = '@Love_Temple_bot';
+
+    expect(getVigilChannelDestination()).toBe(
+      'https://t.me/Love_Temple_bot/temple?startapp=temple'
+    );
+
+    process.env.TEMPLE_BOT_USERNAME = 'not a username';
+
+    expect(getVigilChannelDestination()).toBe(VIGIL_CHANNEL_DESTINATION);
   });
 
   it('sends through the Temple bot to the Heart & Angel channel', async () => {
@@ -100,6 +132,7 @@ describe('Vigil channel post', () => {
       fetch: fetcher,
       token: 'temple-token',
       channelId: '@heartandangel',
+      total: 137,
     });
 
     expect(result).toEqual({ ok: true, messageId: 42, chatId: -1001 });
@@ -107,11 +140,14 @@ describe('Vigil channel post', () => {
     expect(calls[0].url).toBe('https://api.telegram.org/bottemple-token/sendMessage');
     expect(calls[0].body).toEqual({
       chat_id: '@heartandangel',
-      text: buildVigilChannelPost(),
+      text: buildVigilChannelPost(137),
       parse_mode: 'HTML',
       link_preview_options: { is_disabled: true },
     });
-    expect(calls[0].body.text).toContain('href="https://t.me/Love_Temple_bot?profile"');
+    expect(calls[0].body.text).toContain('Всего сейчас — 137');
+    expect(calls[0].body.text).toContain(
+      'href="https://t.me/Love_Temple_bot/temple?startapp=temple"'
+    );
     expect(calls[0].body.text).not.toContain('href="https://t.me/Love_Temple_bot"');
     expect(calls[0].body.text).not.toContain('Anna');
     expect(calls[0].body.text).not.toContain('intention');
@@ -124,9 +160,24 @@ describe('Vigil channel post', () => {
       fetch: fetcher,
       token: '',
       channelId: '@heartandangel',
+      total: 3,
     });
 
     expect(result).toEqual({ ok: false, reason: 'not_configured' });
+    expect(calls).toHaveLength(0);
+  });
+
+  it('does not send a guessed total', async () => {
+    const { calls, fetcher } = installFetch(() => ({ ok: true }));
+
+    const result = await publishVigilChannelPost({
+      fetch: fetcher,
+      token: 'temple-token',
+      channelId: '@heartandangel',
+      total: Number.NaN,
+    });
+
+    expect(result).toEqual({ ok: false, reason: 'request_failed' });
     expect(calls).toHaveLength(0);
   });
 
@@ -140,6 +191,7 @@ describe('Vigil channel post', () => {
       fetch: fetcher,
       token: 'temple-token',
       channelId: '@heartandangel',
+      total: 12,
     });
 
     expect(result).toEqual({ ok: false, reason: 'request_failed' });
@@ -155,10 +207,11 @@ describe('Vigil channel post', () => {
       result: { message_id: 7, chat: { id: -1002 } },
     }));
 
-    const result = await publishVigilChannelPost({ fetch: fetcher });
+    const result = await publishVigilChannelPost({ fetch: fetcher, total: 21 });
 
     expect(result).toEqual({ ok: true, messageId: 7, chatId: -1002 });
     expect(calls[0].url).toBe('https://api.telegram.org/botenv-temple-token/sendMessage');
     expect(calls[0].body.chat_id).toBe('@env-channel');
+    expect(calls[0].body.text).toContain('Всего сейчас — 21');
   });
 });

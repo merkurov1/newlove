@@ -151,7 +151,6 @@ created_at, updated_at` to `anon`/`authenticated` and removes the raw heart row
 from the public Realtime publication. The public-safe
 `temple_chronicle_signals` stream remains the realtime hint.
 
-
 ## Telegram channel outbox
 
 `migrations/2026-11-28_vigil_channel_outbox.sql` adds a private, service-role
@@ -164,8 +163,34 @@ committed before the outbox is touched, so no Telegram failure rolls it back.
 `/api/cron/vigil-outbox` (scheduled every five minutes) retries due events. If
 the outbox migration has not been applied yet, the claim route deliberately
 keeps the previous single best-effort `publishVigilChannelPost` call. The
-existing channel id, anonymous copy and
-`https://t.me/Love_Temple_bot?profile` link are unchanged.
+existing channel id and anonymous copy are preserved. The announcement now
+includes the authoritative live total on a second line:
+
+```
+Зажгли ещё одно сердечко. ❤️
+Всего сейчас — {TOTAL}
+```
+
+`TOTAL` is read immediately before the Telegram call from
+`vigil_spark_metrics.lifetime_total`, falling back to the singleton
+`vigil_spark_stats.lifetime_total` and then to the committed canonical
+`VIGIL`/`VIGIL_SPARK` log count before the additive metrics migration exists.
+The browser never supplies it. If no authoritative source is readable the
+event stays pending; the code never invents a number.
+
+The `Открыть храм` link is
+`https://t.me/Love_Temple_bot/temple?startapp=temple`, not the bot chat. The
+`/temple` segment is the BotFather direct-link short name: the public page
+`https://t.me/Love_Temple_bot/temple` resolves to
+`tg://resolve?domain=Love_Temple_bot&appname=temple` and shows **Open App**,
+which proves Telegram recognises the named Temple Mini App. The
+`startapp=temple` parameter is kept as well, and the same allowlist in
+`lib/telegram/miniAppRoutes.ts` that the Mini App shell uses resolves it to
+`/temple`, so the Temple screen opens directly even if the named app's
+configured entry URL is a different page. The link is built by
+`buildTelegramMiniAppDirectUrl`, which rejects an unsafe bot username, short
+name or path and falls back to the fixed documented route rather than the bot
+chat.
 
 The unit tests cover:
 
@@ -176,6 +201,13 @@ The unit tests cover:
 - fallback behaviour when the outbox migration is absent.
 
 ## Production E2E status
+
+The public preview `https://t.me/s/heartandangel` was checked on 2026-11-28
+without a bot token. It shows that channel delivery is working (heart posts on
+2026-11-26 through 2026-11-28), but the deployed posts still have the old copy
+(no `Всего сейчас — …`) and the old `?profile` bot-chat link. The new copy and
+direct Mini App link therefore need a normal deployment; they cannot be
+observed in production before that deploy.
 
 The repository work verifies the code paths with unit/integration tests and a
 production build. A real production E2E run was **not** executed in this

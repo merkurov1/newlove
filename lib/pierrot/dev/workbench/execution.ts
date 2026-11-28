@@ -494,6 +494,30 @@ function normalizeFiles(value: unknown): string[] {
   ].slice(0, MAX_FILES);
 }
 
+/**
+ * One completion notification per attempt, regardless of task priority.
+ *
+ * The event key is stable for the attempt. `notifyDevOwner` claims that key
+ * before the Telegram call and marks it sent afterwards, so a duplicate
+ * completion delivery or a later outbox retry cannot send a second message,
+ * while a failed send releases the claim for a genuine retry.
+ */
+async function notifyTaskCompleted(
+  task: DevWorkbenchTask,
+  attempt: DevAttempt,
+  attemptId: string
+): Promise<void> {
+  await notifyDevOwner({
+    eventKey: `task-completed:${task.id}:${attemptId}`,
+    title: 'Pierrot Dev · task completed',
+    lines: [
+      task.title,
+      `Attempt ${attempt.attemptNumber} finished and was handed to review.`,
+    ],
+    url: task.pullRequests.slice(-1)[0] || null,
+  }).catch(() => {});
+}
+
 /** Complete an attempt and move the task to review. Never sets verified. */
 export async function completeAttempt(
   workerId: string,
@@ -505,7 +529,20 @@ export async function completeAttempt(
   if (attempt.status === 'completed') {
     const existingTask = await getTaskRowUnscoped(attempt.taskId);
     if (existingTask) {
-      await ensurePullRequest({ task: existingTask, attempt, workerId });
+      // The attempt is already terminal. A PR read/create failure must not stop
+      // the completion notification: the claim key makes the send idempotent,
+      // so a later successful retry cannot announce it twice.
+      let pullRequestError: unknown = null;
+      try {
+        await ensurePullRequest({ task: existingTask, attempt, workerId });
+      } catch (error) {
+        pullRequestError = error;
+      }
+      const completedTask = await getTaskRowUnscoped(attempt.taskId);
+      if (completedTask) {
+        await notifyTaskCompleted(completedTask, attempt, attemptId);
+      }
+      if (pullRequestError) throw pullRequestError;
     }
     return {
       attempt: (await getAttempt(attemptId)) || attempt,
@@ -648,23 +685,24 @@ export async function completeAttempt(
   // the helper is safe to call again to repair a crash between the attempt and
   // the pull request.
   if (task) {
-    await ensurePullRequest({
-      task: (await getTaskRowUnscoped(task.id)) || task,
-      attempt: updatedAttempt,
-      workerId,
-    });
-    const completedTask = await getTaskRowUnscoped(task.id);
-    if (completedTask && completedTask.priority >= 10) {
-      await notifyDevOwner({
-        eventKey: `task-completed:${completedTask.id}:${attemptId}`,
-        title: 'Pierrot Dev · important task completed',
-        lines: [
-          completedTask.title,
-          `Attempt ${attempt.attemptNumber} finished and was handed to review.`,
-        ],
-        url: completedTask.pullRequests.slice(-1)[0] || null,
-      }).catch(() => {});
+    // The attempt/task terminal write is already committed above. Notify even
+    // when PR reconciliation fails; the notification claim is idempotent and a
+    // retried completion therefore still sends exactly once.
+    let pullRequestError: unknown = null;
+    try {
+      await ensurePullRequest({
+        task: (await getTaskRowUnscoped(task.id)) || task,
+        attempt: updatedAttempt,
+        workerId,
+      });
+    } catch (error) {
+      pullRequestError = error;
     }
+    const completedTask = await getTaskRowUnscoped(task.id);
+    if (completedTask) {
+      await notifyTaskCompleted(completedTask, updatedAttempt, attemptId);
+    }
+    if (pullRequestError) throw pullRequestError;
   }
 
   return { attempt: (await getAttempt(attemptId)) || updatedAttempt, task };

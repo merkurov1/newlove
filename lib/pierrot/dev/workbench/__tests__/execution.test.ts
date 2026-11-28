@@ -46,6 +46,9 @@ jest.mock('../../repositories', () => ({
 
 jest.mock('../prompt', () => ({ buildExecutionPrompt: jest.fn() }));
 jest.mock('../evidence', () => ({ collectAttemptEvidence: jest.fn() }));
+jest.mock('../notifications', () => ({
+  notifyDevOwner: jest.fn(async () => true),
+}));
 jest.mock('../github', () => ({
   createPullRequestForAttempt: jest.fn(),
   findPullRequestForBranch: jest.fn(),
@@ -57,6 +60,7 @@ jest.mock('../github', () => ({
 
 import * as store from '../store';
 import * as github from '../github';
+import * as notifications from '../notifications';
 import {
   approveTask,
   attemptExecutor,
@@ -486,6 +490,69 @@ describe('authoritative pull request lifecycle', () => {
             baseRef: 'main',
           }),
         }),
+      })
+    );
+  });
+
+  it('notifies the owner for every completed task regardless of priority', async () => {
+    const prUrl = 'https://github.com/merkurov1/newlove/pull/108';
+    asMock(store.getTaskRowUnscoped).mockResolvedValue(taskWithPr([prUrl]));
+    asMock(github.getPullRequestStatus).mockResolvedValue({
+      number: 108,
+      url: prUrl,
+      state: 'open',
+      merged: false,
+      mergeable: true,
+      mergeableState: 'clean',
+      headSha: 'b'.repeat(40),
+      headBranch: 'pierrot/dev/task/0',
+      baseBranch: 'main',
+      baseSha: 'c'.repeat(40),
+      mergeCommitSha: null,
+      mergedAt: null,
+      createdAt: null,
+      updatedAt: null,
+    });
+
+    await completeAttempt(attempt.workerId, attempt.id, {
+      exitCode: 0,
+      headSha,
+      changedFiles: ['app/temple/page.tsx'],
+      summary: 'Temple updated',
+    });
+
+    expect(notifications.notifyDevOwner).toHaveBeenCalledTimes(1);
+    expect(notifications.notifyDevOwner).toHaveBeenCalledWith({
+      eventKey: `task-completed:${task.id}:${attempt.id}`,
+      title: 'Pierrot Dev · task completed',
+      lines: [
+        taskWithPr([prUrl]).title,
+        `Attempt ${attempt.attemptNumber} finished and was handed to review.`,
+      ],
+      url: prUrl,
+    });
+  });
+
+  it('notifies the owner even when PR reconciliation fails after completion', async () => {
+    asMock(store.getTaskRowUnscoped).mockResolvedValue(taskWithPr([]));
+    // An uncaught history read failure happens before the recovered creation
+    // path, so it propagates after the notification is attempted.
+    asMock(github.findPullRequestForBranch).mockRejectedValue(new Error('GitHub unavailable'));
+
+    await expect(
+      completeAttempt(attempt.workerId, attempt.id, {
+        exitCode: 0,
+        headSha,
+        changedFiles: ['app/temple/page.tsx'],
+        summary: 'Temple updated',
+      })
+    ).rejects.toThrow('GitHub unavailable');
+
+    expect(notifications.notifyDevOwner).toHaveBeenCalledTimes(1);
+    expect(notifications.notifyDevOwner).toHaveBeenCalledWith(
+      expect.objectContaining({
+        eventKey: `task-completed:${task.id}:${attempt.id}`,
+        title: 'Pierrot Dev · task completed',
       })
     );
   });
