@@ -336,6 +336,29 @@ test.describe('Telegram navigation — Flow', () => {
     expect(await page.locator('body').evaluate((element) => element.style.overflow)).toBe('');
   });
 
+  test('390px: Pierrot trigger is a compact avatar with a 44px hit area', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+
+    await openFlow(page);
+
+    const trigger = page.getByRole('button', { name: 'Open Pierrot' });
+    const avatar = trigger.locator('img');
+
+    await expect(avatar).toBeVisible();
+    await expect(avatar).toHaveAttribute('src', '/pierrot/pierrot-avatar-512.jpg');
+
+    const box = await trigger.boundingBox();
+
+    expect(box).not.toBeNull();
+    expect(box!.width).toBeGreaterThanOrEqual(44);
+    expect(box!.height).toBeGreaterThanOrEqual(44);
+
+    await expect(trigger).toHaveAccessibleName('Open Pierrot');
+
+    await trigger.focus();
+    await expect(trigger).toBeFocused();
+  });
+
   test('Flow detail route keeps the editorial index active', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await installTelegram(page);

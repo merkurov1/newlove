@@ -715,7 +715,10 @@ body.telegram-app .temple-screen {
 .telegram-pierrot-trigger {
   right: auto;
   left: calc(0.75rem + max(env(safe-area-inset-left), var(--tg-safe-area-left, 0px)));
-  gap: 0.5rem;
+  width: 44px;
+  height: 44px;
+  gap: 0;
+  padding: 3px;
   border-color: rgba(251, 191, 36, 0.38);
   border-radius: 999px;
   background: rgba(24, 21, 18, 0.88);
@@ -724,6 +727,22 @@ body.telegram-app .temple-screen {
 
   -webkit-backdrop-filter: blur(18px);
   backdrop-filter: blur(18px);
+}
+
+.telegram-pierrot-trigger__avatar {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.telegram-pierrot-trigger__fallback {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: normal;
+  text-transform: none;
 }
 
 .telegram-pierrot-trigger:focus-visible {

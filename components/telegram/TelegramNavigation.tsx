@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { usePierrot } from '@/components/pierrot/PierrotContext';
+import { PIERROT_AVATAR_SRC } from '@/lib/pierrot/config';
 import { registerTelegramBackHandler } from '@/lib/telegram/backHandler';
 import { hapticSelection } from '@/lib/telegram/webApp';
 import {
@@ -216,6 +217,9 @@ export default function TelegramNavigation() {
   const pathname = usePathname() || '';
   const { mode, hasUnread, toggleConversation } = usePierrot();
   const [isOpen, setIsOpen] = useState(false);
+  const [avatarFailed, setAvatarFailed] = useState(false);
+
+  const showAvatar = Boolean(PIERROT_AVATAR_SRC) && !avatarFailed;
 
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const panelRef = useRef<HTMLElement | null>(null);
@@ -315,11 +319,28 @@ export default function TelegramNavigation() {
         type="button"
         onClick={toggleConversation}
         aria-label={hasUnread ? 'Open Pierrot, new message' : 'Open Pierrot'}
+        aria-haspopup="dialog"
         title="Pierrot"
         className="telegram-nav-trigger telegram-pierrot-trigger"
       >
-        <span className="font-serif text-[15px] font-medium normal-case tracking-normal">P</span>
-        <span className="hidden sm:inline">Pierrot</span>
+        {showAvatar ? (
+          // Reuse the existing self-hosted portrait instead of adding a second
+          // visual identity for the same assistant.
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={PIERROT_AVATAR_SRC}
+            alt=""
+            aria-hidden="true"
+            width={36}
+            height={36}
+            onError={() => setAvatarFailed(true)}
+            className="telegram-pierrot-trigger__avatar"
+          />
+        ) : (
+          <span className="telegram-pierrot-trigger__fallback" aria-hidden="true">
+            P
+          </span>
+        )}
         {hasUnread && (
           <span
             aria-hidden="true"
