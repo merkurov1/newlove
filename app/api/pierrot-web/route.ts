@@ -105,6 +105,8 @@ import {
 } from '@/lib/pierrot/personalAssistant/identity';
 import { createServiceRolePersonalAssistantStore } from '@/lib/pierrot/personalAssistant/store';
 import { runPersonalAssistantTurn } from '@/lib/pierrot/personalAssistant/pipeline';
+import { createServiceRoleTelegramAssistantStore } from '@/lib/pierrot/telegram/store';
+import { runTelegramAssistantTurn } from '@/lib/pierrot/telegram/assistant';
 import {
   detectAssistantLanguage,
   personalAssistantErrorText,
@@ -517,7 +519,11 @@ export async function POST(req: Request) {
       internalSecret && req.headers.get('x-pierrot-internal') === internalSecret
     );
     const rateLimitKey = isInternalRequest
-      ? `tg:${req.headers.get('x-telegram-user-id') || 'unknown'}`
+      ? `tg:${
+          req.headers.get('x-telegram-sender-id') ||
+          req.headers.get('x-telegram-user-id') ||
+          'unknown'
+        }`
       : getClientIp(req);
 
     // The Telegram adapter calls this route server-to-server. Its users share
@@ -580,7 +586,10 @@ export async function POST(req: Request) {
     // message text and callback data never select this branch.
     const telegramSenderId = req.headers.get('x-telegram-sender-id');
 
-    if (isPersonalAssistantSenderId(telegramSenderId)) {
+    if (
+      isPersonalAssistantSenderId(telegramSenderId) &&
+      req.headers.get('x-telegram-assistant') !== '1'
+    ) {
       const assistantStartedAt = Date.now();
       const assistantCorrelationId = createAssistantCorrelationId({
         requestId: req.headers.get('x-pierrot-request-id'),
@@ -671,6 +680,153 @@ export async function POST(req: Request) {
             status: failure.httpStatus,
             headers: { 'Cache-Control': 'no-store' },
           }
+        );
+      }
+    }
+
+    // Multi-user Telegram assistant branch. The webhook supplies the sender,
+    // chat and scope only after verifying the Telegram update. This branch
+    // re-checks the internal secret and the header/scope consistency, never
+    // reads owner credentials and never reaches Brain, projects, analytics or
+    // the owner Media Archive.
+    if (
+      isInternalRequest &&
+      req.headers.get('x-telegram-assistant') === '1' &&
+      req.headers.get('x-telegram-update-authentic') === '1'
+    ) {
+      const assistantStartedAt = Date.now();
+      const assistantCorrelationId = createAssistantCorrelationId({
+        requestId: req.headers.get('x-pierrot-request-id'),
+      });
+      const senderRaw = req.headers.get('x-telegram-sender-id') || '';
+      const chatRaw = req.headers.get('x-telegram-chat-id') || '';
+      const chatType = req.headers.get('x-telegram-chat-type') || '';
+      const scopeKey = req.headers.get('x-telegram-scope-key') || '';
+      const senderId = /^\d{1,16}$/.test(senderRaw.trim()) ? Number(senderRaw.trim()) : null;
+      const chatId =
+        /^-?\d{1,16}$/.test(chatRaw.trim()) ? Number(chatRaw.trim()) : null;
+      const allowedChatTypes = new Set(['private', 'group', 'supergroup', 'channel']);
+      const validScope =
+        /^(?:private(?::t\d{1,16})?|group:-?\d{1,16}(?::t\d{1,16})?|inline:\d{1,16}|guest:-?\d{1,16})$/;
+      const scopeMatches =
+        Boolean(scopeKey) &&
+        validScope.test(scopeKey) &&
+        ((scopeKey.startsWith('private') &&
+          chatType === 'private' &&
+          chatId !== null &&
+          chatId === senderId) ||
+          (scopeKey.startsWith('group:') &&
+            (chatType === 'group' || chatType === 'supergroup') &&
+            chatId !== null &&
+            (scopeKey === `group:${chatId}` || scopeKey.startsWith(`group:${chatId}:t`))) ||
+          (scopeKey.startsWith('inline:') && scopeKey === `inline:${senderId}`) ||
+          (scopeKey.startsWith('guest:') && chatId !== null && scopeKey === `guest:${chatId}`));
+
+      const ownerCredentialPresent =
+        Boolean(req.headers.get('x-telegram-owner-id')) || rawMode === 'unframed';
+
+      if (
+        !senderId ||
+        chatId === null ||
+        !allowedChatTypes.has(chatType) ||
+        !scopeMatches ||
+        ownerCredentialPresent
+      ) {
+        return NextResponse.json(
+          { error: 'Not available.', code: 'UNAUTHORIZED', requestId: assistantCorrelationId },
+          { status: 403, headers: { 'Cache-Control': 'no-store' } }
+        );
+      }
+
+      const ephemeral = scopeKey.startsWith('inline:') || scopeKey.startsWith('guest:');
+      const store = ephemeral ? null : createServiceRoleTelegramAssistantStore();
+
+      if (!ephemeral && !store) {
+        return NextResponse.json(
+          {
+            error: personalAssistantErrorText(detectAssistantLanguage(trimmedMessage)),
+            code: 'AI_NOT_CONFIGURED',
+            requestId: assistantCorrelationId,
+          },
+          { status: 503, headers: { 'Cache-Control': 'no-store' } }
+        );
+      }
+
+      try {
+        const profile =
+          store && !ephemeral
+            ? await store.ensureProfile({
+                telegramUserId: senderId,
+                scopeKey,
+                displayName: null,
+              })
+            : null;
+        const assistantMessageId =
+          typeof rawUserMessageId === 'string' && isPierrotId(rawUserMessageId)
+            ? rawUserMessageId
+            : randomUUID();
+        const telegramContext =
+          context &&
+          typeof context === 'object' &&
+          context.telegram &&
+          typeof context.telegram === 'object' &&
+          typeof (context.telegram as { context?: unknown }).context === 'string'
+            ? (context.telegram as { context: string }).context.slice(0, 8_000)
+            : null;
+        const groupContext = Boolean(
+          context &&
+            typeof context === 'object' &&
+            context.telegram &&
+            typeof context.telegram === 'object' &&
+            (context.telegram as { group?: unknown }).group === true
+        );
+
+        const result = await runTelegramAssistantTurn({
+          profile,
+          message: trimmedMessage,
+          messageId: assistantMessageId,
+          store,
+          contextPrompt: telegramContext,
+          groupContext,
+        });
+
+        return NextResponse.json(
+          {
+            reply: result.reply,
+            rich: result.rich,
+            provider: result.provider,
+            model: result.model,
+            language: result.language,
+            web: result.searchedWeb,
+            requestId: assistantCorrelationId,
+            ephemeral,
+            memoryEnabled: profile?.memoryEnabled ?? false,
+          },
+          { headers: { 'Cache-Control': 'no-store' } }
+        );
+      } catch (error) {
+        const failure = classifyPierrotFailure(error);
+        const details = classifyAssistantFailure(error, { stage: 'generation' });
+
+        logAssistantRequest({
+          correlationId: assistantCorrelationId,
+          stage: 'generation',
+          outcome: 'failure',
+          durationMs: Date.now() - assistantStartedAt,
+          error,
+          details: { ...details, httpStatus: failure.httpStatus },
+        });
+
+        return NextResponse.json(
+          {
+            error: personalAssistantErrorText(
+              detectAssistantLanguage(trimmedMessage),
+              failure.code
+            ),
+            code: failure.code,
+            requestId: assistantCorrelationId,
+          },
+          { status: failure.httpStatus, headers: { 'Cache-Control': 'no-store' } }
         );
       }
     }
@@ -1461,6 +1617,7 @@ export async function POST(req: Request) {
     let transcriptWriteFailed = false;
     const startedAt = Date.now();
     const correlationId =
+      req.headers.get('x-pierrot-request-id') ||
       req.headers.get('x-request-id') ||
       req.headers.get('x-vercel-id') ||
       `pierrot-${startedAt.toString(36)}-${Math.random().toString(36).slice(2, 8)}`;

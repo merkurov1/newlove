@@ -43,10 +43,11 @@ function ownerId() {
 
 const PUBLIC_COMMANDS = [
   { command: 'start', description: 'Open Pierrot' },
-  { command: 'help', description: 'Show help and doors' },
-  { command: 'privacy', description: 'Manage transcript saving' },
-  { command: 'delete', description: 'Delete the saved transcript' },
-  { command: 'flow', description: 'Publish directly to Flow' },
+  { command: 'help', description: 'Show help and commands' },
+  { command: 'privacy', description: 'Memory and storage in this chat' },
+  { command: 'delete', description: 'Delete saved history and memory' },
+  { command: 'memory', description: 'What Pierrot remembers here' },
+  { command: 'flow', description: 'Publish directly to Flow (owner)' },
   { command: 'cancel', description: 'Leave the current Flow mode' },
 ];
 
@@ -81,6 +82,36 @@ async function api(method, payload) {
 async function main() {
   const owner = ownerId();
   const me = await api('getMe', {});
+
+  // Bot API 9.x settings. This enables inline and guest entry points while
+  // explicitly keeping Group Privacy Mode (can_read_all_group_messages=false)
+  // and private-chat topics. Settings that the current API server does not
+  // support are reported for manual BotFather configuration; they never abort
+  // the rest of the setup.
+  const settings = {
+    supports_inline_queries: true,
+    inline_query_placeholder: 'Ask Pierrot…',
+    supports_guest_queries: true,
+    can_join_groups: true,
+    // Never disable privacy mode. The bot only receives commands, mentions and
+    // replies in groups and never reads the whole group history.
+    can_read_all_group_messages: false,
+    has_topics_enabled: true,
+    allows_users_to_create_topics: true,
+    has_topic_sidebar: true,
+  };
+  let settingsApplied = false;
+
+  try {
+    await api('setMySettings', settings);
+    settingsApplied = true;
+  } catch (error) {
+    console.warn(
+      `setMySettings is not available on this Bot API server: ${
+        error instanceof Error ? error.message : 'unknown error'
+      }`
+    );
+  }
 
   await api('setMyDescription', {
     description: SHORT_DESCRIPTION,
@@ -120,8 +151,53 @@ async function main() {
     },
   });
 
+  let webhook = null;
+
+  try {
+    webhook = await api('getWebhookInfo', {});
+  } catch (error) {
+    console.warn(
+      `getWebhookInfo failed: ${error instanceof Error ? error.message : 'unknown error'}`
+    );
+  }
+
   console.log(`Bot: @${me.username}`);
+  console.log(
+    `Settings: inline=${Boolean(me.supports_inline_queries)} guest=${Boolean(
+      me.supports_guest_queries
+    )} can_join_groups=${Boolean(me.can_join_groups)} privacy_mode=${
+      me.can_read_all_group_messages === true ? 'OFF (WARNING)' : 'ON'
+    } topics=${Boolean(me.has_topics_enabled)} topic_sidebar=${Boolean(me.has_topic_sidebar)}`
+  );
+  console.log(
+    settingsApplied
+      ? 'Bot API settings applied (inline, guest, groups, private topics, privacy mode preserved).'
+      : 'Bot API settings were not applied; configure the same values in BotFather manually.'
+  );
   console.log('Menu Button configured. This script does not change the webhook.');
+
+  if (webhook) {
+    console.log(`Webhook: ${webhook.url || '(not registered)'}`);
+    console.log(`Pending updates: ${webhook.pending_update_count ?? 0}`);
+    console.log(
+      `Allowed updates: ${
+        Array.isArray(webhook.allowed_updates) && webhook.allowed_updates.length > 0
+          ? webhook.allowed_updates.join(', ')
+          : 'default set (all update types except opt-in ones)'
+      }`
+    );
+    if (webhook.last_error_message) {
+      console.warn(`Last webhook error: ${webhook.last_error_message}`);
+    }
+  }
+
+  const requiredUpdates = ['message', 'inline_query', 'guest_message'];
+  const allowed = Array.isArray(webhook?.allowed_updates) ? webhook.allowed_updates : null;
+  if (allowed && requiredUpdates.some((type) => !allowed.includes(type))) {
+    console.warn(
+      `Webhook allowed_updates is missing one of: ${requiredUpdates.join(', ')}. Update it explicitly; this script does not re-register the webhook.`
+    );
+  }
   console.log(
     'Main Mini App (URL, short name, icon, previews) is a separate BotFather setting and was not changed.'
   );
@@ -131,6 +207,18 @@ async function main() {
       ? `Owner commands registered for chat ${owner}.`
       : 'Owner chat id not found; owner-only commands were not registered.'
   );
+
+  if (!settingsApplied) {
+    console.log(
+      [
+        'Manual BotFather checklist:',
+        '1. /mybots → @PierrotAi_bot → Bot Settings → Inline Mode → Enable.',
+        '2. Bot Settings → Group Privacy → keep enabled.',
+        '3. Bot Settings → Topics in private chats → enable and allow users to create topics.',
+        '4. Bot Settings → Guest Mode → enable (if the entry is present).',
+      ].join('\n')
+    );
+  }
 }
 
 main().catch((error) => {

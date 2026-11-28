@@ -1,6 +1,31 @@
 import { Bot, webhookCallback, InlineKeyboard, GrammyError, type Context } from 'grammy';
+import { randomUUID } from 'crypto';
 import { getServerSupabaseClient } from '@/lib/serverAuth';
 import { claimTelegramUpdate, releaseTelegramUpdateClaim } from '@/lib/telegram/updateIdempotency';
+import {
+  claimTelegramUpdateLease,
+  completeTelegramUpdateLease,
+  failTelegramUpdateLease,
+  recoverExpiredTelegramLeases,
+} from '@/lib/pierrot/telegram/lifecycle';
+import { createServiceRoleTelegramAssistantStore } from '@/lib/pierrot/telegram/store';
+import {
+  buildContextualPrompt,
+  describeTelegramMessage,
+  telegramScopeKey,
+  type TelegramAssistantContext,
+} from '@/lib/pierrot/telegram/context';
+import {
+  requestTelegramAssistantReply,
+  TelegramAssistantGatewayError,
+} from '@/lib/pierrot/telegram/gateway';
+import { deliverTelegramReply } from '@/lib/pierrot/telegram/delivery';
+import {
+  handleGuestMessageUpdate,
+  handleInlineQueryUpdate,
+} from '@/lib/pierrot/telegram/surfaces';
+import { isTelegramWebhookAuthentic } from '@/lib/pierrot/personalAssistant/webhookAuth';
+import { callTelegramApi } from '@/lib/pierrot/telegram/botApi';
 import {
   createPierrotStore,
   deletePierrotConversation,
@@ -103,6 +128,10 @@ const siteUrl = (process.env.NEXT_PUBLIC_APP_URL || 'https://www.merkurov.love')
   /\/+$/,
   ''
 );
+const botUsername = (process.env.PIERROT_BOT_USERNAME || 'PierrotAi_bot').replace(/^@/, '');
+const botNumericId = /^\d+$/.test(process.env.PIERROT_BOT_ID || '')
+  ? Number(process.env.PIERROT_BOT_ID)
+  : null;
 const internalSecret = process.env.PIERO_API_SECRET || process.env.ADMIN_SECRET_KEY;
 const allowedAdmins = new Set(
   (process.env.TELEGRAM_ALLOWED_USER_IDS || '')
@@ -142,6 +171,8 @@ async function loadHistory(ids: ReturnType<typeof createTelegramPierrotIds>) {
 type PierrotResponse = {
   reply?: string;
   provider?: string;
+  response?: unknown;
+  rich?: unknown;
   actions?: Parameters<typeof buildTelegramButtons>[0]['actions'];
   links?: Parameters<typeof buildTelegramButtons>[0]['links'];
   cta?: Parameters<typeof buildTelegramButtons>[0]['cta'];
@@ -152,8 +183,13 @@ async function requestPierrot(input: {
   userId?: number;
   messageId: string;
   text: string;
+  threadId?: number | null;
+  telegramContext?: string | null;
+  groupContext?: boolean;
+  correlationId?: string | null;
 }): Promise<PierrotResponse> {
-  const ids = createTelegramPierrotIds(input.chatId, input.messageId);
+  const scope = input.threadId ? `t${input.threadId}` : undefined;
+  const ids = createTelegramPierrotIds(input.chatId, input.messageId, scope);
   const history = await loadHistory(ids);
   let consent: {
     state: 'pending' | 'granted' | 'denied';
@@ -188,6 +224,10 @@ async function requestPierrot(input: {
     headers['x-pierrot-internal'] = internalSecret;
   }
 
+  if (input.correlationId) {
+    headers['x-pierrot-request-id'] = input.correlationId;
+  }
+
   if (isTelegramAdmin(input.userId) && internalSecret) {
     // The shared backend verifies this against the same allowed-user list and
     // the server-to-server secret. x-admin-key is retained for compatibility
@@ -206,7 +246,17 @@ async function requestPierrot(input: {
       sessionId: ids.sessionId,
       userMessageId: ids.userMessageId,
       consent,
-      context: { pathname: '/' },
+      context: {
+        pathname: '/',
+        ...(input.telegramContext
+          ? {
+              telegram: {
+                context: input.telegramContext,
+                group: Boolean(input.groupContext),
+              },
+            }
+          : {}),
+      },
       history,
     }),
   });
@@ -220,7 +270,12 @@ async function requestPierrot(input: {
   return data;
 }
 
-async function sendPierrotResponse(ctx: Context, data: PierrotResponse, question?: string) {
+async function sendPierrotResponse(
+  ctx: Context,
+  data: PierrotResponse,
+  question?: string,
+  context?: TelegramAssistantContext | null
+) {
   const buttons = buildTelegramButtons(data, siteUrl);
   const keyboard = new InlineKeyboard();
 
@@ -232,29 +287,35 @@ async function sendPierrotResponse(ctx: Context, data: PierrotResponse, question
     }
   }
 
-  const html = toTelegramHtml(data.reply || 'Silence.');
-  const prefix = question ? `<b>${toTelegramHtml(question)}</b>\n\n` : '';
-  const body = `${prefix}${html}`;
+  const replyMarkup = buttons.length > 0 ? { inline_keyboard: keyboard.inline_keyboard } : null;
 
   try {
-    await ctx.reply(body, {
-      parse_mode: 'HTML',
-      ...(buttons.length > 0 ? { reply_markup: keyboard } : {}),
+    await deliverTelegramReply(ctx, {
+      text: data.reply || 'Silence.',
+      rich: data.rich ?? data.response ?? null,
+      replyMarkup,
+      replyToMessageId: context?.isGroup ? ctx.message?.message_id ?? null : null,
+      messageThreadId: context?.threadId ?? ctx.message?.message_thread_id ?? null,
+      question,
+      // Owner answers often include Brain/Media sources. Rich rendering is
+      // allowed, but any rejection falls back to the established HTML path.
+      allowRich: true,
     });
   } catch (error) {
-    // A 400 from Telegram means the HTML was rejected and nothing was sent, so
-    // a plain-text retry is safe. Network/ambiguous failures must not trigger a
-    // second reply: that is a real source of visible duplicates.
-    if (error instanceof GrammyError && error.error_code === 400) {
-      await ctx.reply(`${question ? `${question}\n\n` : ''}${data.reply || 'Silence.'}`);
-      return;
-    }
-
-    throw error;
+    console.error(
+      '[Pierrot TG] reply delivery failed:',
+      error instanceof Error ? error.message : 'unknown'
+    );
   }
 }
 
-async function handleText(ctx: Context, text: string, messageId: string, question?: string) {
+async function handleText(
+  ctx: Context,
+  text: string,
+  messageId: string,
+  question?: string,
+  context?: TelegramAssistantContext | null
+) {
   const chatId = ctx.chat?.id;
 
   if (!chatId) return;
@@ -264,37 +325,42 @@ async function handleText(ctx: Context, text: string, messageId: string, questio
     return;
   }
 
+  const threadId = context?.threadId ?? ctx.message?.message_thread_id ?? null;
+  const contextualText = context ? buildContextualPrompt(text, context) : text;
+  const correlationId = createAssistantCorrelationId({
+    updateId: ctx.update?.update_id,
+    messageId: ctx.message?.message_id ?? null,
+  });
   let data: PierrotResponse;
 
   try {
-    await ctx.api.sendChatAction(chatId, 'typing').catch(() => undefined);
+    await ctx.api
+      .sendChatAction(chatId, 'typing', threadId ? { message_thread_id: threadId } : {})
+      .catch(() => undefined);
     data = await requestPierrot({
       chatId,
       userId: ctx.from?.id,
       messageId,
-      text,
+      text: contextualText,
+      threadId,
+      telegramContext: context && (context.replyToText || context.isGroup)
+        ? buildContextualPrompt('', context)
+        : null,
+      groupContext: Boolean(context?.isGroup),
+      correlationId,
     });
   } catch (error) {
     // Never expose provider responses, prompts or internal details.
     console.error(
       '[Pierrot TG] request failed:',
+      correlationId,
       error instanceof Error ? error.message : 'unknown'
     );
     await ctx.reply('The ether is disrupted. Please try again.');
     return;
   }
 
-  try {
-    await sendPierrotResponse(ctx, data, question);
-  } catch (error) {
-    // The turn was already generated. Do not send a second, different reply
-    // when Telegram's response was lost; log it and let update idempotency
-    // prevent a redelivery from producing another answer.
-    console.error(
-      '[Pierrot TG] reply delivery failed:',
-      error instanceof Error ? error.message : 'unknown'
-    );
-  }
+  await sendPierrotResponse(ctx, data, question, context);
 }
 function welcomeKeyboard() {
   return new InlineKeyboard()
@@ -334,6 +400,70 @@ function isPersonalAssistantMessage(ctx: Context): boolean {
     chatId: ctx.chat?.id,
     chatType: ctx.chat?.type,
   });
+}
+
+function telegramContextFor(ctx: Context): TelegramAssistantContext | null {
+  const message =
+    ctx.message ||
+    ctx.editedMessage ||
+    ctx.channelPost ||
+    ctx.editedChannelPost ||
+    ctx.callbackQuery?.message;
+
+  if (!message) return null;
+
+  // A callback message's `from` is the bot. Authorization and the conversation
+  // identity must be the user who pressed the button.
+  const sender =
+    ctx.from ||
+    (message as { from?: Parameters<typeof describeTelegramMessage>[0]['message']['from'] }).from;
+
+  return describeTelegramMessage({
+    message: {
+      ...(message as unknown as Parameters<typeof describeTelegramMessage>[0]['message']),
+      from: sender,
+    },
+    botUsername,
+    botId: botNumericId,
+  });
+}
+
+function isOwnerPrivateContext(ctx: Context, context: TelegramAssistantContext | null): boolean {
+  return Boolean(
+    context?.isPrivate && isTelegramAdmin(ctx.from?.id) && isOwnerCommandContext(ctx)
+  );
+}
+
+function defaultContextFor(ctx: Context): TelegramAssistantContext {
+  const chatType = String(ctx.chat?.type || 'private');
+  const chatId = typeof ctx.chat?.id === 'number' ? ctx.chat.id : null;
+  const senderId = typeof ctx.from?.id === 'number' ? ctx.from.id : null;
+  const threadId =
+    typeof ctx.message?.message_thread_id === 'number' ? ctx.message.message_thread_id : null;
+  const surface = chatType === 'private' ? (threadId ? 'topic' : 'private') : 'group';
+
+  return {
+    surface,
+    scopeKey: telegramScopeKey({ surface, chatId, threadId, senderId }),
+    senderId,
+    chatId,
+    threadId,
+    isPrivate: chatType === 'private',
+    isGroup: chatType === 'group' || chatType === 'supergroup',
+    addressed: true,
+    fromBot: false,
+    prompt: '',
+    replyToText: null,
+    replyToIsBot: false,
+    replyToSender: null,
+    quoteText: null,
+    task: 'chat',
+    reason: chatType === 'private' ? 'private' : 'mention',
+  };
+}
+
+function shouldAnswerGroupMessage(context: TelegramAssistantContext): boolean {
+  return !context.isGroup || context.addressed;
 }
 
 function splitTelegramText(value: string, maxChars = 4000): string[] {
@@ -512,6 +642,284 @@ async function handlePersonalAssistantCommand(ctx: Context, text: string): Promi
 
   await ctx.reply(personalAssistantUnknownCommandText()).catch(() => undefined);
 }
+
+function isOwnerCommandContext(ctx: Context): boolean {
+  return isTelegramAdmin(ctx.from?.id) && ctx.chat?.type === 'private';
+}
+
+function publicAssistantHelpText(): string {
+  return [
+    '<b>Pierrot</b>',
+    '',
+    'Ask any question — I answer in the language you write in.',
+    'I can search the web and cite sources.',
+    '',
+    'Memory: “Remember that…”, “What do you remember?”, “Forget …”.',
+    '/privacy — memory and storage in this chat.',
+    '/delete — remove this chat’s saved history and memory.',
+    '',
+    'In groups, mention me or reply to a message. I only use the context Telegram sends with that message.',
+  ].join('\n');
+}
+
+function publicAssistantGreeting(ctx: Context): string {
+  return [
+    'Structure is the antidote to chaos.',
+    '',
+    'I am Pierrot. Ask me anything. Each chat and topic keeps its own context; your memory is never mixed with another user’s.',
+    '',
+    'Use /privacy to manage memory, /delete to remove this chat’s saved copy, /help for commands.',
+    ctx.chat?.type === 'private' ? 'You can also call me inline: @' + botUsername : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
+async function publicProfileForContext(ctx: Context, context: TelegramAssistantContext) {
+  const senderId = context.senderId ?? ctx.from?.id;
+  const store = createServiceRoleTelegramAssistantStore();
+
+  if (!store || typeof senderId !== 'number') return { store: null, profile: null };
+
+  try {
+    const profile = await store.ensureProfile({
+      telegramUserId: senderId,
+      scopeKey: context.scopeKey,
+      displayName: null,
+    });
+    return { store, profile };
+  } catch {
+    return { store, profile: null };
+  }
+}
+
+async function handlePublicPrivacyCommand(
+  ctx: Context,
+  context: TelegramAssistantContext,
+  argument: string
+): Promise<void> {
+  const { store, profile } = await publicProfileForContext(ctx, context);
+
+  if (!store || !profile) {
+    await ctx
+      .reply('Privacy settings are temporarily unavailable. Please try again.')
+      .catch(() => undefined);
+    return;
+  }
+
+  const value = argument.trim().toLowerCase();
+
+  if (value === 'on' || value === 'off') {
+    try {
+      await store.setMemoryEnabled(profile.id, value === 'on');
+      // Consent also controls whether new turns are written to the transcript.
+      await store.setHistoryEnabled(profile.id, value === 'on');
+    } catch {
+      await ctx
+        .reply('The privacy preference could not be updated. Please try again.')
+        .catch(() => undefined);
+      return;
+    }
+
+    await ctx
+      .reply(
+        value === 'on'
+          ? 'Memory and history are on for this chat. I will only save memories you explicitly ask for.'
+          : 'Memory and history are off for this chat. No new transcript or memory rows will be written. Existing data remains until /delete.'
+      )
+      .catch(() => undefined);
+    return;
+  }
+
+  await ctx
+    .reply(
+      [
+        `Memory is ${profile.memoryEnabled ? 'on' : 'off'} and history is ${
+          profile.historyEnabled ? 'on' : 'off'
+        } for this ${context.isGroup ? 'group' : 'chat'}.`,
+        'Use /privacy on or /privacy off to change both.',
+        'Conversation history is kept separately for this exact scope (DM, topic, group) and is never mixed with another user or chat.',
+        'Use /delete to remove the saved history and memories for this scope.',
+      ].join('\n')
+    )
+    .catch(() => undefined);
+}
+
+async function handlePublicDeleteCommand(
+  ctx: Context,
+  context: TelegramAssistantContext
+): Promise<void> {
+  const { store, profile } = await publicProfileForContext(ctx, context);
+
+  if (!store || !profile) {
+    await ctx
+      .reply('The saved copy could not be deleted. Please try again.')
+      .catch(() => undefined);
+    return;
+  }
+
+  try {
+    await store.clearProfileData(profile.id);
+  } catch {
+    await ctx
+      .reply('The saved copy could not be deleted. Please try again.')
+      .catch(() => undefined);
+    return;
+  }
+
+  await ctx
+    .reply('The saved history and memories for this chat have been deleted.')
+    .catch(() => undefined);
+}
+
+async function handlePublicAssistantCommand(
+  ctx: Context,
+  context: TelegramAssistantContext,
+  text: string
+): Promise<void> {
+  const command = normalizeTelegramCommand(text);
+
+  if (command === '/start') {
+    await ctx.reply(publicAssistantGreeting(ctx), { parse_mode: 'HTML' }).catch(() => undefined);
+    return;
+  }
+
+  if (command === '/help') {
+    await ctx.reply(publicAssistantHelpText(), { parse_mode: 'HTML' }).catch(() => undefined);
+    return;
+  }
+
+  if (command === '/privacy') {
+    await handlePublicPrivacyCommand(ctx, context, text.replace(/^\/privacy(?:@\S+)?/i, ''));
+    return;
+  }
+
+  if (command === '/delete') {
+    await handlePublicDeleteCommand(ctx, context);
+    return;
+  }
+
+  if (command === '/memory') {
+    await handlePublicAssistantText(ctx, context, 'что ты помнишь?');
+    return;
+  }
+
+  if (
+    command &&
+    ['/flow', '/cancel', '/end', '/status', '/human', '/settings'].includes(command)
+  ) {
+    await ctx
+      .reply('This command is available to the owner account only.')
+      .catch(() => undefined);
+    return;
+  }
+
+  await ctx
+    .reply('Unknown command. Use /help or ask me anything.')
+    .catch(() => undefined);
+}
+
+function groupContinuationKeyboard(): InlineKeyboard | null {
+  const url = `https://t.me/${botUsername}?start=group`;
+  return new InlineKeyboard().url('Continue in private chat', url);
+}
+
+async function handlePublicAssistantText(
+  ctx: Context,
+  context: TelegramAssistantContext,
+  text: string
+): Promise<void> {
+  const senderId = context.senderId ?? ctx.from?.id;
+  const chatId = context.chatId ?? ctx.chat?.id;
+  const messageId = ctx.message?.message_id;
+
+  if (typeof senderId !== 'number' || typeof chatId !== 'number') return;
+
+  if (text.length > PIERROT_MAX_MESSAGE_LENGTH) {
+    const language = detectAssistantLanguage(text);
+    await ctx
+      .reply(
+        language === 'ru'
+          ? 'Это сообщение слишком длинное. Сократите его, пожалуйста.'
+          : personalAssistantErrorText(language)
+      )
+      .catch(() => undefined);
+    return;
+  }
+
+  const correlationId = createAssistantCorrelationId({
+    updateId: ctx.update?.update_id,
+    messageId: messageId ?? null,
+  });
+  const startedAt = Date.now();
+  const ids = createTelegramPierrotIds(
+    chatId,
+    messageId ?? `msg-${Date.now()}`,
+    context.threadId ? `t${context.threadId}` : context.surface
+  );
+  const language = detectAssistantLanguage(text);
+
+  try {
+    await ctx.api
+      .sendChatAction(
+        chatId,
+        'typing',
+        context.threadId ? { message_thread_id: context.threadId } : {}
+      )
+      .catch(() => undefined);
+
+    const data = await requestTelegramAssistantReply({
+      siteUrl,
+      internalSecret,
+      senderId,
+      chatId,
+      chatType: String(ctx.chat?.type || 'private'),
+      scopeKey: context.scopeKey,
+      text,
+      messageId: ids.userMessageId,
+      contextPrompt: context.replyToText || context.quoteText ? buildContextualPrompt('', context) : null,
+      groupContext: context.isGroup,
+      correlationId,
+    });
+
+    await deliverTelegramReply(ctx, {
+      text: data.reply,
+      rich: data.rich,
+      replyMarkup:
+        context.isGroup && ctx.chat?.type !== 'channel'
+          ? { inline_keyboard: groupContinuationKeyboard()?.inline_keyboard ?? [] }
+          : null,
+      replyToMessageId: context.isGroup ? messageId ?? null : null,
+      messageThreadId: context.threadId,
+    });
+
+    logAssistantRequest({
+      correlationId,
+      stage: 'completed',
+      outcome: 'success',
+      durationMs: Date.now() - startedAt,
+      httpStatus: data.httpStatus,
+      provider: data.provider ?? undefined,
+    });
+  } catch (error) {
+    const details = classifyAssistantFailure(error, { stage: 'provider_request' });
+    logAssistantRequest({
+      correlationId,
+      stage: details.stage,
+      outcome: 'failure',
+      durationMs: Date.now() - startedAt,
+      error,
+      details,
+    });
+
+    const category =
+      error instanceof TelegramAssistantGatewayError ? error.category : details.category;
+    await ctx
+      .reply(personalAssistantErrorText(language, pierrotCodeForAssistantFailure(category)))
+      .catch(() => undefined);
+  }
+}
+
 
 async function editCallbackNotification(
   ctx: Context,
@@ -1410,12 +1818,24 @@ bot.use(async (ctx, next) => {
   return next();
 });
 
-bot.command('start', (ctx) =>
-  isPersonalAssistantMessage(ctx) ? handlePersonalAssistantCommand(ctx, '/start') : sendWelcome(ctx)
-);
-bot.command('help', (ctx) =>
-  isPersonalAssistantMessage(ctx) ? handlePersonalAssistantCommand(ctx, '/help') : sendWelcome(ctx)
-);
+bot.command('start', (ctx) => {
+  if (isPersonalAssistantMessage(ctx)) return handlePersonalAssistantCommand(ctx, '/start');
+
+  const context = telegramContextFor(ctx);
+
+  if (context && isOwnerPrivateContext(ctx, context)) return sendWelcome(ctx);
+
+  return handlePublicAssistantCommand(ctx, context ?? defaultContextFor(ctx), '/start');
+});
+bot.command('help', (ctx) => {
+  if (isPersonalAssistantMessage(ctx)) return handlePersonalAssistantCommand(ctx, '/help');
+
+  const context = telegramContextFor(ctx);
+
+  if (context && isOwnerPrivateContext(ctx, context)) return sendWelcome(ctx);
+
+  return handlePublicAssistantCommand(ctx, context ?? defaultContextFor(ctx), '/help');
+});
 bot.command('flow', (ctx) => handleFlowCommand(ctx));
 bot.command('cancel', (ctx) => handleCancelCommand(ctx));
 bot.command('end', (ctx) => handleEndCommand(ctx));
@@ -1429,7 +1849,18 @@ bot.command('privacy', async (ctx) => {
     return;
   }
 
-  const ids = createTelegramPierrotIds(ctx.chat.id, 'privacy');
+  const context = telegramContextFor(ctx);
+
+  if (!context || !isOwnerPrivateContext(ctx, context)) {
+    await handlePublicPrivacyCommand(ctx, context ?? defaultContextFor(ctx), ctx.match || '');
+    return;
+  }
+
+  const ids = createTelegramPierrotIds(
+    ctx.chat.id,
+    'privacy',
+    context.threadId ? `t${context.threadId}` : undefined
+  );
   const store = createPierrotStore();
   const argument = (ctx.match || '').trim().toLowerCase();
 
@@ -1487,10 +1918,21 @@ bot.command('privacy', async (ctx) => {
 });
 
 bot.command('delete', async (ctx) => {
+  const context = telegramContextFor(ctx);
+
+  if (!isPersonalAssistantMessage(ctx) && (!context || !isOwnerPrivateContext(ctx, context))) {
+    await handlePublicDeleteCommand(ctx, context ?? defaultContextFor(ctx));
+    return;
+  }
+
   const store = createPierrotStore();
 
   if (store) {
-    const ids = createTelegramPierrotIds(ctx.chat.id, 'delete');
+    const ids = createTelegramPierrotIds(
+      ctx.chat.id,
+      'delete',
+      context?.threadId ? `t${context.threadId}` : undefined
+    );
 
     try {
       await deletePierrotConversation(store, ids.conversationId, ids.sessionId);
@@ -1507,8 +1949,36 @@ bot.command('delete', async (ctx) => {
   await ctx.reply('The saved copy of this conversation has been deleted.');
 });
 
+bot.command('memory', async (ctx) => {
+  if (isPersonalAssistantMessage(ctx)) {
+    await handlePersonalAssistantCommand(ctx, '/memory');
+    return;
+  }
+
+  const context = telegramContextFor(ctx) ?? defaultContextFor(ctx);
+
+  if (isOwnerPrivateContext(ctx, context)) {
+    await handleText(ctx, 'что ты помнишь?', 'memory', undefined, context);
+    return;
+  }
+
+  await handlePublicAssistantText(ctx, context, 'что ты помнишь?');
+});
+
 bot.on('message:text', async (ctx) => {
   const text = ctx.message.text;
+  const context = telegramContextFor(ctx);
+
+  if (!context) return;
+
+  // Never auto-answer channel posts. Guest/inline entry points cover channels.
+  if (String(ctx.chat?.type || '') === 'channel') return;
+
+  // Group Privacy Mode is preserved: without a mention, a reply to the bot or
+  // a command, the turn is not addressed to Pierrot.
+  if (!shouldAnswerGroupMessage(context)) return;
+
+  if (context.fromBot) return;
 
   if (isPersonalAssistantMessage(ctx)) {
     if (text.startsWith('/')) {
@@ -1520,26 +1990,58 @@ bot.on('message:text', async (ctx) => {
     return;
   }
 
-  if (text.startsWith('/')) {
-    await ctx.reply('Unknown command. Use /start or ask me anything.');
+  if (isOwnerPrivateContext(ctx, context)) {
+    if (text.startsWith('/')) {
+      await ctx.reply('Unknown command. Use /start or ask me anything.');
+      return;
+    }
+
+    // While Anton is in a human conversation, his text belongs to the visitor,
+    // not to Piero. Outside a human conversation this returns false and the
+    // existing Piero AI flow is untouched.
+    const handledAsHuman = await routeOwnerHumanText(ctx);
+
+    if (handledAsHuman) return;
+
+    const handledAsFlow = await handleFlowText(ctx, text);
+
+    if (handledAsFlow) return;
+
+    await handleText(ctx, text, String(ctx.message.message_id), undefined, context);
     return;
   }
 
-  // While Anton is in a human conversation, his text belongs to the visitor,
-  // not to Piero. Outside a human conversation this returns false and the
-  // existing Piero AI flow is untouched.
-  const handledAsHuman = await routeOwnerHumanText(ctx);
+  if (text.startsWith('/')) {
+    await handlePublicAssistantCommand(ctx, context, text);
+    return;
+  }
 
-  if (handledAsHuman) return;
+  if (!context.prompt) {
+    await ctx
+      .reply('Ask me a question after the mention, or reply to a message.')
+      .catch(() => undefined);
+    return;
+  }
 
-  const handledAsFlow = await handleFlowText(ctx, text);
-
-  if (handledAsFlow) return;
-
-  await handleText(ctx, text, String(ctx.message.message_id));
+  // Owner tools are never reachable from a group or from another user's
+  // private chat. This path is the public general assistant.
+  await handlePublicAssistantText(ctx, context, context.prompt);
 });
 
 bot.on('message:photo', async (ctx) => {
+  const context = telegramContextFor(ctx);
+
+  if (context && context.isGroup && !context.addressed) return;
+
+  if (
+    context &&
+    context.isGroup &&
+    !isOwnerPrivateContext(ctx, context) &&
+    !isPersonalAssistantMessage(ctx)
+  ) {
+    return;
+  }
+
   await handleFlowPhoto(ctx);
 });
 
@@ -1547,6 +2049,10 @@ bot.on('message:voice', async (ctx) => {
   const voice = ctx.message?.voice;
 
   if (!voice?.file_id) return;
+
+  const preContext = telegramContextFor(ctx);
+
+  if (preContext?.isGroup && !preContext.addressed) return;
 
   const transcript = await transcribeTelegramVoice({
     fileId: voice.file_id,
@@ -1569,8 +2075,17 @@ bot.on('message:voice', async (ctx) => {
     return;
   }
 
-  await ctx.api.sendChatAction(ctx.chat.id, 'typing').catch(() => undefined);
-  await handleText(ctx, transcript, String(ctx.message.message_id));
+  const context = telegramContextFor(ctx) ?? defaultContextFor(ctx);
+
+  if (isOwnerPrivateContext(ctx, context)) {
+    await ctx.api.sendChatAction(ctx.chat.id, 'typing').catch(() => undefined);
+    await handleText(ctx, transcript, String(ctx.message.message_id), undefined, context);
+    return;
+  }
+
+  if (!shouldAnswerGroupMessage(context)) return;
+
+  await handlePublicAssistantText(ctx, context, transcript);
 });
 
 bot.on('message:document', async (ctx) => {
@@ -1588,6 +2103,20 @@ bot.on('message:document', async (ctx) => {
     typeof chatId !== 'number' ||
     typeof messageId !== 'number'
   ) {
+    return;
+  }
+
+  const context = telegramContextFor(ctx);
+
+  if (context && !shouldAnswerGroupMessage(context)) return;
+
+  if (
+    !isPersonalAssistantMessage(ctx) &&
+    (!context || !isOwnerPrivateContext(ctx, context))
+  ) {
+    await ctx
+      .reply('Send text or a question. Documents and images are not processed in this chat.')
+      .catch(() => undefined);
     return;
   }
 
@@ -1679,12 +2208,18 @@ bot.callbackQuery(/^p:(.+)$/, async (ctx) => {
   if (!ctx.chat) return;
 
   const prompt = Buffer.from(ctx.match[1], 'base64url').toString('utf8');
+  const context = telegramContextFor(ctx) ?? defaultContextFor(ctx);
 
   await ctx.answerCallbackQuery().catch(() => undefined);
 
-  if (prompt.trim()) {
-    await handleText(ctx, prompt, `callback:${ctx.callbackQuery.id}`, prompt);
+  if (!prompt.trim()) return;
+
+  if (isOwnerPrivateContext(ctx, context)) {
+    await handleText(ctx, prompt, `callback:${ctx.callbackQuery.id}`, prompt, context);
+    return;
   }
+
+  await handlePublicAssistantText(ctx, context, prompt.trim());
 });
 
 bot.catch((error) => {
@@ -1718,6 +2253,62 @@ function updateIdFromPayload(payload: unknown): number | string | null {
   if (typeof value === 'string' && value.trim()) return value;
 
   return null;
+}
+
+export async function GET(request: Request) {
+  // Server-to-server diagnostic for production verification. It never
+  // re-registers the webhook, never deletes pending updates and never returns
+  // the token or the secret token.
+  if (!internalSecret || request.headers.get('x-pierrot-internal') !== internalSecret) {
+    return new Response(JSON.stringify({ ok: false, error: 'Not found' }), {
+      status: 404,
+      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+    });
+  }
+
+  try {
+    const [me, webhook] = await Promise.all([
+      callTelegramApi<Record<string, unknown>>('getMe', {}, { timeoutMs: 10_000 }),
+      callTelegramApi<Record<string, unknown>>('getWebhookInfo', {}, { timeoutMs: 10_000 }),
+    ]);
+
+    return new Response(
+      JSON.stringify({
+        ok: true,
+        bot: {
+          username: me.username ?? null,
+          can_join_groups: me.can_join_groups ?? null,
+          supports_inline_queries: me.supports_inline_queries ?? null,
+          supports_guest_queries: me.supports_guest_queries ?? null,
+          can_read_all_group_messages: me.can_read_all_group_messages ?? null,
+          has_topics_enabled: me.has_topics_enabled ?? null,
+          allows_users_to_create_topics: me.allows_users_to_create_topics ?? null,
+          has_topic_sidebar: me.has_topic_sidebar ?? null,
+        },
+        webhook: {
+          url: webhook.url ?? null,
+          pending_update_count: webhook.pending_update_count ?? null,
+          allowed_updates: webhook.allowed_updates ?? null,
+          last_error_date: webhook.last_error_date ?? null,
+          last_error_message: webhook.last_error_message ?? null,
+          max_connections: webhook.max_connections ?? null,
+        },
+        enforcement: {
+          secret_enforced: enforceWebhookSecret,
+          secret_configured: Boolean(process.env.TELEGRAM_WEBHOOK_SECRET),
+        },
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } }
+    );
+  } catch (error) {
+    return new Response(
+      JSON.stringify({
+        ok: false,
+        error: error instanceof Error ? error.message.slice(0, 200) : 'Telegram diagnostics failed',
+      }),
+      { status: 502, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } }
+    );
+  }
 }
 
 export async function POST(request: Request) {
@@ -1787,54 +2378,158 @@ export async function POST(request: Request) {
     );
   }
 
+  const webhookAuthentic = isTelegramWebhookAuthentic(request.headers, process.env);
+
+  const store = getServerSupabaseClient({ useServiceRole: true });
+  const leaseOwner = `pierrot:${process.pid}:${randomUUID()}`;
+  let claimedVia: 'lifecycle' | 'legacy' | null = null;
+
   if (updateId !== null) {
+    let claim: Awaited<ReturnType<typeof claimTelegramUpdateLease>> = 'unavailable';
+
     try {
-      const store = getServerSupabaseClient({ useServiceRole: true });
-      const claim = await claimTelegramUpdate(store, updateId);
+      claim = await claimTelegramUpdateLease(store, updateId, { leaseOwner });
+    } catch {
+      claim = 'unavailable';
+    }
 
-      if (claim === 'duplicate') {
-        return new Response(JSON.stringify({ ok: true, duplicate: true }), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
-        });
-      }
+    if (claim === 'duplicate') {
+      return new Response(JSON.stringify({ ok: true, duplicate: true }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+      });
+    }
 
-      if (claim === 'unavailable') {
+    if (claim === 'failed_permanent') {
+      console.error('[Pierrot TG] update exhausted its retry budget.');
+      return new Response(JSON.stringify({ ok: true, failed: true }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+      });
+    }
+
+    if (claim === 'in_progress') {
+      // Do not acknowledge: Telegram must retry after the current lease ends.
+      // This also recovers an update whose worker died without a response.
+      return new Response(
+        JSON.stringify({ ok: false, error: 'Update is already being processed.' }),
+        {
+          status: 503,
+          headers: {
+            'Content-Type': 'application/json',
+            'Cache-Control': 'no-store',
+            'Retry-After': '5',
+          },
+        }
+      );
+    }
+
+    if (claim === 'unavailable') {
+      // The additive lifecycle migration may not be applied yet. Fall back to
+      // the existing ingest_log claim so production keeps working.
+      try {
+        const legacy = await claimTelegramUpdate(store, updateId);
+
+        if (legacy === 'duplicate') {
+          return new Response(JSON.stringify({ ok: true, duplicate: true }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+          });
+        }
+
+        if (legacy === 'unavailable') throw new Error('legacy claim unavailable');
+        claimedVia = 'legacy';
+      } catch {
         return new Response(
           JSON.stringify({ ok: false, error: 'Update idempotency storage is unavailable.' }),
           {
             status: 503,
-            headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+            headers: {
+              'Content-Type': 'application/json',
+              'Cache-Control': 'no-store',
+              'Retry-After': '10',
+            },
           }
         );
       }
-    } catch {
-      return new Response(
-        JSON.stringify({ ok: false, error: 'Update idempotency storage is unavailable.' }),
-        {
-          status: 503,
-          headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
-        }
-      );
+    } else {
+      claimedVia = 'lifecycle';
     }
+
+    // Opportunistic recovery keeps the lease table healthy without a separate
+    // worker. It is cheap and never touches a live lease.
+    if (Math.random() < 0.05) {
+      await recoverExpiredTelegramLeases(store).catch(() => 0);
+    }
+  }
+
+  const payloadRecord =
+    payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : null;
+  const isGuestUpdate = Boolean(payloadRecord?.guest_message);
+  const isInlineUpdate = Boolean(payloadRecord?.inline_query);
+
+  if (isGuestUpdate || isInlineUpdate) {
+    const result = isGuestUpdate
+      ? await handleGuestMessageUpdate(payload, {
+          siteUrl,
+          internalSecret,
+          botUsername,
+          botId: botNumericId,
+          webhookAuthentic,
+        })
+      : await handleInlineQueryUpdate(payload, {
+          siteUrl,
+          internalSecret,
+          botUsername,
+          botId: botNumericId,
+          webhookAuthentic,
+        });
+
+    if (updateId !== null && claimedVia === 'lifecycle') {
+      if (result.outcome === 'failed') {
+        await failTelegramUpdateLease(store, updateId, leaseOwner, 'surface_failed');
+      } else {
+        await completeTelegramUpdateLease(store, updateId, leaseOwner);
+      }
+    }
+
+    return new Response(
+      JSON.stringify({ ok: true, kind: result.kind, outcome: result.outcome }),
+      {
+        status: 200,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+      }
+    );
   }
 
   try {
     const response = await telegramWebhook(request);
 
-    // A non-2xx response is retried by Telegram. Release the claim so the same
-    // update can be processed again instead of being silently ignored.
-    if (updateId !== null && !response.ok) {
-      const store = getServerSupabaseClient({ useServiceRole: true });
-      await releaseTelegramUpdateClaim(store, updateId);
+    if (updateId !== null) {
+      if (response.ok) {
+        if (claimedVia === 'lifecycle') {
+          await completeTelegramUpdateLease(store, updateId, leaseOwner);
+        }
+      } else {
+        if (claimedVia === 'lifecycle') {
+          await failTelegramUpdateLease(store, updateId, leaseOwner, `http_${response.status}`);
+        } else if (claimedVia === 'legacy') {
+          // A non-2xx response is retried by Telegram. Release the legacy claim
+          // so the same update can be processed again.
+          await releaseTelegramUpdateClaim(store, updateId);
+        }
+      }
     }
 
     return response;
   } catch (error) {
     if (updateId !== null) {
       try {
-        const store = getServerSupabaseClient({ useServiceRole: true });
-        await releaseTelegramUpdateClaim(store, updateId);
+        if (claimedVia === 'lifecycle') {
+          await failTelegramUpdateLease(store, updateId, leaseOwner, 'handler_exception');
+        } else if (claimedVia === 'legacy') {
+          await releaseTelegramUpdateClaim(store, updateId);
+        }
       } catch {
         // The original failure is more important.
       }
