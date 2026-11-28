@@ -792,12 +792,20 @@ async function taskColumns(): Promise<string> {
   return columns;
 }
 
+export type QueuedDispatchListing = {
+  tasks: DevWorkbenchTask[];
+  /** Null only when the queue was actually read. A read failure is never `[]`. */
+  error: string | null;
+};
+
 /**
- * Queued tasks eligible for the server-side Actions dispatcher, in claim order.
- * Codespace-assigned and already-requested tasks are excluded by the caller
- * (the query is intentionally unscoped; dispatch is an owner-level action).
+ * Read the queued-task page for the server-side Actions dispatcher.
+ *
+ * A database/network failure is returned explicitly instead of being disguised
+ * as an empty queue: "no queued work" and "the queue could not be read" need
+ * different diagnostics and different recovery.
  */
-export async function listQueuedTasksForDispatch(limit = 10): Promise<DevWorkbenchTask[]> {
+export async function readQueuedTasksForDispatch(limit = 10): Promise<QueuedDispatchListing> {
   try {
     const { data, error } = await store()
       .from('pierrot_dev_prompts')
@@ -808,11 +816,41 @@ export async function listQueuedTasksForDispatch(limit = 10): Promise<DevWorkben
       .order('queue_position', { ascending: true, nullsFirst: false })
       .order('queued_at', { ascending: true, nullsFirst: true })
       .limit(Math.min(Math.max(limit, 1), 20));
-    if (error || !Array.isArray(data)) return [];
-    return data.map((row) => mapTaskRow(row as unknown as Record<string, unknown>));
-  } catch {
-    return [];
+    if (error) {
+      return {
+        tasks: [],
+        error: `${String(error.code || 'QUEUE_READ_FAILED')}: ${String(
+          error.message || 'The queued task page could not be read.'
+        ).slice(0, 500)}`,
+      };
+    }
+    if (!Array.isArray(data)) {
+      return { tasks: [], error: 'QUEUE_READ_FAILED: The queued task page was not an array.' };
+    }
+    return {
+      tasks: data.map((row) => mapTaskRow(row as unknown as Record<string, unknown>)),
+      error: null,
+    };
+  } catch (error) {
+    return {
+      tasks: [],
+      error: `QUEUE_READ_FAILED: ${
+        error instanceof Error ? error.message.slice(0, 500) : 'The queue read threw.'
+      }`,
+    };
   }
+}
+
+/**
+ * Queued tasks eligible for the server-side Actions dispatcher, in claim order.
+ * Codespace-assigned and already-requested tasks are excluded by the caller
+ * (the query is intentionally unscoped; dispatch is an owner-level action).
+ *
+ * Kept for read-only callers. The dispatcher uses the strict variant above so a
+ * read failure cannot be mistaken for an empty queue.
+ */
+export async function listQueuedTasksForDispatch(limit = 10): Promise<DevWorkbenchTask[]> {
+  return (await readQueuedTasksForDispatch(limit)).tasks;
 }
 
 /**

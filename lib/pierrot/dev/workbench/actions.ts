@@ -14,6 +14,7 @@ import {
   listQueuedTasksForDispatch,
   patchTask,
   promoteStandaloneReadyTasks,
+  readQueuedTasksForDispatch,
   reserveTaskForActionsDispatch,
 } from './store';
 import type { DevWorkbenchTask } from './types';
@@ -819,13 +820,100 @@ async function recoverDispatchMarker(
   });
 }
 
+type DispatchQueueRead = { tasks: DevWorkbenchTask[]; error: string | null };
+
+/**
+ * Read the dispatch page through the strict store helper. The fallback keeps
+ * narrow test doubles and older callers working; production always has the
+ * strict helper, so a real database failure is still surfaced.
+ */
+async function readDispatchQueue(limit: number): Promise<DispatchQueueRead> {
+  if (typeof readQueuedTasksForDispatch === 'function') {
+    return readQueuedTasksForDispatch(limit);
+  }
+  try {
+    return { tasks: await listQueuedTasksForDispatch(limit), error: null };
+  } catch (error) {
+    return {
+      tasks: [],
+      error: `QUEUE_READ_FAILED: ${
+        error instanceof Error ? error.message.slice(0, 500) : 'The queue read threw.'
+      }`,
+    };
+  }
+}
+
+/**
+ * Persist an autonomous watchdog heartbeat when queued work remains but this
+ * pass intentionally dispatched nothing. This is the durable answer to "why is
+ * the next task not running?" and it does not mutate any task.
+ */
+async function recordDispatchWatchdog(input: {
+  source: string;
+  code: string;
+  reason: string;
+  tasks: DevWorkbenchTask[];
+  promoted: number;
+}): Promise<void> {
+  const now = Date.now();
+  const actionable = input.tasks.filter((task) => task.assignedExecutor !== 'codespace');
+  if (actionable.length === 0 && input.promoted === 0) return;
+
+  const pending = actionable.filter((task) => !task.actionsDispatchRequestedAt).length;
+  const backoff = actionable.filter((task) => {
+    const retryAt = task.retryAfterAt ? Date.parse(task.retryAfterAt) : Number.NaN;
+    return Number.isFinite(retryAt) && retryAt > now;
+  }).length;
+  const stale = actionable.filter((task) => {
+    if (!task.actionsDispatchRequestedAt) return false;
+    const markerAt = Date.parse(task.actionsDispatchRequestedAt);
+    const status = task.actionsDispatchStatus || 'requested';
+    const markerStale =
+      ['requested', 'accepted', 'claimable'].includes(status) &&
+      Number.isFinite(markerAt) &&
+      now - markerAt >= ACTIONS_DISPATCH_STALE_MS;
+    const retryDue =
+      status === 'retry_scheduled' &&
+      (!task.actionsDispatchNextRetryAt || Date.parse(task.actionsDispatchNextRetryAt) <= now);
+    return markerStale || retryDue;
+  }).length;
+  const oldest = actionable.reduce<string | null>((current, task) => {
+    const candidate = task.queuedAt || task.createdAt || null;
+    if (!candidate) return current;
+    if (!current) return candidate;
+    return Date.parse(candidate) < Date.parse(current) ? candidate : current;
+  }, null);
+  const codespaceAssigned = input.tasks.length - actionable.length;
+
+  await appendEvent({
+    type: 'task.actions_dispatch_watchdog',
+    level: input.code === 'ACTIVE_ATTEMPT' ? 'info' : 'warn',
+    message: `Actions dispatch watchdog: ${actionable.length} queued task(s) remain without a dispatch in this pass (${input.code}). ${input.reason}`,
+    payload: {
+      source: input.source,
+      code: input.code,
+      reason: input.reason,
+      queued: actionable.length,
+      pending,
+      stale,
+      backoff,
+      codespaceAssigned,
+      promoted: input.promoted,
+      oldestQueuedAt: oldest,
+    },
+    // One heartbeat per outcome bucket per five minutes; repeated callbacks
+    // stay observable without flooding the event log.
+    dedupeKey: `actions-dispatch-watchdog:${Math.floor(now / 300_000)}:${input.code}`,
+  }).catch(() => {});
+}
+
 /**
  * Bounded recovery pump: dispatch at most one eligible queued task.
  *
- * This is used by Admin overview, worker completion and the existing scheduler
- * tick. It never starts a Codespace, never overrides a paused queue and never
- * dispatches a task that already has an in-flight request. The database
- * reservation remains the final duplicate-launch guard.
+ * This is used by worker completion/fail/release, the Admin recovery action and
+ * the protected scheduler tick. It never starts a Codespace, never overrides a
+ * paused queue and never dispatches a task that already has an in-flight
+ * request. The database reservation remains the final duplicate-launch guard.
  */
 export async function dispatchNextQueuedTask(input: {
   source: string;
@@ -860,7 +948,25 @@ export async function dispatchNextQueuedTask(input: {
     );
   }
 
-  let tasks = await listQueuedTasksForDispatch(20);
+  // The strict read is intentional: an unreadable queue must never be reported
+  // as "no queued work" and silently strand the backlog.
+  const listing = await readDispatchQueue(20);
+  if (listing.error) {
+    await appendEvent({
+      type: 'task.actions_dispatch_watchdog',
+      level: 'error',
+      message: `Actions dispatch watchdog could not read the queue (QUEUE_READ_FAILED). ${listing.error}`,
+      payload: {
+        source: input.source,
+        code: 'QUEUE_READ_FAILED',
+        error: listing.error,
+      },
+      dedupeKey: `actions-dispatch-watchdog-read-failed:${Math.floor(Date.now() / 300_000)}`,
+    }).catch(() => {});
+    throw new ActionsDispatchError('QUEUE_READ_FAILED', listing.error, 503);
+  }
+  let tasks = listing.tasks;
+
   // An approved standalone task is executable even if it predates the explicit
   // batch flow. When the queue is empty, promote it first so Admin/Cron never
   // reports an empty queue while `ready` work is waiting. A batch-owned ready
@@ -868,7 +974,13 @@ export async function dispatchNextQueuedTask(input: {
   let promoted = 0;
   if (tasks.length === 0) {
     promoted = await promoteStandaloneReadyTasks().catch(() => 0);
-    if (promoted > 0) tasks = await listQueuedTasksForDispatch(20);
+    if (promoted > 0) {
+      const refreshed = await readDispatchQueue(20);
+      if (refreshed.error) {
+        throw new ActionsDispatchError('QUEUE_READ_FAILED', refreshed.error, 503);
+      }
+      tasks = refreshed.tasks;
+    }
   }
 
   let sawIneligible = false;
@@ -892,11 +1004,19 @@ export async function dispatchNextQueuedTask(input: {
       return await dispatchTaskToActions({ taskId: task.id, source: input.source });
     } catch (error) {
       if (error instanceof ActionsDispatchError) {
-        return skipped(task.id, error.code, error.message, task.repository, {
+        const result = skipped(task.id, error.code, error.message, task.repository, {
           retryAt:
             typeof error.detail.retryAt === 'string' ? (error.detail.retryAt as string) : null,
           promoted,
         });
+        await recordDispatchWatchdog({
+          source: input.source,
+          code: result.code,
+          reason: result.reason,
+          tasks,
+          promoted,
+        });
+        return result;
       }
       throw error;
     }
@@ -905,26 +1025,42 @@ export async function dispatchNextQueuedTask(input: {
   // Promotion without a subsequent dispatch is not success. Report it with an
   // explicit code so a refill caller cannot claim that work was sent.
   if (promoted > 0) {
-    return skipped(
+    const result = skipped(
       null,
       'PROMOTED_NOT_DISPATCHED',
       `${promoted} approved task(s) were queued but none could be dispatched in this pass.`,
       null,
       { promoted }
     );
+    await recordDispatchWatchdog({
+      source: input.source,
+      code: result.code,
+      reason: result.reason,
+      tasks,
+      promoted,
+    });
+    return result;
   }
 
   if (sawRetryBackoff) {
-    return skipped(
+    const result = skipped(
       null,
       'RETRY_BACKOFF',
       'Queued task(s) are waiting for their bounded automatic-retry backoff.',
       null,
       { promoted }
     );
+    await recordDispatchWatchdog({
+      source: input.source,
+      code: result.code,
+      reason: result.reason,
+      tasks,
+      promoted,
+    });
+    return result;
   }
 
-  return skipped(
+  const result = skipped(
     null,
     'NO_QUEUED_WORK',
     tasks.length > 0
@@ -935,4 +1071,12 @@ export async function dispatchNextQueuedTask(input: {
     null,
     { promoted }
   );
+  await recordDispatchWatchdog({
+    source: input.source,
+    code: result.code,
+    reason: result.reason,
+    tasks,
+    promoted,
+  });
+  return result;
 }
