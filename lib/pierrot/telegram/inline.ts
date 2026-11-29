@@ -12,6 +12,7 @@ export const INLINE_MAX_QUERY_CHARS = 512;
 export const INLINE_MIN_QUERY_CHARS = 2;
 export const INLINE_MAX_RESULTS = 50;
 export const INLINE_MAX_TEXT_MESSAGE_CHARS = 4096;
+export const INLINE_MAX_RICH_MESSAGE_CHARS = 30_000;
 const MAX_TITLE = 64;
 const MAX_DESCRIPTION = 160;
 
@@ -35,12 +36,21 @@ export type InlineArticle = {
   title: string;
   description?: string;
   input_message_content: InlineMessageContent;
+  /**
+   * Internal fallback for clients that reject rich content. It is built at the
+   * same time as the rich payload so it contains the exact same answer and
+   * question. Never serialized into the Bot API request.
+   */
+  fallback_input_message_content?: InlineTextMessageContent;
 };
 
 export type InlineResultsButton = {
   text: string;
-  type?: 'switch_pm';
-  parameter?: string;
+  /**
+   * Telegram's InlineQueryResultsButton requires exactly one optional field.
+   * `start_parameter` opens the private bot chat with /start <parameter>.
+   */
+  start_parameter?: string;
 };
 
 export type InlineAnswer = {
@@ -67,11 +77,12 @@ export type InlineAnswerInput = {
 };
 
 export function normalizeInlineQuery(value: unknown): string {
-  return String(value ?? '')
+  const text = String(value ?? '')
     .replace(/\u0000/g, '')
     .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, INLINE_MAX_QUERY_CHARS);
+    .trim();
+  // Slice by code point so a long emoji is never cut into an invalid surrogate.
+  return Array.from(text).slice(0, INLINE_MAX_QUERY_CHARS).join('');
 }
 
 export function isInlineQueryReady(query: string): boolean {
@@ -96,6 +107,70 @@ function plainFromReply(reply: string): string {
     .trim();
 }
 
+/**
+ * Text fallback for a rejected rich payload. Unlike the compact description
+ * helper above, it keeps every line and the content of code blocks so the user
+ * receives the full available answer, not a summary or a placeholder.
+ */
+function plainFallbackFromReply(reply: string): string {
+  return String(reply || '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/```[A-Za-z0-9_+-]{0,32}\s*\n?([\s\S]*?)```/g, (_match, code: string) => code.trim())
+    .replace(/`([^`\n]+)`/g, '$1')
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '$1 ($2)')
+    .replace(/^\s{0,3}#{1,6}\s+/gm, '')
+    .replace(/\*\*(.+?)\*\*/g, '$1')
+    .replace(/__(.+?)__/g, '$1')
+    .replace(/~~(.+?)~~/g, '$1')
+    .replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, '$1$2')
+    .replace(/(^|[^_])_([^_\n]+)_(?!_)/g, '$1$2')
+    .replace(/^\s*>\s?/gm, '')
+    .replace(/^\s*[-*+]\s+/gm, '• ')
+    .replace(/^\s*(\d+)[.)]\s+/gm, '$1. ')
+    .trim();
+}
+
+function entityCodePoint(value: string, radix: number): string {
+  const code = Number.parseInt(value, radix);
+  if (!Number.isFinite(code) || code < 0 || code > 0x10ffff) return '';
+  try {
+    return String.fromCodePoint(code);
+  } catch {
+    return '';
+  }
+}
+
+function decodeHtmlEntities(value: string): string {
+  return value
+    .replace(/&#x([0-9a-f]+);/gi, (_match, code: string) => entityCodePoint(code, 16))
+    .replace(/&#(\d+);/g, (_match, code: string) => entityCodePoint(code, 10))
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&');
+}
+
+function richHtmlToTextContent(html: string): InlineTextMessageContent {
+  const text = decodeHtmlEntities(
+    String(html || '')
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<\/(?:p|div|li|h[1-6]|blockquote|tr|pre)>/gi, '\n')
+      .replace(/<li[^>]*>/gi, '• ')
+      .replace(/<[^>]+>/g, '')
+  )
+    .replace(/\u0000/g, '')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+
+  return {
+    type: 'text',
+    message_text: text.slice(0, INLINE_MAX_TEXT_MESSAGE_CHARS),
+  };
+}
+
 function escapeHtml(value: unknown): string {
   return String(value ?? '')
     .replace(/&/g, '&amp;')
@@ -114,8 +189,9 @@ function normalizeSourceText(value: unknown): string {
     .replace(/\u0000/g, '')
     .replace(/\r\n?/g, '\n')
     .trim();
-  if (text.length <= INLINE_MAX_QUERY_CHARS) return text;
-  return `${text.slice(0, INLINE_MAX_QUERY_CHARS - 1).trimEnd()}…`;
+  const characters = Array.from(text);
+  if (characters.length <= INLINE_MAX_QUERY_CHARS) return text;
+  return `${characters.slice(0, INLINE_MAX_QUERY_CHARS - 1).join('').trimEnd()}…`;
 }
 
 function sourceQuoteHtml(source: string): string {
@@ -197,7 +273,7 @@ function richContent(
 
   const source = normalizeSourceText(sourceText);
   const composed = source ? `${sourceQuoteHtml(source)}\n${value}` : value;
-  if (composed.length > 30_000) return null;
+  if (composed.length > INLINE_MAX_RICH_MESSAGE_CHARS) return null;
 
   return { type: 'rich_message', rich_message: { html: composed } };
 }
@@ -245,12 +321,17 @@ export function buildInlineAnswer(input: InlineAnswerInput): InlineAnswer {
     });
   } else if (reply) {
     const rich = richContent(input.richHtml, sourceText);
+    const fallbackText = replyTextContent(
+      plainFallbackFromReply(reply) || plain || reply,
+      sourceText
+    );
     results.push({
       type: 'article',
       id: resultId('a', `${query}:${plain.slice(0, 120)}`),
       title,
       description,
-      input_message_content: rich || replyTextContent(plain || reply, sourceText),
+      input_message_content: rich || fallbackText,
+      ...(rich ? { fallback_input_message_content: fallbackText } : {}),
     });
   } else {
     results.push({
@@ -272,10 +353,12 @@ export function buildInlineAnswer(input: InlineAnswerInput): InlineAnswer {
   };
 
   if (!isInlineQueryReady(query) || input.ownerOnlyNotice || input.error) {
+    // Bot API expects `start_parameter`, not the inline-keyboard `switch_pm`
+    // shape. The old `{ type, parameter }` object made answerInlineQuery fail
+    // with 400 before any result reached the client.
     answer.button = {
       text: 'Open @PierrotAi_bot',
-      type: 'switch_pm',
-      parameter: input.ownerOnlyNotice ? 'owner_archive' : 'inline',
+      start_parameter: input.ownerOnlyNotice ? 'owner_archive' : 'inline',
     };
   }
 
@@ -283,23 +366,40 @@ export function buildInlineAnswer(input: InlineAnswerInput): InlineAnswer {
 }
 
 /**
- * A rich inline payload is optional. If Telegram rejects it, the same answer is
- * returned as text. answerInlineQuery is atomic: a rejected call has not sent
- * anything, so this fallback cannot duplicate a message.
+ * A rich inline payload is optional. If Telegram rejects it, the exact same
+ * answer and question are returned as text. answerInlineQuery is atomic: a
+ * rejected call has not sent anything, so this fallback cannot duplicate a
+ * message. A placeholder is deliberately never used: it loses the answer.
  */
 export function textOnlyInlineAnswer(answer: InlineAnswer): InlineAnswer {
   return {
     ...answer,
-    results: answer.results.map((result) => ({
-      ...result,
-      input_message_content:
-        result.input_message_content.type === 'rich_message'
-          ? {
-              type: 'text' as const,
-              message_text: '<b>Pierrot</b>\nOpen the private chat to view this answer.',
-              parse_mode: 'HTML' as const,
-            }
-          : result.input_message_content,
-    })),
+    results: answer.results.map((result) => {
+      if (result.input_message_content.type !== 'rich_message') return result;
+
+      const fallback =
+        result.fallback_input_message_content ??
+        richHtmlToTextContent(result.input_message_content.rich_message.html);
+
+      return {
+        ...result,
+        input_message_content: fallback,
+        fallback_input_message_content: undefined,
+      };
+    }),
   };
+}
+
+/**
+ * Strips internal fallback metadata before the answer is serialized for the
+ * Bot API. Unknown fields are not part of the public InlineQueryResult schema.
+ */
+export function inlineResultsForTelegram(answer: InlineAnswer): Array<Record<string, unknown>> {
+  return answer.results.map((result) => ({
+    type: result.type,
+    id: result.id,
+    title: result.title,
+    ...(result.description ? { description: result.description } : {}),
+    input_message_content: result.input_message_content,
+  }));
 }

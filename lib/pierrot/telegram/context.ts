@@ -423,8 +423,10 @@ export function readInlineQuery(update: unknown): InlineQueryContext | null {
   return {
     inlineQueryId: id,
     senderId: asPositiveInt(from?.id),
-    query: sourceText.replace(/\s+/g, ' ').slice(0, 512),
-    sourceText: sourceText.slice(0, 512),
+    query: Array.from(sourceText.replace(/\s+/g, ' '))
+      .slice(0, 512)
+      .join(''),
+    sourceText: Array.from(sourceText).slice(0, 512).join(''),
     offset: typeof inline.offset === 'string' ? inline.offset.slice(0, 64) : '',
     chatType,
   };

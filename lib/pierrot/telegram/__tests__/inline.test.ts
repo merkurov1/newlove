@@ -4,6 +4,7 @@ import { describe, expect, it } from '@jest/globals';
 import {
   buildInlineAnswer,
   INLINE_MAX_TEXT_MESSAGE_CHARS,
+  inlineResultsForTelegram,
   isInlineQueryReady,
   normalizeInlineQuery,
   textOnlyInlineAnswer,
@@ -30,7 +31,7 @@ describe('Telegram Inline Mode results', () => {
     const answer = buildInlineAnswer({ query: ' ', reply: '' });
     expect(answer.results).toHaveLength(1);
     expect(answer.results[0].title).toBe('Ask Pierrot');
-    expect(answer.button?.type).toBe('switch_pm');
+    expect(answer.button?.start_parameter).toBe('inline');
     expect(answer.is_personal).toBe(true);
     expect(answer.cache_time).toBe(0);
   });
@@ -52,16 +53,66 @@ describe('Telegram Inline Mode results', () => {
     expect(answer.button).toBeUndefined();
   });
 
-  it('falls back to text content when rich content must be removed', () => {
+  it('falls back to the full text answer instead of a placeholder when rich content is rejected', () => {
+    const question = 'Что изменилось?\nРасскажи подробно.';
+    const answer = buildInlineAnswer({
+      query: question,
+      sourceText: question,
+      reply: 'Первая строка.\n\n**Вторая строка** с деталями.',
+      richHtml: '<p>Первая строка.</p><p><b>Вторая строка</b> с деталями.</p>',
+    });
+    const fallback = textOnlyInlineAnswer(answer);
+    const content = fallback.results[0].input_message_content;
+
+    expect(content.type).toBe('text');
+    if (content.type !== 'text') throw new Error('Expected text content.');
+    expect(content.message_text).toContain('<blockquote>Что изменилось?\nРасскажи подробно.</blockquote>');
+    expect(content.message_text).toContain('Первая строка.');
+    expect(content.message_text).toContain('Вторая строка с деталями.');
+    expect(content.message_text).not.toContain('Open the private chat to view this answer');
+    expect(fallback.is_personal).toBe(true);
+  });
+
+  it('keeps code block content in the text fallback', () => {
+    const answer = buildInlineAnswer({
+      query: 'show code',
+      reply: 'Before\n```js\nconst answer = 42;\n```\nAfter',
+      richHtml: '<p>Before</p><pre><code class="language-js">const answer = 42;</code></pre><p>After</p>',
+    });
+    const fallback = textOnlyInlineAnswer(answer);
+    const content = fallback.results[0].input_message_content;
+
+    if (content.type !== 'text') throw new Error('Expected text content.');
+    expect(content.message_text).toContain('const answer = 42;');
+    expect(content.message_text).toContain('Before');
+    expect(content.message_text).toContain('After');
+  });
+
+  it('serializes a valid start_parameter button and no switch_pm type', () => {
+    const answer = buildInlineAnswer({ query: '', reply: '' });
+
+    expect(answer.button).toEqual({
+      text: 'Open @PierrotAi_bot',
+      start_parameter: 'inline',
+    });
+    expect(answer.button).not.toHaveProperty('type');
+    expect(answer.button).not.toHaveProperty('parameter');
+  });
+
+  it('never sends internal fallback content to the Bot API', () => {
     const answer = buildInlineAnswer({
       query: 'question',
+      sourceText: 'question',
       reply: 'Answer',
       richHtml: '<p>Answer</p>',
     });
-    const fallback = textOnlyInlineAnswer(answer);
+    const [result] = inlineResultsForTelegram(answer);
 
-    expect(fallback.results[0].input_message_content.type).toBe('text');
-    expect(fallback.is_personal).toBe(true);
+    expect(result.input_message_content).toEqual({
+      type: 'rich_message',
+      rich_message: { html: '<blockquote>question</blockquote>\n<p>Answer</p>' },
+    });
+    expect(result).not.toHaveProperty('fallback_input_message_content');
   });
 
   it('returns an owner-only notice with switch_pm instead of private data', () => {
@@ -73,7 +124,7 @@ describe('Telegram Inline Mode results', () => {
 
     expect(answer.results[0].title).toBe('Owner archive');
     expect(answer.results[0].input_message_content.type).toBe('text');
-    expect(answer.button?.type).toBe('switch_pm');
+    expect(answer.button?.start_parameter).toBe('owner_archive');
     expect(answer.is_personal).toBe(true);
   });
 
@@ -81,7 +132,7 @@ describe('Telegram Inline Mode results', () => {
     const answer = buildInlineAnswer({ query: 'question', reply: '', error: true });
 
     expect(answer.results[0].title).toContain('private chat');
-    expect(answer.button?.type).toBe('switch_pm');
+    expect(answer.button?.start_parameter).toBe('inline');
   });
 });
 

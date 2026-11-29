@@ -33,9 +33,31 @@ function botToken(): string | null {
   return token || null;
 }
 
-function safeDescription(value: unknown): string {
+/**
+ * Telegram error descriptions are useful for diagnosis but must never leak
+ * credentials, user content or identifiers into logs. Keep the wording, redact
+ * token-like strings, URLs, usernames and long numeric ids, and bound the size.
+ */
+export function sanitizeTelegramDescription(value: unknown): string {
   const text = typeof value === 'string' ? value : 'Telegram API request failed';
-  return text.replace(/bot\d+:[A-Za-z0-9_-]+/g, 'bot<redacted>').slice(0, 300);
+  return text
+    .replace(/bot\d+:[A-Za-z0-9_-]+/gi, 'bot<redacted>')
+    .replace(/https?:\/\/\S+/gi, '<url>')
+    .replace(/\b[\w.+-]+@[\w.-]+\.\w+\b/g, '<email>')
+    .replace(/@[A-Za-z0-9_]{3,}/g, '@<redacted>')
+    .replace(/\b\d{5,}\b/g, '<number>')
+    .replace(/\b[A-Fa-f0-9]{24,}\b/g, '<hex>')
+    .replace(/"[^"]*"/g, '"<redacted>"')
+    .replace(/'[^']*'/g, "'<redacted>'")
+    .replace(/`[^`]*`/g, '`<redacted>`')
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim()
+    .slice(0, 300);
+}
+
+function safeDescription(value: unknown): string {
+  return sanitizeTelegramDescription(value);
 }
 
 export async function callTelegramApi<T = unknown>(
@@ -188,4 +210,17 @@ export function isRichMessageUnsupported(error: unknown): boolean {
 export function isRichContentRejected(error: unknown): boolean {
   if (!(error instanceof TelegramApiError)) return false;
   return error.info.errorCode === 400 && !error.info.ambiguous;
+}
+
+/**
+ * answerInlineQuery has a short server-side window. When that window is over,
+ * retrying with a different payload cannot succeed; a 400 must be surfaced as
+ * an expired query instead of being mistaken for a rich-content rejection.
+ */
+export function isInlineQueryExpired(error: unknown): boolean {
+  if (!(error instanceof TelegramApiError)) return false;
+  if (error.info.errorCode !== 400 || error.info.ambiguous) return false;
+  return /query is too old|response timeout expired|query id is invalid/i.test(
+    error.info.description
+  );
 }

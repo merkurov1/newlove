@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals
 import {
   handleGuestMessageUpdate,
   handleInlineQueryUpdate,
+  INLINE_BACKEND_TIMEOUT_MS,
 } from '../surfaces';
 
 const originalToken = process.env.PIERROT_BOT_TOKEN;
@@ -201,6 +202,272 @@ describe('Telegram surface handlers', () => {
     expect(result.outcome).toBe('answered');
     expect(calls.some((call) => call.url.includes('/api/pierrot-web'))).toBe(false);
     const telegram = calls.find((call) => call.url.includes('/answerInlineQuery'));
-    expect((telegram?.body.button as Record<string, unknown>).type).toBe('switch_pm');
+    expect(telegram?.body.button).toEqual({
+      text: 'Open @PierrotAi_bot',
+      start_parameter: 'inline',
+    });
+    expect(telegram?.body.button).not.toHaveProperty('type');
+    expect(telegram?.body.button).not.toHaveProperty('parameter');
+  });
+
+  it('keeps the original question and full answer when Telegram rejects the rich payload', async () => {
+    const calls: Array<{ url: string; body: Record<string, unknown> }> = [];
+    const fetchImpl = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const body = init?.body ? JSON.parse(String(init.body)) : {};
+      calls.push({ url, body });
+      if (url.includes('/api/pierrot-web')) {
+        return jsonResponse({
+          reply: 'Первая строка ответа.\n\nВторая строка с деталями.',
+          rich: null,
+          provider: 'deepseek',
+        });
+      }
+      const telegramCalls = calls.filter((call) => call.url.includes('/answerInlineQuery'));
+      if (telegramCalls.length === 1) {
+        return jsonResponse(
+          { ok: false, error_code: 400, description: 'Bad Request: can not parse rich message' },
+          400
+        );
+      }
+      return jsonResponse({ ok: true, result: true });
+    }) as unknown as typeof fetch;
+
+    const result = await handleInlineQueryUpdate(inlineUpdate('Что нового?\nРасскажи кратко'), {
+      siteUrl: 'https://example.test',
+      botUsername: 'PierrotAi_bot',
+      webhookAuthentic: false,
+      fetchImpl,
+    });
+
+    expect(result.outcome).toBe('answered');
+    const telegramCalls = calls.filter((call) => call.url.includes('/answerInlineQuery'));
+    expect(telegramCalls).toHaveLength(2);
+
+    const firstResults = telegramCalls[0].body.results as Array<{
+      input_message_content: { type: string };
+    }>;
+    expect(firstResults[0].input_message_content.type).toBe('rich_message');
+    expect(firstResults[0]).not.toHaveProperty('fallback_input_message_content');
+
+    const fallbackResults = telegramCalls[1].body.results as Array<{
+      input_message_content: { type: string; message_text?: string };
+    }>;
+    const content = fallbackResults[0].input_message_content;
+    expect(content.type).toBe('text');
+    expect(content.message_text).toContain(
+      '<blockquote>Что нового?\nРасскажи кратко</blockquote>'
+    );
+    expect(content.message_text).toContain('Первая строка ответа.');
+    expect(content.message_text).toContain('Вторая строка с деталями.');
+    expect(content.message_text).not.toContain('Open the private chat to view this answer');
+  });
+
+  it('logs a sanitized Telegram 400 when the text fallback also fails', async () => {
+    const infoSpy = jest.spyOn(console, 'info').mockImplementation(() => {});
+    let answerCalls = 0;
+    const fetchImpl = jest.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/pierrot-web')) {
+        return jsonResponse({ reply: 'Inline answer', rich: null, provider: 'deepseek' });
+      }
+      answerCalls += 1;
+      if (answerCalls === 1) {
+        return jsonResponse(
+          { ok: false, error_code: 400, description: 'Bad Request: can not parse rich message' },
+          400
+        );
+      }
+      return jsonResponse(
+        {
+          ok: false,
+          error_code: 400,
+          description:
+            'Bad Request: query is too old and response timeout expired or query ID is invalid bot123456:secret-token 987654321 @private_user https://example.com/?q=secret',
+        },
+        400
+      );
+    }) as unknown as typeof fetch;
+
+    try {
+      const result = await handleInlineQueryUpdate(inlineUpdate('private inline question'), {
+        siteUrl: 'https://example.test',
+        botUsername: 'PierrotAi_bot',
+        webhookAuthentic: false,
+        fetchImpl,
+      });
+
+      expect(result.outcome).toBe('failed');
+      expect(answerCalls).toBe(2);
+
+      const logs = infoSpy.mock.calls.map((call) => String(call[0]));
+      const delivery = logs.find((line) => line.includes('"stage":"delivery"'));
+      expect(delivery).toBeTruthy();
+      expect(delivery).toContain('"errorCode":"telegram_400"');
+      expect(delivery).toContain('"fallback":true');
+      expect(delivery).toContain('"queryExpired":true');
+      expect(delivery).toContain('"payloadKind":"text"');
+      expect(delivery).toContain('"richRejectionCode":"telegram_400"');
+      expect(delivery).toContain('"richRejectionDescription":"Bad Request: can not parse rich message"');
+      expect(delivery).toContain('bot<redacted>');
+      expect(delivery).toContain('<number>');
+      expect(delivery).toContain('@<redacted>');
+      expect(delivery).toContain('<url>');
+      expect(delivery).not.toContain('secret-token');
+      expect(delivery).not.toContain('987654321');
+      expect(delivery).not.toContain('private_user');
+      expect(delivery).not.toContain('private inline question');
+      expect(delivery).not.toContain('Inline answer');
+    } finally {
+      infoSpy.mockRestore();
+    }
+  });
+
+  it.each([
+    'Bad Request: query is too old and response timeout expired or query ID is invalid',
+    'Bad Request: query ID is invalid',
+  ])('does not retry a rich payload after an expired query id: %s', async (description) => {
+    const infoSpy = jest.spyOn(console, 'info').mockImplementation(() => {});
+    let answerCalls = 0;
+    const fetchImpl = jest.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/pierrot-web')) {
+        return jsonResponse({ reply: 'Inline answer', rich: null, provider: 'deepseek' });
+      }
+      answerCalls += 1;
+      return jsonResponse({ ok: false, error_code: 400, description }, 400);
+    }) as unknown as typeof fetch;
+
+    try {
+      const result = await handleInlineQueryUpdate(inlineUpdate('expired question'), {
+        siteUrl: 'https://example.test',
+        botUsername: 'PierrotAi_bot',
+        webhookAuthentic: false,
+        fetchImpl,
+      });
+
+      expect(result.outcome).toBe('failed');
+      expect(answerCalls).toBe(1);
+      const logs = infoSpy.mock.calls.map((call) => String(call[0]));
+      const delivery = logs.find((line) => line.includes('"stage":"delivery"'));
+      expect(delivery).toContain('"queryExpired":true');
+      expect(delivery).toContain('"fallback":false');
+    } finally {
+      infoSpy.mockRestore();
+    }
+  });
+
+  it('stops waiting for a slow backend before Telegram expires the query id', async () => {
+    jest.useFakeTimers();
+    try {
+      const calls: Array<{ url: string; body: Record<string, unknown> }> = [];
+      const fetchImpl = jest.fn(
+        async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+          const url = String(input);
+          calls.push({ url, body: init?.body ? JSON.parse(String(init.body)) : {} });
+          if (url.includes('/api/pierrot-web')) {
+            return new Promise<Response>((_resolve, reject) => {
+              init?.signal?.addEventListener('abort', () => {
+                reject(new DOMException('Aborted', 'AbortError'));
+              });
+            });
+          }
+          return jsonResponse({ ok: true, result: true });
+        }
+      ) as unknown as typeof fetch;
+
+      const handled = handleInlineQueryUpdate(inlineUpdate('slow backend question 4411'), {
+        siteUrl: 'https://example.test',
+        botUsername: 'PierrotAi_bot',
+        webhookAuthentic: false,
+        fetchImpl,
+      });
+
+      await jest.advanceTimersByTimeAsync(INLINE_BACKEND_TIMEOUT_MS + 50);
+      const result = await handled;
+
+      expect(result.outcome).toBe('failed');
+      const telegram = calls.find((call) => call.url.includes('/answerInlineQuery'));
+      expect(telegram).toBeTruthy();
+      const results = telegram?.body.results as Array<{
+        input_message_content: { message_text?: string };
+      }>;
+      expect(results[0].input_message_content.message_text).toContain(
+        'This request could not be completed inline'
+      );
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('serves a cache hit without calling the backend again', async () => {
+    const calls: Array<{ url: string; body: Record<string, unknown> }> = [];
+    const fetchImpl = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      calls.push({ url, body: init?.body ? JSON.parse(String(init.body)) : {} });
+      if (url.includes('/api/pierrot-web')) {
+        return jsonResponse({ reply: 'Cached answer', rich: null, provider: 'deepseek' });
+      }
+      return jsonResponse({ ok: true, result: true });
+    }) as unknown as typeof fetch;
+
+    const first = await handleInlineQueryUpdate(inlineUpdate('unique cache question 9911'), {
+      siteUrl: 'https://example.test',
+      botUsername: 'PierrotAi_bot',
+      webhookAuthentic: false,
+      fetchImpl,
+    });
+    const second = await handleInlineQueryUpdate(inlineUpdate('unique cache question 9911'), {
+      siteUrl: 'https://example.test',
+      botUsername: 'PierrotAi_bot',
+      webhookAuthentic: false,
+      fetchImpl,
+    });
+
+    expect(first.outcome).toBe('answered');
+    expect(second.outcome).toBe('answered');
+    expect(calls.filter((call) => call.url.includes('/api/pierrot-web'))).toHaveLength(1);
+    const telegramCalls = calls.filter((call) => call.url.includes('/answerInlineQuery'));
+    expect(telegramCalls).toHaveLength(2);
+    const secondResults = telegramCalls[1].body.results as Array<{
+      input_message_content: { message_text?: string; rich_message?: { html?: string } };
+    }>;
+    const content = secondResults[0].input_message_content;
+    const delivered = content.rich_message?.html || content.message_text || '';
+    expect(delivered).toContain('Cached answer');
+    expect(delivered).toContain('unique cache question 9911');
+  });
+
+  it('logs non-sensitive payload and timing diagnostics for a successful rich answer', async () => {
+    const infoSpy = jest.spyOn(console, 'info').mockImplementation(() => {});
+    const fetchImpl = jest.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/pierrot-web')) {
+        return jsonResponse({ reply: 'Diagnostic answer', rich: null, provider: 'deepseek' });
+      }
+      return jsonResponse({ ok: true, result: true });
+    }) as unknown as typeof fetch;
+
+    try {
+      const result = await handleInlineQueryUpdate(inlineUpdate('diagnostic question 8811'), {
+        siteUrl: 'https://example.test',
+        botUsername: 'PierrotAi_bot',
+        webhookAuthentic: false,
+        fetchImpl,
+      });
+
+      expect(result.outcome).toBe('answered');
+      const logs = infoSpy.mock.calls.map((call) => String(call[0]));
+      const completed = logs.find((line) => line.includes('"stage":"completed"'));
+      expect(completed).toBeTruthy();
+      expect(completed).toContain('"payloadKind":"rich_message"');
+      expect(completed).toContain('"fallback":false');
+      expect(completed).toContain('"backendDurationMs":');
+      expect(completed).toContain('"deliveryDurationMs":');
+      expect(completed).not.toContain('diagnostic question 8811');
+      expect(completed).not.toContain('Diagnostic answer');
+    } finally {
+      infoSpy.mockRestore();
+    }
   });
 });

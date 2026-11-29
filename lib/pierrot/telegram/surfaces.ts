@@ -5,6 +5,7 @@ assertServerOnly('lib/pierrot/telegram/surfaces');
 import { createHash } from 'node:crypto';
 import {
   buildInlineAnswer,
+  inlineResultsForTelegram,
   isInlineQueryReady,
   normalizeInlineQuery,
   textOnlyInlineAnswer,
@@ -13,7 +14,9 @@ import {
 import {
   answerGuestQuery,
   answerInlineQuery,
+  sanitizeTelegramDescription,
   TelegramApiError,
+  isInlineQueryExpired,
   isRichContentRejected,
 } from './botApi';
 import {
@@ -45,7 +48,20 @@ export type TelegramSurfaceResult = {
   safeError?: string;
 };
 
+/**
+ * Inline query ids expire on Telegram's side. The backend wait plus delivery
+ * must fit inside that window, otherwise both the rich attempt and the text
+ * fallback fail with telegram_400 even though the answer was ready.
+ *
+ * 6s backend + 3s delivery leaves room for the webhook hop and still stays
+ * well below the old 12s backend wait that regularly outlived the query id.
+ */
+export const INLINE_BACKEND_TIMEOUT_MS = 6_000;
+export const INLINE_DELIVERY_TIMEOUT_MS = 3_000;
+
 const inlineCache = new Map<string, InlineCacheEntry>();
+
+type InlinePayloadKind = 'rich_message' | 'text';
 
 function stableId(prefix: string, value: string): string {
   return `${prefix}_${createHash('sha256').update(value).digest('hex').slice(0, 40)}`;
@@ -59,16 +75,42 @@ function safeErrorCode(error: unknown): string {
   return 'surface_failed';
 }
 
-function logSurface(input: {
-  correlationId: string;
-  kind: 'inline' | 'guest';
-  stage: string;
-  outcome: 'success' | 'failure';
-  durationMs: number;
-  errorCode?: string | null;
-}): void {
+function safeErrorDescription(error: unknown): string | null {
+  if (error instanceof TelegramApiError) {
+    return sanitizeTelegramDescription(error.info.description);
+  }
+  return null;
+}
+
+function inlinePayloadKind(answer: InlineAnswer): InlinePayloadKind {
+  return answer.results.some((result) => result.input_message_content.type === 'rich_message')
+    ? 'rich_message'
+    : 'text';
+}
+
+type SurfaceDiagnostics = {
+  payloadKind?: InlinePayloadKind | null;
+  fallback?: boolean;
+  backendDurationMs?: number | null;
+  deliveryDurationMs?: number | null;
+  queryExpired?: boolean;
+  richRejectionCode?: string | null;
+  richRejectionDescription?: string | null;
+};
+
+function logSurface(
+  input: {
+    correlationId: string;
+    kind: 'inline' | 'guest';
+    stage: string;
+    outcome: 'success' | 'failure';
+    durationMs: number;
+    errorCode?: string | null;
+    errorDescription?: string | null;
+  } & SurfaceDiagnostics
+): void {
   // Structured, content-free diagnostics. Never log the query, answer, sender
-  // id or chat id.
+  // id, chat id or inline query id.
   console.info(
     `[Pierrot TG surface] ${JSON.stringify({
       correlationId: input.correlationId,
@@ -77,6 +119,14 @@ function logSurface(input: {
       outcome: input.outcome,
       durationMs: input.durationMs,
       errorCode: input.errorCode || null,
+      errorDescription: input.errorDescription || null,
+      payloadKind: input.payloadKind || null,
+      fallback: Boolean(input.fallback),
+      backendDurationMs: input.backendDurationMs ?? null,
+      deliveryDurationMs: input.deliveryDurationMs ?? null,
+      queryExpired: Boolean(input.queryExpired),
+      richRejectionCode: input.richRejectionCode || null,
+      richRejectionDescription: input.richRejectionDescription || null,
     })}`
   );
 }
@@ -104,32 +154,61 @@ export async function handleInlineQueryUpdate(
   const ownerVerified = input.webhookAuthentic && isOwnerTelegramUser(query.senderId);
   const normalized = normalizeInlineQuery(query.query);
 
+  let payloadKind: InlinePayloadKind | null = null;
+  let fallbackUsed = false;
+  let backendDurationMs: number | null = null;
+  let deliveryDurationMs: number | null = null;
+  let queryExpired = false;
+  let richRejectionCode: string | null = null;
+  let richRejectionDescription: string | null = null;
+
+  const diagnostics = (): SurfaceDiagnostics => ({
+    payloadKind,
+    fallback: fallbackUsed,
+    backendDurationMs,
+    deliveryDurationMs,
+    queryExpired,
+    richRejectionCode,
+    richRejectionDescription,
+  });
+
+  const deliver = async (answer: InlineAnswer): Promise<void> =>
+    answerInlineQuery({
+      inlineQueryId: query.inlineQueryId,
+      results: inlineResultsForTelegram(answer),
+      cacheTime: answer.cache_time,
+      isPersonal: answer.is_personal,
+      button: answer.button as unknown as Record<string, unknown> | undefined,
+      timeoutMs: INLINE_DELIVERY_TIMEOUT_MS,
+      fetchImpl: input.fetchImpl,
+    });
+
   const send = async (answer: InlineAnswer): Promise<void> => {
+    payloadKind = inlinePayloadKind(answer);
+    const deliveryStartedAt = Date.now();
+
     try {
-      await answerInlineQuery({
-        inlineQueryId: query.inlineQueryId,
-        results: answer.results as unknown as Array<Record<string, unknown>>,
-        cacheTime: answer.cache_time,
-        isPersonal: answer.is_personal,
-        button: answer.button as unknown as Record<string, unknown> | undefined,
-        fetchImpl: input.fetchImpl,
-      });
+      await deliver(answer);
     } catch (error) {
-      if (isRichContentRejected(error)) {
+      if (
+        payloadKind === 'rich_message' &&
+        isRichContentRejected(error) &&
+        !isInlineQueryExpired(error)
+      ) {
         // Nothing was sent: an answerInlineQuery 400 is atomic. Retry once with
-        // text-only content so older clients still receive an answer.
+        // the same answer as text so clients rejecting rich messages still get
+        // the full content and the original question.
+        richRejectionCode = safeErrorCode(error);
+        richRejectionDescription = safeErrorDescription(error);
+        fallbackUsed = true;
         const fallback = textOnlyInlineAnswer(answer);
-        await answerInlineQuery({
-          inlineQueryId: query.inlineQueryId,
-          results: fallback.results as unknown as Array<Record<string, unknown>>,
-          cacheTime: fallback.cache_time,
-          isPersonal: fallback.is_personal,
-          button: fallback.button as unknown as Record<string, unknown> | undefined,
-          fetchImpl: input.fetchImpl,
-        });
+        payloadKind = inlinePayloadKind(fallback);
+        await deliver(fallback);
         return;
       }
       throw error;
+    } finally {
+      deliveryDurationMs = (deliveryDurationMs ?? 0) + (Date.now() - deliveryStartedAt);
     }
   };
 
@@ -142,6 +221,7 @@ export async function handleInlineQueryUpdate(
         stage: 'empty_query',
         outcome: 'success',
         durationMs: Date.now() - startedAt,
+        ...diagnostics(),
       });
       return { handled: true, kind: 'inline', outcome: 'answered', correlationId };
     }
@@ -173,6 +253,7 @@ export async function handleInlineQueryUpdate(
         stage: 'cache_hit',
         outcome: 'success',
         durationMs: Date.now() - startedAt,
+        ...diagnostics(),
       });
       return { handled: true, kind: 'inline', outcome: 'answered', correlationId };
     }
@@ -207,6 +288,7 @@ export async function handleInlineQueryUpdate(
           stage: 'owner_media',
           outcome: 'success',
           durationMs: Date.now() - startedAt,
+          ...diagnostics(),
         });
         return { handled: true, kind: 'inline', outcome: 'answered', correlationId };
       }
@@ -226,11 +308,14 @@ export async function handleInlineQueryUpdate(
         stage: 'owner_required',
         outcome: 'success',
         durationMs: Date.now() - startedAt,
+        ...diagnostics(),
       });
       return { handled: true, kind: 'inline', outcome: 'answered', correlationId };
     }
 
     let assistant: Awaited<ReturnType<typeof requestTelegramAssistantReply>>;
+
+    const backendStartedAt = Date.now();
 
     try {
       assistant = await requestTelegramAssistantReply({
@@ -246,12 +331,14 @@ export async function handleInlineQueryUpdate(
         contextPrompt: null,
         groupContext: false,
         correlationId,
-        // Inline queries time out in the client. A bounded wait keeps the
-        // interaction responsive; the private chat remains the fallback.
-        timeoutMs: 12_000,
+        // Inline query ids expire. A bounded backend wait keeps enough time to
+        // deliver a result (or a usable error) inside Telegram's window.
+        timeoutMs: INLINE_BACKEND_TIMEOUT_MS,
         fetchImpl: input.fetchImpl,
       });
+      backendDurationMs = Date.now() - backendStartedAt;
     } catch (error) {
+      backendDurationMs = Date.now() - backendStartedAt;
       logSurface({
         correlationId,
         kind: 'inline',
@@ -259,6 +346,8 @@ export async function handleInlineQueryUpdate(
         outcome: 'failure',
         durationMs: Date.now() - startedAt,
         errorCode: safeErrorCode(error),
+        errorDescription: safeErrorDescription(error),
+        ...diagnostics(),
       });
       await send(buildInlineAnswer({ query: normalized, reply: '', error: true }));
       return { handled: true, kind: 'inline', outcome: 'failed', correlationId };
@@ -290,9 +379,11 @@ export async function handleInlineQueryUpdate(
       stage: 'completed',
       outcome: 'success',
       durationMs: Date.now() - startedAt,
+      ...diagnostics(),
     });
     return { handled: true, kind: 'inline', outcome: 'answered', correlationId };
   } catch (error) {
+    queryExpired = isInlineQueryExpired(error);
     logSurface({
       correlationId,
       kind: 'inline',
@@ -300,6 +391,8 @@ export async function handleInlineQueryUpdate(
       outcome: 'failure',
       durationMs: Date.now() - startedAt,
       errorCode: safeErrorCode(error),
+      errorDescription: safeErrorDescription(error),
+      ...diagnostics(),
     });
     return { handled: true, kind: 'inline', outcome: 'failed', correlationId };
   }
