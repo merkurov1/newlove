@@ -50,6 +50,7 @@ import {
   resolveDevProviderSelection,
   resolveExecutorAuth,
   resolveGitIdentity,
+  sanitizeJsonValue,
 } from './dev-worker-lib.mjs';
 
 const API_BASE = (
@@ -859,11 +860,8 @@ async function collectChangedFiles(worktree) {
 async function writePushFailure(attemptId, record) {
   const file = path.join(PUSH_FAILURE_DIR, `${attemptId}.json`);
   try {
-    await fs.writeFile(
-      file,
-      JSON.stringify({ attemptId, createdAt: nowIso(), ...record }, null, 2),
-      'utf8'
-    );
+    const safe = sanitizeJsonValue({ attemptId, createdAt: nowIso(), ...record }, secretValues());
+    await fs.writeFile(file, JSON.stringify(safe, null, 2), 'utf8');
   } catch {}
   return file;
 }
@@ -1076,13 +1074,17 @@ async function preservePartialWork({ workspace, task, attempt, reason }) {
 }
 
 async function failWithLog(attemptId, payload) {
-  await log(`Attempt failed: ${payload.errorCode || 'EXECUTION_FAILED'}`, {
+  // The failure payload may contain a git/gh/API error message the worker did
+  // not construct. Redact it before the API/outbox sees it; diagnostics and the
+  // log excerpt are already redacted, so this is a no-op for them.
+  const safePayload = sanitizeJsonValue(payload, secretValues()) || payload;
+  await log(`Attempt failed: ${safePayload.errorCode || 'EXECUTION_FAILED'}`, {
     attemptId,
-    exitCode: payload.exitCode ?? null,
-    timedOut: Boolean(payload.timedOut),
+    exitCode: safePayload.exitCode ?? null,
+    timedOut: Boolean(safePayload.timedOut),
   });
   try {
-    await api('fail', payload);
+    await api('fail', safePayload);
   } catch (error) {
     if (error.status && error.status >= 400 && error.status < 500 && error.status !== 429) {
       await log('Failure result rejected by the API', {
@@ -1096,7 +1098,11 @@ async function failWithLog(attemptId, payload) {
     try {
       await fs.writeFile(
         file,
-        JSON.stringify({ kind: 'fail', attemptId, payload, createdAt: nowIso() }, null, 2),
+        JSON.stringify(
+          { kind: 'fail', attemptId, payload: safePayload, createdAt: nowIso() },
+          null,
+          2
+        ),
         'utf8'
       );
       await log('Failure result kept in outbox for later delivery', { attemptId, file });
@@ -1122,21 +1128,17 @@ async function clearActiveAttempt() {
  */
 async function writeActionsOutcome(record) {
   try {
-    await fs.writeFile(
-      ACTIONS_OUTCOME_FILE,
-      JSON.stringify(
-        {
-          taskId: TARGET_TASK_ID || null,
-          executionId: EXECUTION_ID,
-          workerId: WORKER_ID,
-          recordedAt: nowIso(),
-          ...record,
-        },
-        null,
-        2
-      ),
-      'utf8'
+    const outcome = sanitizeJsonValue(
+      {
+        taskId: TARGET_TASK_ID || null,
+        executionId: EXECUTION_ID,
+        workerId: WORKER_ID,
+        recordedAt: nowIso(),
+        ...record,
+      },
+      secretValues()
     );
+    await fs.writeFile(ACTIONS_OUTCOME_FILE, JSON.stringify(outcome, null, 2), 'utf8');
   } catch {}
 }
 

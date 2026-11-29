@@ -409,6 +409,25 @@ test('the worker persists structured, redacted OpenCode failure diagnostics', ()
   assert.match(worker, /isOpenCodeSuccess/);
   assert.match(worker, /redactSecrets/);
   assert.match(worker, /persistOpenCodeFailureDiagnostics/);
+  assert.match(worker, /sanitizeJsonValue\(payload, secretValues\(\)\)/);
+  assert.match(worker, /sanitizeJsonValue\(\s*\{/);
+});
+
+test('the timeout branch preserves changes and diagnostics before failing', () => {
+  const worker = fs.readFileSync(path.join(repoRoot, 'scripts/pierrot/dev-worker.mjs'), 'utf8');
+  const timeoutStart = worker.indexOf('if (runResult.timedOut) {');
+  assert.ok(timeoutStart > 0);
+  const timeoutEnd = worker.indexOf('if (changedFiles.length > 120)', timeoutStart);
+  const timeoutBranch = worker.slice(timeoutStart, timeoutEnd);
+
+  assert.match(timeoutBranch, /errorCode: 'EXECUTION_TIMEOUT'/);
+  assert.match(timeoutBranch, /timedOut: true/);
+  assert.match(timeoutBranch, /changedFiles/);
+  assert.match(timeoutBranch, /logExcerpt/);
+  // Diagnostics are built before any terminal branch. failClaim merges them
+  // into the payload, so a timeout keeps the same structured cause as a
+  // non-zero exit.
+  assert.ok(worker.indexOf('diagnostics = openCodeDiagnostics(runResult)') < timeoutStart);
 });
 
 test('cleanup cannot release another runner lease from a stale active-attempt file', () => {
@@ -961,9 +980,9 @@ test('a non-zero OpenCode exit keeps stderr/tool diagnostics, preserves partial 
   assert.match(file, /preserved partial work/);
 
   // The workflow outcome carries the same non-secret failure evidence.
-  const outcome = JSON.parse(
-    fs.readFileSync(path.join(tmp, 'work', 'actions-outcome.json'), 'utf8')
-  );
+  const outcomeRaw = fs.readFileSync(path.join(tmp, 'work', 'actions-outcome.json'), 'utf8');
+  assert.doesNotMatch(outcomeRaw, new RegExp(secret));
+  const outcome = JSON.parse(outcomeRaw);
   assert.equal(outcome.outcome, 'execution_failed');
   assert.equal(outcome.reasonCode, 'OPENCODE_FAILED');
   assert.equal(outcome.failureDiagnostics.cause.code, 'OPENCODE_TOOL_FAILURE');

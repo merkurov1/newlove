@@ -48,6 +48,27 @@ export function redactSecrets(value, secretValues = []) {
   return text;
 }
 
+/**
+ * Redact an arbitrary JSON-safe value before it is persisted to an outbox file,
+ * an outcome artifact or the API. Diagnostics are already redacted when built;
+ * this is the defence-in-depth guarantee for error messages that originate from
+ * git/gh/API text the worker did not construct itself.
+ */
+export function sanitizeJsonValue(value, secretValues = []) {
+  let json;
+  try {
+    json = JSON.stringify(value);
+  } catch {
+    return null;
+  }
+  if (typeof json !== 'string') return null;
+  try {
+    return JSON.parse(redactSecrets(json, secretValues));
+  } catch {
+    return null;
+  }
+}
+
 function clip(value, limit) {
   const text = typeof value === 'string' ? value : String(value ?? '');
   if (text.length <= limit) return text;

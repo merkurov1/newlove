@@ -120,4 +120,79 @@ describe('execution retry migration', () => {
       }
     }
   });
+
+  it('adds retry_after_at before any migration that reads it', () => {
+    const before = allMigrations.filter((item) => item.name < '2026-12-16');
+    for (const item of before) {
+      expect(item.sql).not.toMatch(/\bretry_after_at\b/i);
+    }
+    // The additive migration itself both creates the column and the index that
+    // later migrations rely on.
+    expect(migration).toMatch(/ADD COLUMN IF NOT EXISTS retry_after_at TIMESTAMPTZ/i);
+    expect(migration).toMatch(/CREATE INDEX IF NOT EXISTS pierrot_dev_prompts_retry_after_idx/i);
+  });
+
+  it('widens the existing status vocabulary instead of narrowing it', () => {
+    function statusBlock(sql: string): string | null {
+      const marker = 'ADD CONSTRAINT pierrot_dev_prompts_status_check';
+      const start = sql.indexOf(marker);
+      if (start < 0) return null;
+      const end = sql.indexOf(';', start);
+      return end > start ? sql.slice(start, end) : null;
+    }
+
+    const previous = new Set<string>();
+    for (const item of allMigrations.filter((entry) => entry.name < '2026-12-16')) {
+      const block = statusBlock(item.sql);
+      if (!block) continue;
+      for (const match of block.matchAll(/'([a-z_]+)'/g)) previous.add(match[1]);
+    }
+    expect(previous.size).toBeGreaterThan(0);
+
+    const nextBlock = statusBlock(migration);
+    expect(nextBlock).not.toBeNull();
+    for (const status of previous) {
+      expect(nextBlock).toContain(`'${status}'`);
+    }
+    expect(nextBlock).toContain("'manual_review'");
+  });
+
+  it('has a version above the documented production floor', () => {
+    // docs/operations/MIGRATION_HISTORY_RECONCILIATION_2026-11-29.md records
+    // the production history known at reconciliation time. A new additive
+    // migration must sort after every applied version listed there.
+    const reconciliation = fs.readFileSync(
+      path.join(
+        process.cwd(),
+        'docs',
+        'operations',
+        'MIGRATION_HISTORY_RECONCILIATION_2026-11-29.md'
+      ),
+      'utf8'
+    );
+    const applied = [...reconciliation.matchAll(/\b(20\d{12})\b/g)].map((match) => match[1]);
+    expect(applied.length).toBeGreaterThan(0);
+    const productionFloor = applied.sort().at(-1) as string;
+    expect(productionFloor).toBe('20261213000000');
+    expect('20261216000000' > productionFloor).toBe(true);
+  });
+
+  it('ships a read-only production verification script', () => {
+    const audit = fs.readFileSync(
+      path.join(process.cwd(), 'sql', 'audit', 'pierrot_dev_execution_retry.sql'),
+      'utf8'
+    );
+    // Remove line comments before checking statement keywords: the prose is
+    // allowed to explain what is not done.
+    const statements = audit.replace(/--.*$/gm, '');
+    expect(statements).not.toMatch(
+      /\b(insert|update|delete|alter|drop|create|grant|revoke|truncate|comment)\b/i
+    );
+    expect(statements).toMatch(/supabase_migrations\.schema_migrations/);
+    expect(statements).toContain('20261216000000');
+    expect(statements).toContain('20261218000000');
+    expect(statements).toContain('pg_get_constraintdef');
+    expect(statements).toContain('pg_get_functiondef');
+    expect(statements).toContain('pierrot_dev_prompts_status_check');
+  });
 });

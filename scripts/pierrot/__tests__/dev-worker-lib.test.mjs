@@ -15,6 +15,7 @@ import {
   providerFromModel,
   redactSecrets,
   resolveGitIdentity,
+  sanitizeJsonValue,
 } from '../dev-worker-lib.mjs';
 
 test('requires OpenCode 2.1.4 or newer', () => {
@@ -427,4 +428,35 @@ test('diagnostics are bounded even for very large output', () => {
 test('redactSecrets leaves ordinary diagnostic text intact', () => {
   assert.equal(redactSecrets('OpenCode exited with code 1'), 'OpenCode exited with code 1');
   assert.match(redactSecrets('api_key=supersecretvalue'), /\[redacted\]/);
+});
+
+test('sanitizeJsonValue redacts nested payloads without changing their shape', () => {
+  const secret = 'deepseek-nested-secret-0123456789';
+  const payload = {
+    errorCode: 'PUSH_FAILED',
+    errorMessage: `git push failed for https://x-access-token:${secret}@github.com/o/r.git`,
+    nested: {
+      headers: [{ authorization: `Bearer ${secret}` }],
+      files: ['a.ts', 'b.ts'],
+      count: 2,
+      ok: false,
+      missing: null,
+    },
+  };
+  const safe = sanitizeJsonValue(payload, [secret]);
+  const serialized = JSON.stringify(safe);
+  assert.doesNotMatch(serialized, new RegExp(secret));
+  assert.match(serialized, /redacted/);
+  assert.deepEqual(safe.nested.files, ['a.ts', 'b.ts']);
+  assert.equal(safe.nested.count, 2);
+  assert.equal(safe.nested.ok, false);
+  assert.equal(safe.nested.missing, null);
+  assert.equal(safe.errorCode, 'PUSH_FAILED');
+});
+
+test('sanitizeJsonValue fails closed for values that cannot be serialized', () => {
+  const circular = { value: 'safe' };
+  circular.self = circular;
+  assert.equal(sanitizeJsonValue(circular), null);
+  assert.equal(sanitizeJsonValue(undefined), null);
 });

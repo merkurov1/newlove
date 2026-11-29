@@ -148,6 +148,40 @@ Manual application order (owner action, never automatic, never in this task):
 2. `migrations/2026-12-18_pierrot_dev_queue_fifo_alignment.sql` (already contains
    the retry predicate; apply it only after 12-16 so the column exists)
 
+Before applying anything, run the read-only preflight in
+`sql/audit/pierrot_dev_execution_retry.sql` (Part A). It prints the managed
+history rows, the existing `pierrot_dev_prompts_status_check` definition, every
+row whose status would fail the widened constraint, and the current claim
+functions. Part A is safe before the migration exists. Part B is post-apply and
+checks the nullable `retry_after_at` column, the partial index, both claim
+predicates and the apply order. Every statement is a `SELECT`; the file never
+writes data or secrets.
+
+**Do not apply 12-16 after 12-18.** The retry migration replaces
+`pierrot_dev_claim_next_task` with the claim order that existed before the FIFO
+alignment migration. If Part A1 shows `20261218000000` already recorded but
+`20261216000000` missing, stop and let the owner reconcile the history; the
+`retry_after_at` column already exists in that schema and 12-18 is the
+authoritative claim definition. The supported order is 12-16 then 12-18.
+
+The migration is additive and idempotent:
+
+- `ADD COLUMN IF NOT EXISTS retry_after_at TIMESTAMPTZ` (nullable, so every
+  existing row is immediately eligible);
+- `CREATE INDEX IF NOT EXISTS pierrot_dev_prompts_retry_after_idx`;
+- `DROP CONSTRAINT IF EXISTS` followed by re-adding the same status constraint
+  with every previous value plus `manual_review`;
+- `CREATE OR REPLACE FUNCTION` for both claim RPCs with the backoff predicate
+  and the atomic `retry_after_at = NULL` reset.
+
+`lib/pierrot/dev/workbench/__tests__/executionRetryMigration.test.ts` verifies
+that the widening keeps the whole previous vocabulary, that no earlier
+migration references `retry_after_at`, that later migrations preserve both the
+predicate and `manual_review`, and that the version sorts after the documented
+production floor (`20261213000000`). The executor still degrades to a terminal
+`failed` task when `isExecutionRetrySchemaReady()` reports the column missing,
+so code and schema can be deployed in either order.
+
 Verification after applying:
 
 ```sql

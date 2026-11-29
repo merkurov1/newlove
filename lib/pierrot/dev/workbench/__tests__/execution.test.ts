@@ -388,6 +388,68 @@ describe('failed execution', () => {
     expect(store.clearWorkerAttempt).not.toHaveBeenCalled();
   });
 
+  it('does not schedule a second retry when a duplicate fail arrives after the retry', async () => {
+    asMock(store.getAttempt)
+      .mockResolvedValueOnce({ ...attempt, status: 'running' })
+      .mockResolvedValue({ ...attempt, status: 'failed' });
+
+    await failAttempt({
+      workerId: attempt.workerId,
+      attemptId: attempt.id,
+      errorCode: 'OPENCODE_FAILED',
+      errorMessage: 'OpenCode exited with code 1.',
+    });
+    await failAttempt({
+      workerId: attempt.workerId,
+      attemptId: attempt.id,
+      errorCode: 'OPENCODE_FAILED',
+      errorMessage: 'OpenCode exited with code 1.',
+    });
+
+    expect(store.patchTask).toHaveBeenCalledTimes(1);
+    expect(
+      asMock(store.appendEvent).mock.calls.filter(
+        ([event]) => event.type === 'task.retry_scheduled'
+      )
+    ).toHaveLength(1);
+    expect(
+      asMock(store.appendEvent).mock.calls.filter(([event]) => event.type === 'attempt.failed')
+    ).toHaveLength(1);
+    expect(store.clearWorkerAttempt).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets only the winning conditional fail transition schedule a retry', async () => {
+    asMock(store.patchAttempt)
+      .mockResolvedValueOnce({ ...attempt, status: 'failed' })
+      .mockResolvedValueOnce(null);
+
+    const results = await Promise.all([
+      failAttempt({
+        workerId: attempt.workerId,
+        attemptId: attempt.id,
+        errorCode: 'EXECUTION_TIMEOUT',
+        errorMessage: 'Timed out.',
+        timedOut: true,
+      }),
+      failAttempt({
+        workerId: attempt.workerId,
+        attemptId: attempt.id,
+        errorCode: 'EXECUTION_TIMEOUT',
+        errorMessage: 'Timed out.',
+        timedOut: true,
+      }),
+    ]);
+
+    expect(results).toHaveLength(2);
+    expect(store.patchTask).toHaveBeenCalledTimes(1);
+    expect(store.clearWorkerAttempt).toHaveBeenCalledTimes(1);
+    expect(
+      asMock(store.appendEvent).mock.calls.filter(
+        ([event]) => event.type === 'task.retry_scheduled'
+      )
+    ).toHaveLength(1);
+  });
+
   it('records an unverified partial result but never resumes from it', async () => {
     const claimed = '9'.repeat(40);
     asMock(github.getBranchHead).mockResolvedValue('8'.repeat(40));
