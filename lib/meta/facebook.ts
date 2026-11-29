@@ -15,13 +15,19 @@ import { normalizeFlowItem, type FlowItemInput } from '@/lib/flow/content';
 import { composeFacebookPost } from './content';
 import {
   isTimeoutError,
+  metaErrorCode,
   metaErrorMessage,
   metaResponseIsUncertain,
   readRecord,
   readString,
   sanitizeMetaError,
 } from './http';
-import type { MetaAdapterOptions, MetaPublishResult, MetaResumeState } from './types';
+import type {
+  MetaAdapterOptions,
+  MetaPageCredentials,
+  MetaPublishResult,
+  MetaResumeState,
+} from './types';
 
 type FacebookInput = FlowItemInput & {
   imageUrl?: string | null;
@@ -29,6 +35,8 @@ type FacebookInput = FlowItemInput & {
   youtubeUrl?: string | null;
   description?: string | null;
 };
+
+export type FacebookCredentials = MetaPageCredentials;
 
 export type FacebookConfig = {
   pageId: string | null;
@@ -65,6 +73,31 @@ export function isFacebookConfigured(
   env: Record<string, string | undefined> = process.env
 ): boolean {
   return readFacebookConfig(env).configured;
+}
+
+/**
+ * Prefer a Page credential resolved from analytics_connections (the encrypted
+ * OAuth grant). The legacy environment pair remains a fallback so existing
+ * deployments keep publishing until the owner completes the OAuth flow.
+ */
+export function resolveFacebookConfig(
+  env: Record<string, string | undefined> = process.env,
+  credentials?: FacebookCredentials | null
+): FacebookConfig {
+  const version = normalizeVersion(env.META_GRAPH_API_VERSION);
+  const pageId = readString(credentials?.pageId);
+  const accessToken = readString(credentials?.accessToken);
+
+  if (pageId && accessToken) {
+    return {
+      pageId,
+      accessToken,
+      version,
+      configured: true,
+    };
+  }
+
+  return readFacebookConfig(env);
 }
 
 function graphUrl(config: FacebookConfig, path: string): string {
@@ -162,6 +195,7 @@ async function verifyPublishedPost(
         metaErrorMessage(payload) ?? `Facebook verification returned HTTP ${response.status}.`,
         config.accessToken
       ),
+      errorCode: metaErrorCode(payload, response.status),
       phase: 'published',
     };
   } catch (error) {
@@ -171,6 +205,7 @@ async function verifyPublishedPost(
       externalId,
       externalUri: null,
       error: sanitizeMetaError(error, config.accessToken),
+      errorCode: isTimeoutError(error) ? 'timeout' : 'network_error',
       phase: 'published',
     };
   }
@@ -199,7 +234,7 @@ export async function publishToFacebook(
   options: MetaAdapterOptions = {}
 ): Promise<MetaPublishResult> {
   const env = options.env ?? process.env;
-  const config = readFacebookConfig(env);
+  const config = resolveFacebookConfig(env, options.credentials);
 
   if (!config.configured) return skippedResult();
 
@@ -221,6 +256,7 @@ export async function publishToFacebook(
       externalId: null,
       externalUri: null,
       error: sanitizeMetaError(error, config.accessToken),
+      errorCode: 'invalid_content',
       phase: null,
     };
   }
@@ -266,6 +302,7 @@ export async function publishToFacebook(
           metaErrorMessage(payload) ?? `Facebook returned HTTP ${response.status}.`,
           config.accessToken
         ),
+        errorCode: metaErrorCode(payload, response.status),
         phase: null,
       };
     }
@@ -281,6 +318,7 @@ export async function publishToFacebook(
         externalId: null,
         externalUri: null,
         error: 'Facebook accepted the request but returned no post ID.',
+        errorCode: 'missing_post_id',
         phase: null,
       };
     }
@@ -302,6 +340,7 @@ export async function publishToFacebook(
       error: isTimeoutError(error)
         ? 'Facebook request timed out.'
         : sanitizeMetaError(error, config.accessToken),
+      errorCode: isTimeoutError(error) ? 'timeout' : 'network_error',
       phase: null,
     };
   }

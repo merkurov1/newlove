@@ -81,3 +81,37 @@ export function metaResponseIsUncertain(status: number): boolean {
   // network/timeout error is handled separately and is also uncertain.
   return status >= 500 || status === 408 || status === 429;
 }
+
+/**
+ * Normalize a Graph API failure into a stable, non-sensitive reason code.
+ * Callers use this to distinguish a revoked token from a missing permission or
+ * a transient rate limit without parsing provider prose.
+ */
+export function metaErrorCode(payload: unknown, status: number): string {
+  const root = readRecord(payload);
+  const error = readRecord(root?.error);
+  const code = typeof error?.code === 'number' ? error.code : null;
+  const subcode = typeof error?.error_subcode === 'number' ? error.error_subcode : null;
+  const type = readString(error?.type)?.toLowerCase() ?? '';
+
+  if (code === 190) {
+    // 463: session expired, 467: invalid token, 458: app deauthorized.
+    return subcode === 463 || subcode === 458 ? 'token_expired' : 'token_invalid';
+  }
+
+  if (code === 200 || code === 10 || code === 294 || type.includes('permission')) {
+    return 'insufficient_permissions';
+  }
+
+  if (code === 4 || code === 17 || code === 32 || code === 613 || status === 429) {
+    return 'rate_limited';
+  }
+
+  if (code === 100 || code === 803 || status === 404) {
+    return 'page_not_found';
+  }
+
+  if (status === 401) return 'token_invalid';
+  if (status >= 500) return 'upstream_error';
+  return 'api_error';
+}
