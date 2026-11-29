@@ -761,7 +761,10 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 1rem;
+  padding: max(1rem, var(--tg-safe-area-top, 0px), var(--tg-content-safe-area-top, 0px))
+    max(1rem, var(--tg-safe-area-right, 0px), var(--tg-content-safe-area-right, 0px))
+    max(1rem, var(--tg-safe-area-bottom, 0px), var(--tg-content-safe-area-bottom, 0px))
+    max(1rem, var(--tg-safe-area-left, 0px), var(--tg-content-safe-area-left, 0px));
   background: rgba(20, 16, 13, 0.68);
   -webkit-backdrop-filter: blur(10px);
   backdrop-filter: blur(10px);
@@ -777,7 +780,11 @@
 
   position: relative;
   width: min(100%, 30rem);
-  max-height: calc(100dvh - 2rem);
+  max-height: calc(
+    min(var(--tg-viewport-stable-height, 100dvh), 100dvh) - 2rem -
+      max(var(--tg-safe-area-top, 0px), var(--tg-content-safe-area-top, 0px)) -
+      max(var(--tg-safe-area-bottom, 0px), var(--tg-content-safe-area-bottom, 0px))
+  );
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 1.35rem;
@@ -887,10 +894,30 @@
   width: 100%;
   min-height: 100dvh;
   overflow-x: hidden;
-  padding: max(1rem, env(safe-area-inset-top), var(--tg-safe-area-top, 0px))
-    max(1rem, env(safe-area-inset-right), var(--tg-safe-area-right, 0px))
-    max(1.5rem, env(safe-area-inset-bottom), var(--tg-safe-area-bottom, 0px))
-    max(1rem, env(safe-area-inset-left), var(--tg-safe-area-left, 0px));
+  padding: max(
+      1rem,
+      env(safe-area-inset-top),
+      var(--tg-safe-area-top, 0px),
+      var(--tg-content-safe-area-top, 0px)
+    )
+    max(
+      1rem,
+      env(safe-area-inset-right),
+      var(--tg-safe-area-right, 0px),
+      var(--tg-content-safe-area-right, 0px)
+    )
+    max(
+      1.5rem,
+      env(safe-area-inset-bottom),
+      var(--tg-safe-area-bottom, 0px),
+      var(--tg-content-safe-area-bottom, 0px)
+    )
+    max(
+      1rem,
+      env(safe-area-inset-left),
+      var(--tg-safe-area-left, 0px),
+      var(--tg-content-safe-area-left, 0px)
+    );
   color: var(--ink);
   color-scheme: light;
   background:
@@ -1308,8 +1335,19 @@
   width: 100%;
   max-width: 1400px;
   margin: 0 auto;
-  padding: max(0.75rem, env(safe-area-inset-top), var(--tg-safe-area-top, 0px))
-    clamp(1rem, 2.2vw, 2rem) max(3rem, env(safe-area-inset-bottom), var(--tg-safe-area-bottom, 0px));
+  padding: max(
+      0.75rem,
+      env(safe-area-inset-top),
+      var(--tg-safe-area-top, 0px),
+      var(--tg-content-safe-area-top, 0px)
+    )
+    clamp(1rem, 2.2vw, 2rem)
+    max(
+      3rem,
+      env(safe-area-inset-bottom),
+      var(--tg-safe-area-bottom, 0px),
+      var(--tg-content-safe-area-bottom, 0px)
+    );
 }
 
 /* --- Header ------------------------------------------------------------ */
@@ -2561,7 +2599,36 @@
 
 /* Keep Telegram's floating navigation clear of the footer. */
 :global(body.telegram-app) .page {
-  padding-bottom: calc(6rem + max(env(safe-area-inset-bottom), var(--tg-safe-area-bottom, 0px)));
+  padding-bottom: calc(
+    6rem +
+      max(
+        env(safe-area-inset-bottom),
+        var(--tg-safe-area-bottom, 0px),
+        var(--tg-content-safe-area-bottom, 0px)
+      )
+  );
+}
+
+/*
+ * Telegram fullscreen owns a floating close/collapse row above the web page.
+ * Reserve it once on the document column instead of adding another panel. The
+ * stage padding is folded into the page padding so the safe area and content
+ * safe area are never counted twice.
+ */
+:global(body.telegram-app.telegram-fullscreen-close) .stage {
+  padding-top: 0;
+}
+
+:global(body.telegram-app.telegram-fullscreen-close) .page {
+  padding-top: calc(
+    max(
+        1rem,
+        env(safe-area-inset-top),
+        var(--tg-safe-area-top, 0px),
+        var(--tg-content-safe-area-top, 0px)
+      ) +
+      2.75rem
+  );
 }
 
 /* The optional home-screen offer arrives with daylight Tailwind colours. */
@@ -2599,8 +2666,18 @@
   }
 
   .page {
-    padding-right: max(1rem, env(safe-area-inset-right), var(--tg-safe-area-right, 0px));
-    padding-left: max(1rem, env(safe-area-inset-left), var(--tg-safe-area-left, 0px));
+    padding-right: max(
+      1rem,
+      env(safe-area-inset-right),
+      var(--tg-safe-area-right, 0px),
+      var(--tg-content-safe-area-right, 0px)
+    );
+    padding-left: max(
+      1rem,
+      env(safe-area-inset-left),
+      var(--tg-safe-area-left, 0px),
+      var(--tg-content-safe-area-left, 0px)
+    );
   }
 
   .header {
@@ -2789,8 +2866,18 @@
 
 @media (max-width: 639px) {
   .page {
-    padding-right: max(1rem, env(safe-area-inset-right), var(--tg-safe-area-right, 0px));
-    padding-left: max(1rem, env(safe-area-inset-left), var(--tg-safe-area-left, 0px));
+    padding-right: max(
+      1rem,
+      env(safe-area-inset-right),
+      var(--tg-safe-area-right, 0px),
+      var(--tg-content-safe-area-right, 0px)
+    );
+    padding-left: max(
+      1rem,
+      env(safe-area-inset-left),
+      var(--tg-safe-area-left, 0px),
+      var(--tg-content-safe-area-left, 0px)
+    );
   }
 
   .navGhost {

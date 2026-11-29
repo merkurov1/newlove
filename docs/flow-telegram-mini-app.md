@@ -10,7 +10,7 @@ administration, auth and the shared Telegram navigation are unchanged.
 | ------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | SDK bootstrap       | `lib/telegram/sdkBootstrap.ts`, `app/layout.tsx`         | Queues `telegram-web-app.js` through Next.js' before-interactive loader only for Telegram launch markers or the WebView bridge; ordinary browsers never request it.                                                      |
 | SDK lifecycle       | `lib/telegram/lifecycle.ts`                              | One feature-detected lifecycle: `ready`, `expand`, viewport, safe-area, theme, fullscreen and activation events, with full listener cleanup.                                                                             |
-| Shell               | `components/TelegramMiniApp.tsx`                         | Uses the lifecycle; asks for fullscreen only on Flow routes; keeps BackButton, start-param and native chrome behaviour. Reserves masthead space for the fullscreen close control.                                        |
+| Shell               | `components/TelegramMiniApp.tsx`                         | Uses the lifecycle; asks for fullscreen once on the immersive Temple/Flow surfaces, falls back to `expand()` when unsupported, and keeps BackButton, start-param and native chrome behaviour. Reserves masthead space for the fullscreen close control. |
 | Feed continuity     | `app/flow/page.tsx`                                      | Stable entry-anchor scroll restoration (including bounded re-pagination), versioned local last-read/progress, a quiet “Continue reading” line and a Home Screen offer.                                                   |
 | Reader              | `app/flow/[slug]/page.tsx`                               | Focused publication layout, reading progress, contextual newer/older links, share at the end, source links moved out of the reading path.                                                                                |
 | Reader client layer | `components/flow/FlowReaderShell.tsx`                    | Progress line, storage writes, delegated gallery opening and Telegram BackButton handling.                                                                                                                               |
@@ -38,7 +38,7 @@ Already used before this task:
 Newly exercised by this task:
 
 - Early head bootstrap of `telegram-web-app.js` for real Telegram launches
-- `requestFullscreen`, `exitFullscreen` (Bot API 8.0, feature-detected, Flow routes only)
+- `requestFullscreen`, `exitFullscreen` (Bot API 8.0, feature-detected, one request per immersive Temple/Flow session with `expand()` fallback)
 - `disableVerticalSwipes`, `enableVerticalSwipes` (restored on cleanup)
 - `colorScheme` + `themeParams` with a luminance fallback
 - `activated` / `deactivated` lifecycle events
@@ -60,10 +60,13 @@ Unavailable or intentionally not used:
 
 - `lib/flow/__tests__/readerState.test.ts` (versioned state, storage failures and progress maths)
 - `lib/telegram/__tests__/lifecycle.test.ts`
+- `lib/telegram/__tests__/fullscreen.test.ts` (supported, unsupported, rejected and no-repeat request policy)
+- `components/telegram/__tests__/TelegramMiniAppFullscreen.test.tsx` (Sanctuary shell state and route transitions)
 - `lib/telegram/__tests__/sdkBootstrap.test.ts` (launch-marker detection, no SDK in a normal browser, single fallback injection)
 - `lib/telegram/__tests__/miniAppRoutes.test.ts` (`start_param` allowlist, URL fallback and injection rejection)
 - `lib/telegram/__tests__/navigation.test.ts` (BackButton section-home fallback and in-app route stack)
 - `tests/flow-telegram-launch.spec.ts` (cold/repeat launch, `start_param`, deep link, Back, safe area/fullscreen and browser fallback)
+- `tests/temple-fullscreen.spec.ts` (Sanctuary fullscreen on iOS/Android stubs, unsupported/rejected fallback, safe/content safe area, no repeated requests and ordinary-browser layout)
 - `components/flow/__tests__/FlowImageViewer.test.tsx`
 - `components/flow/__tests__/FlowReaderShell.test.tsx`
 - `components/flow/__tests__/FlowHomeScreenPrompt.test.tsx`

@@ -14,7 +14,7 @@ import type { TelegramWebApp } from '../webApp';
 
 type Harness = {
   webApp: TelegramWebApp;
-  handlers: Map<string, () => void>;
+  handlers: Map<string, (payload?: unknown) => void>;
   ready: jest.Mock;
   expand: jest.Mock;
   disableVerticalSwipes: jest.Mock;
@@ -23,7 +23,7 @@ type Harness = {
 };
 
 function harness(overrides: Partial<TelegramWebApp> = {}): Harness {
-  const handlers = new Map<string, () => void>();
+  const handlers = new Map<string, (payload?: unknown) => void>();
   const ready = jest.fn();
   const expand = jest.fn();
   const disableVerticalSwipes = jest.fn();
@@ -84,9 +84,76 @@ describe('Telegram lifecycle', () => {
     expect(viewport).toEqual({ height: 700, stableHeight: 812 });
     expect(document.documentElement.style.getPropertyValue('--tg-safe-area-top')).toBe('52px');
     expect(document.documentElement.style.getPropertyValue('--tg-safe-area-bottom')).toBe('34px');
+    expect(document.documentElement.style.getPropertyValue('--tg-content-safe-area-top')).toBe(
+      '52px'
+    );
+    expect(document.documentElement.style.getPropertyValue('--tg-content-safe-area-bottom')).toBe(
+      '20px'
+    );
     expect(document.documentElement.style.getPropertyValue('--tg-viewport-stable-height')).toBe(
       '812px'
     );
+  });
+
+  it('refreshes safe area, content safe area and viewport on the matching events', () => {
+    const { webApp, handlers } = harness();
+    const viewportChanged = jest.fn();
+
+    const detach = attachTelegramLifecycle(webApp, { onViewportChange: viewportChanged });
+
+    webApp.safeAreaInset = { top: 20, bottom: 10, left: 4, right: 4 };
+    webApp.contentSafeAreaInset = { top: 64, bottom: 12, left: 0, right: 0 };
+    webApp.viewportHeight = 640;
+    webApp.viewportStableHeight = 660;
+
+    handlers.get('contentSafeAreaChanged')?.();
+    handlers.get('viewportChanged')?.();
+
+    expect(document.documentElement.style.getPropertyValue('--tg-safe-area-top')).toBe('64px');
+    expect(document.documentElement.style.getPropertyValue('--tg-content-safe-area-top')).toBe(
+      '64px'
+    );
+    expect(document.documentElement.style.getPropertyValue('--tg-viewport-height')).toBe('640px');
+    expect(document.documentElement.style.getPropertyValue('--tg-viewport-stable-height')).toBe(
+      '660px'
+    );
+    expect(viewportChanged).toHaveBeenCalled();
+
+    detach();
+  });
+
+  it('expands as the fallback when Telegram rejects fullscreen', () => {
+    const { webApp, handlers, expand } = harness();
+    const failed = jest.fn();
+    const fullscreen = jest.fn();
+
+    const detach = attachTelegramLifecycle(webApp, {
+      onFullscreenFailed: failed,
+      onFullscreenChange: fullscreen,
+    });
+
+    expect(expand).toHaveBeenCalledTimes(1);
+
+    handlers.get('fullscreenFailed')?.({ error: 'UNSUPPORTED' });
+
+    expect(failed).toHaveBeenCalledWith('UNSUPPORTED');
+    expect(expand).toHaveBeenCalledTimes(2);
+    expect(webApp.isFullscreen).toBeFalsy();
+
+    detach();
+  });
+
+  it('uses a defensive reason when fullscreenFailed has no payload', () => {
+    const { webApp, handlers } = harness();
+    const failed = jest.fn();
+
+    const detach = attachTelegramLifecycle(webApp, { onFullscreenFailed: failed });
+
+    handlers.get('fullscreenFailed')?.();
+
+    expect(failed).toHaveBeenCalledWith('UNSUPPORTED');
+
+    detach();
   });
 
   it('maps Telegram themes to semantic state without inventing a dark Flow palette', () => {

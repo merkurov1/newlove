@@ -80,8 +80,13 @@ export type TelegramWebApp = {
   setHeaderColor?: (color: string) => void;
   setBackgroundColor?: (color: string) => void;
   setBottomBarColor?: (color: string) => void;
-  onEvent?: (event: string, handler: () => void) => void;
-  offEvent?: (event: string, handler: () => void) => void;
+  /**
+   * Telegram hands event-specific data to the handler (for example
+   * `fullscreenFailed` carries `{ error: 'UNSUPPORTED' }`). Older clients and
+   * local stubs call handlers without arguments, so it stays optional.
+   */
+  onEvent?: (event: string, handler: (payload?: unknown) => void) => void;
+  offEvent?: (event: string, handler: (payload?: unknown) => void) => void;
   openLink?: (url: string) => void;
   openTelegramLink?: (url: string) => void;
   HapticFeedback?: {

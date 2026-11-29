@@ -24,6 +24,11 @@ import { resolveTelegramChrome } from '@/lib/telegram/chrome';
 import { getTelegramWebApp, hapticSelection } from '@/lib/telegram/webApp';
 import { attachTelegramLifecycle } from '@/lib/telegram/lifecycle';
 import {
+  enterTelegramFullscreen,
+  exitTelegramFullscreen,
+  isTelegramFullscreenRoute,
+} from '@/lib/telegram/fullscreen';
+import {
   consumeLanguageSwitchNavigation,
   isSameTempleSection,
 } from '@/lib/telegram/launchContext';
@@ -32,12 +37,6 @@ const WORLD_ROUTE = '/heartandangel/world';
 
 function normalizePath(pathname: string) {
   return pathname.replace(/\/$/, '') || '/';
-}
-
-function isFlowPath(pathname: string) {
-  const path = normalizePath(pathname);
-
-  return path === '/flow' || path.startsWith('/flow/');
 }
 
 function isFlowFeedPath(pathname: string) {
@@ -121,6 +120,9 @@ export default function TelegramMiniApp() {
     const detach = attachTelegramLifecycle(tg, {
       disableVerticalSwipes: true,
       onFullscreenChange: (value) => setIsFullscreen(value),
+      // A rejected request is already re-expanded by the lifecycle. Clear the
+      // local fullscreen state so the close-control band never stays behind.
+      onFullscreenFailed: () => setIsFullscreen(false),
     });
 
     return () => {
@@ -132,9 +134,10 @@ export default function TelegramMiniApp() {
     };
   }, [isTelegram]);
 
-  // Flow is the one surface that asks for the immersive viewport. Every other
-  // route keeps Telegram's normal chrome, and unsupported clients simply stay
-  // expanded. Leaving Flow restores the standard shell.
+  // Sanctuary, its rituals, the World and Flow are the immersive Mini App.
+  // Fullscreen is requested at most once per WebApp instance: route changes and
+  // re-renders must not create a request loop. Leaving those surfaces restores
+  // Telegram's normal chrome; unsupported clients stay expanded.
   useEffect(() => {
     if (!isTelegram) return;
 
@@ -142,29 +145,35 @@ export default function TelegramMiniApp() {
 
     if (!tg) return;
 
-    try {
-      if (isFlowPath(pathname)) {
-        if (typeof tg.requestFullscreen === 'function' && !tg.isFullscreen) {
-          tg.requestFullscreen();
-        }
-      } else if (typeof tg.exitFullscreen === 'function' && tg.isFullscreen) {
-        tg.exitFullscreen();
-      }
-    } catch {
-      /* Fullscreen is optional; the expanded viewport is the fallback. */
+    if (!isTelegramFullscreenRoute(pathname)) {
+      exitTelegramFullscreen(tg);
+      return;
     }
+
+    enterTelegramFullscreen(tg);
   }, [isTelegram, pathname]);
 
-  // Reserve editorial breathing room for Telegram's native fullscreen close
-  // control and BackButton so they never sit on top of the Flow masthead or
-  // the reader's back link.
+  // Telegram owns the fullscreen close/collapse control. The body class lets
+  // each product reserve a clean band instead of letting native chrome overlap
+  // its masthead or type.
   useEffect(() => {
-    const active = isTelegram && isFullscreen && isFlowPath(pathname);
+    const active = isTelegram && isFullscreen;
 
+    document.body.classList.toggle('telegram-fullscreen', active);
     document.body.classList.toggle('telegram-fullscreen-close', active);
 
-    return () => document.body.classList.remove('telegram-fullscreen-close');
-  }, [isFullscreen, isTelegram, pathname]);
+    if (active) {
+      document.documentElement.dataset.telegramFullscreen = 'true';
+    } else {
+      delete document.documentElement.dataset.telegramFullscreen;
+    }
+
+    return () => {
+      document.body.classList.remove('telegram-fullscreen');
+      document.body.classList.remove('telegram-fullscreen-close');
+      delete document.documentElement.dataset.telegramFullscreen;
+    };
+  }, [isFullscreen, isTelegram]);
 
   // Native chrome is route-scoped: the always-light Temple/Flow surfaces get a
   // light header, background and bottom bar; every other route keeps the
