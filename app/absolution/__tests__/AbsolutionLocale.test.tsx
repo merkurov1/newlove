@@ -57,4 +57,38 @@ describe('Absolution localized system copy', () => {
     expect(screen.getByLabelText('Name auf dem Zertifikat')).toBeInTheDocument();
     expect(screen.getByText(/Privat durch Gestaltung/)).toBeInTheDocument();
   });
+
+  it('renders the French ceremony without English fallback', () => {
+    render(
+      <TempleLocaleProvider language="fr">
+        <AbsolutionClient />
+      </TempleLocaleProvider>
+    );
+
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
+      'ABSOLUTION'
+    );
+    expect(
+      screen.getByRole('button', { name: 'RECEVOIR L’ABSOLUTION' })
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText('Nom sur le certificat')).toBeInTheDocument();
+    expect(screen.getByText(/Privé par conception/)).toBeInTheDocument();
+  });
+
+  it('renders the Spanish ceremony without English fallback', () => {
+    render(
+      <TempleLocaleProvider language="es">
+        <AbsolutionClient />
+      </TempleLocaleProvider>
+    );
+
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
+      'ABSOLUCIÓN'
+    );
+    expect(
+      screen.getByRole('button', { name: 'RECIBIR LA ABSOLUCIÓN' })
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText('Nombre en el certificado')).toBeInTheDocument();
+    expect(screen.getByText(/Privado por diseño/)).toBeInTheDocument();
+  });
 });

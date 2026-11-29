@@ -13,6 +13,12 @@
  */
 
 import { TEMPLE_RITUAL_LINKS } from '@/lib/temple/ritualMenu';
+import { normalizeRoute } from '@/lib/temple/routes';
+import {
+  localizedTemplePath,
+  templeRouteFromPath,
+  type TempleLanguage,
+} from '@/lib/i18n/config';
 
 export const TELEGRAM_NAV_WORLD_HREF = '/heartandangel/world';
 export const TELEGRAM_NAV_TEMPLE_HREF = '/temple';
@@ -54,6 +60,8 @@ export type TelegramNavigationModel = {
   /** Short word used inside the compact trigger. */
   triggerLabel: string;
   triggerAriaLabel: string;
+  /** Optional localized name for the sheet <nav>; legacy sheets derive it. */
+  navigationAriaLabel?: string;
   eyebrow: string;
   title: string;
   note: string;
@@ -141,6 +149,125 @@ const TEMPLE_NAVIGATION: NavigationDefinition = {
   ],
 };
 
+type LocalizedTempleNavCopy = {
+  triggerAriaLabel: string;
+  navigationAriaLabel: string;
+  note: string;
+  place: string;
+  rituals: string;
+  worldLabel: string;
+  worldDescription: string;
+  templeLabel: string;
+  templeDescription: string;
+  ritualsById: Record<
+    'calm' | 'letitgo' | 'absolution' | 'cast',
+    { label: string; description: string }
+  >;
+};
+
+/**
+ * Only FR and ES are localized here. EN/RU/DE keep the existing authored
+ * sheets so this change cannot rewrite strings that were already shipped.
+ */
+const LOCALIZED_TEMPLE_NAV_COPY: Partial<
+  Record<TempleLanguage, LocalizedTempleNavCopy>
+> = {
+  fr: {
+    triggerAriaLabel: 'Ouvrir la navigation du Temple',
+    navigationAriaLabel: 'Navigation du Temple',
+    note: 'Le Sanctuaire, ses rituels et le Monde.',
+    place: 'Lieu',
+    rituals: 'Rituels',
+    worldLabel: 'Monde',
+    worldDescription: 'Le paysage vivant',
+    templeLabel: 'Temple',
+    templeDescription: 'Le Sanctuaire',
+    ritualsById: {
+      calm: { label: 'Calme', description: 'Immobilité · Respirer' },
+      letitgo: { label: 'Lâcher prise', description: 'Lâcher · Cendre' },
+      absolution: { label: 'Absolution', description: 'Confession · Légèreté' },
+      cast: { label: 'Le Tirage', description: 'Une question · Destin' },
+    },
+  },
+  es: {
+    triggerAriaLabel: 'Abrir la navegación del Templo',
+    navigationAriaLabel: 'Navegación del Templo',
+    note: 'El Santuario, sus rituales y el Mundo.',
+    place: 'Lugar',
+    rituals: 'Rituales',
+    worldLabel: 'Mundo',
+    worldDescription: 'El paisaje vivo',
+    templeLabel: 'Templo',
+    templeDescription: 'El Santuario',
+    ritualsById: {
+      calm: { label: 'Calma', description: 'Quietud · Respirar' },
+      letitgo: { label: 'Soltar', description: 'Soltar · Ceniza' },
+      absolution: { label: 'Absolución', description: 'Confesión · Ligereza' },
+      cast: { label: 'La Tirada', description: 'Una pregunta · Destino' },
+    },
+  },
+};
+
+const RITUAL_KEY_BY_HREF: Record<string, keyof LocalizedTempleNavCopy['ritualsById']> = {
+  '/heartandangel/calm': 'calm',
+  '/heartandangel/letitgo': 'letitgo',
+  '/absolution': 'absolution',
+  '/cast': 'cast',
+};
+
+function localizedTempleNavigation(
+  language: TempleLanguage,
+  copy: LocalizedTempleNavCopy
+): NavigationDefinition {
+  const worldLink: TelegramNavigationLink = {
+    ...WORLD_LINK,
+    label: copy.worldLabel,
+    description: copy.worldDescription,
+  };
+
+  const templeLink: TelegramNavigationLink = {
+    ...TEMPLE_LINK,
+    href: localizedTemplePath('sanctuary', language),
+    label: copy.templeLabel,
+    description: copy.templeDescription,
+  };
+
+  const ritualLinks: TelegramNavigationLink[] = TEMPLE_RITUAL_LINKS.map((ritual) => {
+    const key = RITUAL_KEY_BY_HREF[ritual.href];
+    const localized = copy.ritualsById[key];
+    const route = templeRouteFromPath(ritual.href);
+
+    return {
+      href: route ? localizedTemplePath(route.route, language) : ritual.href,
+      label: localized?.label ?? ritual.label,
+      description: localized?.description ?? RITUAL_COPY[ritual.href]?.description ?? 'Ritual',
+      icon: RITUAL_COPY[ritual.href]?.icon ?? 'temple',
+    };
+  });
+
+  return {
+    context: 'temple',
+    triggerLabel: copy.templeLabel,
+    triggerAriaLabel: copy.triggerAriaLabel,
+    navigationAriaLabel: copy.navigationAriaLabel,
+    eyebrow: 'Heart & Angel',
+    title: copy.templeLabel,
+    note: copy.note,
+    groups: [
+      {
+        id: 'place',
+        label: copy.place,
+        links: [worldLink, templeLink],
+      },
+      {
+        id: 'rituals',
+        label: copy.rituals,
+        links: ritualLinks,
+      },
+    ],
+  };
+}
+
 const FLOW_NAVIGATION: NavigationDefinition = {
   context: 'flow',
   triggerLabel: 'Flow',
@@ -190,7 +317,7 @@ export function isTelegramFlowRoute(pathname: string): boolean {
 }
 
 export function isTelegramTempleRoute(pathname: string): boolean {
-  const current = normalizeTelegramNavigationPath(pathname);
+  const current = normalizeRoute(pathname);
 
   return ['/temple', '/vigil', '/cast', '/absolution', '/tribute', '/heartandangel'].some(
     (route) => current === route || current.startsWith(`${route}/`)
@@ -287,7 +414,17 @@ export function findActiveTelegramNavigationHref(
 
 export function resolveTelegramNavigation(pathname: string): TelegramNavigationModel {
   const context = resolveTelegramNavigationContext(pathname);
-  const definition = context === 'flow' ? FLOW_NAVIGATION : TEMPLE_NAVIGATION;
+  const templeMatch = templeRouteFromPath(pathname);
+  const localized =
+    context === 'temple' && templeMatch
+      ? LOCALIZED_TEMPLE_NAV_COPY[templeMatch.language]
+      : undefined;
+  const definition =
+    context === 'flow'
+      ? FLOW_NAVIGATION
+      : localized && templeMatch
+        ? localizedTempleNavigation(templeMatch.language, localized)
+        : TEMPLE_NAVIGATION;
 
   return {
     ...definition,

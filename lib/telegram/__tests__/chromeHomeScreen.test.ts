@@ -56,7 +56,14 @@ describe('Home Screen prompt', () => {
 
 describe('route-scoped Telegram chrome', () => {
   it('uses the night chapel palette on the Sanctuary home', () => {
-    for (const path of ['/temple', '/temple/', '/ru/temple', '/de/temple']) {
+    for (const path of [
+      '/temple',
+      '/temple/',
+      '/ru/temple',
+      '/de/temple',
+      '/fr/temple',
+      '/es/temple',
+    ]) {
       expect(resolveTelegramChrome(path).tone).toBe('temple');
       expect(resolveTelegramChrome(path).colors).toEqual({
         header: '#080817',
@@ -70,6 +77,8 @@ describe('route-scoped Telegram chrome', () => {
     for (const path of [
       '/temple/support',
       '/vigil',
+      '/fr/vigil',
+      '/es/temple/support',
       '/heartandangel/world',
       '/flow',
       '/flow/a-post',

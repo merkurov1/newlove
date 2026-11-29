@@ -47,6 +47,64 @@ const KEYWORDS: Record<TempleRouteKey, string[]> = {
   support: ['Support the Temple', 'Digital Temple', 'Heart & Angel', 'Stripe'],
 };
 
+/** Locale-specific discovery terms. EN/RU/DE keep their existing list. */
+const LOCALIZED_KEYWORDS: Partial<Record<TempleLanguage, Record<TempleRouteKey, string[]>>> = {
+  fr: {
+    sanctuary: [
+      'Temple numérique',
+      'Le Sanctuaire',
+      'Heart & Angel',
+      'Merkurov Love',
+      'rituel numérique',
+      'sanctuaire en ligne',
+      'Anton Merkurov',
+    ],
+    calm: ['Le Calme', 'Temple numérique', 'Heart & Angel', 'rituel numérique', 'Anton Merkurov'],
+    letitgo: [
+      'Lâcher prise',
+      'Temple numérique',
+      'Heart & Angel',
+      'rituel numérique',
+      'Anton Merkurov',
+    ],
+    absolution: [
+      'Absolution',
+      'Temple numérique',
+      'Heart & Angel',
+      'rituel numérique',
+      'Anton Merkurov',
+    ],
+    cast: ['Le Tirage', 'Temple numérique', 'Heart & Angel', 'archétype', 'Anton Merkurov'],
+    vigil: ['Veille', 'Temple numérique', 'Heart & Angel', 'rituel numérique', 'Anton Merkurov'],
+    tribute: ['Offrande', 'Temple numérique', 'Heart & Angel', 'soutien', 'Anton Merkurov'],
+    support: ['Soutenir le Temple', 'Temple numérique', 'Heart & Angel', 'Stripe'],
+  },
+  es: {
+    sanctuary: [
+      'Templo digital',
+      'El Santuario',
+      'Heart & Angel',
+      'Merkurov Love',
+      'ritual digital',
+      'santuario en línea',
+      'Anton Merkurov',
+    ],
+    calm: ['La Calma', 'Templo digital', 'Heart & Angel', 'ritual digital', 'Anton Merkurov'],
+    letitgo: ['Soltar', 'Templo digital', 'Heart & Angel', 'ritual digital', 'Anton Merkurov'],
+    absolution: [
+      'Absolución',
+      'Templo digital',
+      'Heart & Angel',
+      'ritual digital',
+      'Anton Merkurov',
+    ],
+    cast: ['La Tirada', 'Templo digital', 'Heart & Angel', 'arquetipo', 'Anton Merkurov'],
+    vigil: ['Vigilia', 'Templo digital', 'Heart & Angel', 'ritual digital', 'Anton Merkurov'],
+    tribute: ['Ofrenda', 'Templo digital', 'Heart & Angel', 'apoyo', 'Anton Merkurov'],
+    support: ['Apoyar el Templo', 'Templo digital', 'Heart & Angel', 'Stripe'],
+  },
+};
+
 /**
  * One metadata policy for the whole Temple tree. Canonical and hreflang are
  * generated from the same real route table the pages use, so a locale can
@@ -67,7 +125,7 @@ export function templeMetadata(
     languages: templeLanguageAlternates(route),
     image: ROUTE_IMAGES[route],
     imageAlt: meta.ogTitle,
-    keywords: KEYWORDS[route],
+    keywords: LOCALIZED_KEYWORDS[language]?.[route] ?? KEYWORDS[route],
     authors: ['Anton Merkurov'],
     noindex: route === 'support',
   });

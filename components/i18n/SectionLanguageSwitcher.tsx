@@ -17,6 +17,7 @@ const LANGUAGE_SWITCHER_LABEL: Record<Language, string> = {
   ru: 'Выбор языка',
   de: 'Sprachauswahl',
   fr: 'Choix de la langue',
+  es: 'Selección de idioma',
   ar: 'اختيار اللغة',
 };
 

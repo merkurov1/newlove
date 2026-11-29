@@ -6,6 +6,8 @@
  * the daylight chrome used by its own routes.
  */
 
+import { normalizeRoute } from '@/lib/temple/routes';
+
 export const TEMPLE_LIGHT_CHROME = {
   header: '#f6f1e8',
   background: '#f6f1e8',
@@ -25,7 +27,7 @@ export const DEFAULT_DARK_CHROME = {
 } as const;
 
 /** Every real Sanctuary home URL; child routes own their daylight chrome. */
-const SANCTUARY_HOME_ROUTES = new Set(['/temple', '/ru/temple', '/de/temple']);
+const SANCTUARY_HOME_ROUTES = new Set(['/temple']);
 
 export type TelegramChrome = {
   header: string;
@@ -34,7 +36,7 @@ export type TelegramChrome = {
 };
 
 function normalize(pathname: string) {
-  return pathname.replace(/\/$/, '') || '/';
+  return normalizeRoute(pathname);
 }
 
 export function isTempleFamilyRoute(pathname: string): boolean {

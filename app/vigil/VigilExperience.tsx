@@ -19,10 +19,22 @@ import VigilShare from '@/components/vigil/VigilShare';
 
 import { useVigilController } from './useVigilController';
 import { useTempleLocale } from '@/components/temple/TempleLocaleProvider';
+import type { TempleLanguage } from '@/lib/i18n/config';
 import styles from './vigil.module.css';
 
 const ANGEL_ART =
   'https://txvkqcitalfbjytmnawq.supabase.co/storage/v1/object/public/media/IMG_0966.gif';
+
+const BREATH_LABELS: Record<
+  TempleLanguage,
+  Record<HeartBreathingPhase, string>
+> = {
+  en: { Inhale: 'Inhale', Exhale: 'Exhale' },
+  ru: { Inhale: 'Вдох', Exhale: 'Выдох' },
+  de: { Inhale: 'Einatmen', Exhale: 'Ausatmen' },
+  fr: { Inhale: 'Inspirez', Exhale: 'Expirez' },
+  es: { Inhale: 'Inhala', Exhale: 'Exhala' },
+};
 
 /**
  * Vigil — a single ritual scene.
@@ -104,12 +116,7 @@ export default function VigilExperience({
 
   const flameStateLabel = flameReady ? (flameLit ? 'lit' : 'extinguished') : 'unknown';
 
-  const breathLabel =
-    language === 'ru'
-      ? ({ Inhale: 'Вдох', Hold: 'Пауза', Exhale: 'Выдох' } as Record<HeartBreathingPhase, string>)[breathPhase]
-      : language === 'de'
-        ? ({ Inhale: 'Einatmen', Hold: 'Halten', Exhale: 'Ausatmen' } as Record<HeartBreathingPhase, string>)[breathPhase]
-        : breathPhase;
+  const breathLabel = BREATH_LABELS[language][breathPhase];
 
   const heartGlow = Math.min(1, Math.max(0, flameVisuals.glowOpacity));
   const heartScale = flameLit ? 0.92 + flameVisuals.intensity * 0.2 : 0.86;
@@ -235,9 +242,9 @@ export default function VigilExperience({
     return (
       <span>
         <Link href={`/login?next=${encodeURIComponent(path('vigil'))}`} className={styles.signInLink}>
-          Sign in
+          {t.signInAction}
         </Link>{' '}
-        to offer a spark of your own.
+        {t.signInOffer}
       </span>
     );
   })();

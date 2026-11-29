@@ -59,17 +59,32 @@ describe('TempleLanguageSwitcher', () => {
       'href',
       '/de/cast'
     );
+    expect(screen.getByRole('link', { name: 'French (FR)' })).toHaveAttribute(
+      'href',
+      '/fr/cast'
+    );
+    expect(screen.getByRole('link', { name: 'Spanish (ES)' })).toHaveAttribute(
+      'href',
+      '/es/cast'
+    );
   });
 
-  it('shows only EN/RU/DE and marks the active language', () => {
+  it('shows EN/RU/DE/FR/ES and marks the active language', () => {
     render(
       <TempleLocaleProvider language="de">
         <TempleLanguageSwitcher />
       </TempleLocaleProvider>
     );
 
-    expect(screen.getAllByRole('link')).toHaveLength(3);
-    expect(screen.queryByRole('link', { name: 'French (FR)' })).toBeNull();
+    expect(screen.getAllByRole('link')).toHaveLength(5);
+    expect(screen.getByRole('link', { name: 'French (FR)' })).toHaveAttribute(
+      'href',
+      '/fr/cast'
+    );
+    expect(screen.getByRole('link', { name: 'Spanish (ES)' })).toHaveAttribute(
+      'href',
+      '/es/cast'
+    );
     expect(screen.getByRole('link', { name: 'German (DE)' })).toHaveAttribute(
       'aria-current',
       'page'
@@ -123,7 +138,7 @@ describe('TempleLanguageSwitcher', () => {
   );
 
   it.each(ROUTE_CASES)(
-    'maps the %s ritual from %s to all three real locales',
+    'maps the %s ritual from %s to all five real locales',
     (route, language) => {
       mockPathname.mockReturnValue(localizedTemplePath(route, language));
 

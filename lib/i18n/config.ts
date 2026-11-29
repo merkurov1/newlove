@@ -4,7 +4,7 @@
  * there is no runtime translator, no message catalogue and no locale router.
  */
 
-export const LANGUAGES = ['en', 'ru', 'de', 'fr', 'ar'] as const;
+export const LANGUAGES = ['en', 'ru', 'de', 'fr', 'es', 'ar'] as const;
 
 export type Language = (typeof LANGUAGES)[number];
 
@@ -41,6 +41,7 @@ export const LANGUAGE_META: Record<
   ru: { label: 'RU', nativeName: 'Русский', englishName: 'Russian', dir: 'ltr', ogLocale: 'ru_RU' },
   de: { label: 'DE', nativeName: 'Deutsch', englishName: 'German', dir: 'ltr', ogLocale: 'de_DE' },
   fr: { label: 'FR', nativeName: 'Français', englishName: 'French', dir: 'ltr', ogLocale: 'fr_FR' },
+  es: { label: 'ES', nativeName: 'Español', englishName: 'Spanish', dir: 'ltr', ogLocale: 'es_ES' },
   ar: { label: 'AR', nativeName: 'العربية', englishName: 'Arabic', dir: 'rtl', ogLocale: 'ar_AR' },
 };
 
@@ -97,9 +98,18 @@ export function translatedPaths(section: SectionKey): string[] {
  * the language switcher, metadata, sitemap and internal links can never invent
  * a translated URL that has no page behind it.
  */
-export const TEMPLE_LANGUAGES = ['en', 'ru', 'de'] as const;
+export const TEMPLE_LANGUAGES = ['en', 'ru', 'de', 'fr', 'es'] as const;
 
 export type TempleLanguage = (typeof TEMPLE_LANGUAGES)[number];
+
+/** Fixed Intl locale for dates inside the Temple, independent of the browser. */
+export const TEMPLE_DATE_LOCALES: Record<TempleLanguage, string> = {
+  en: 'en-GB',
+  ru: 'ru-RU',
+  de: 'de-DE',
+  fr: 'fr-FR',
+  es: 'es-ES',
+};
 
 export type TempleRouteKey =
   | 'sanctuary'
@@ -131,7 +141,7 @@ export function isTempleLanguage(value: string): value is TempleLanguage {
   return (TEMPLE_LANGUAGES as readonly string[]).includes(value);
 }
 
-/** English stays unprefixed; RU and DE are prefixed like every other section. */
+/** English stays unprefixed; every other Temple locale is prefixed. */
 export function localizedTemplePath(
   route: TempleRouteKey,
   language: TempleLanguage

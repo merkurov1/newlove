@@ -55,11 +55,10 @@ type Archetype = (typeof ARCHETYPES)[number];
 /**
  * One locale policy for the Cast.
  *
- * The Temple, Vigil and Absolution are authored in English only. The Cast is
- * the single ritual that offers a full Russian reading, and the choice is
- * explicit, stored in the draft, and applied to every stage of the ritual
- * (questions, progress, result labels, errors and controls). Never mix the
- * two languages inside one stage.
+ * Every Temple locale offers a complete reading. The choice is explicit,
+ * stored in the draft, and applied to every stage of the ritual (questions,
+ * progress, result labels, errors and controls). Never mix languages inside
+ * one stage.
  */
 const CAST_TECHNICAL_ERROR =
   /core|protocol|database|supabase|payload|http\s*\d|network|invalid response|incomplete|internal|api|claim|unavailable/i;
@@ -314,7 +313,9 @@ export default function CastClient({
       if (
         draft.language === 'en' ||
         draft.language === 'ru' ||
-        draft.language === 'de'
+        draft.language === 'de' ||
+        draft.language === 'fr' ||
+        draft.language === 'es'
       ) {
         setLanguage(draft.language);
       }
@@ -822,6 +823,16 @@ export default function CastClient({
                     label: 'Deutsch',
                     meta: 'DE',
                   },
+                  {
+                    lang: 'fr' as const,
+                    label: 'Français',
+                    meta: 'FR',
+                  },
+                  {
+                    lang: 'es' as const,
+                    label: 'Español',
+                    meta: 'ES',
+                  },
                 ] as const
               ).map(item => (
                 <button
@@ -1032,7 +1043,7 @@ export default function CastClient({
                           0,
                           8
                         )
-                      : 'LOCAL'}
+                      : copy.localLabel}
                   </span>
                 </div>
 

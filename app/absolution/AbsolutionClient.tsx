@@ -10,6 +10,7 @@ import useTempleIdentity from '@/hooks/useTempleIdentity';
 import { logTempleEvent } from '@/lib/templeLogger';
 
 import { useTempleLocale } from '@/components/temple/TempleLocaleProvider';
+import { TEMPLE_DATE_LOCALES } from '@/lib/i18n/config';
 
 const STAMP_DELAY = 1200;
 
@@ -449,7 +450,7 @@ export default function AbsolutionClient({
                 </h2>
 
                 <div className="mt-2 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[8px] uppercase tracking-[0.12em] text-stone-600">
-                  <span>{new Date().toLocaleDateString(language === 'ru' ? 'ru-RU' : language === 'de' ? 'de-DE' : 'en-GB')}</span>
+                  <span>{new Date().toLocaleDateString(TEMPLE_DATE_LOCALES[language])}</span>
                   <span aria-hidden="true">·</span>
                   <span>ID: {ticketId}</span>
                 </div>

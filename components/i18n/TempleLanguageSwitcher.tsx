@@ -20,6 +20,8 @@ const SWITCHER_LABEL: Record<TempleLanguage, string> = {
   en: 'Language selection',
   ru: 'Выбор языка',
   de: 'Sprachauswahl',
+  fr: 'Choix de la langue',
+  es: 'Selección de idioma',
 };
 
 function rememberLanguage(language: TempleLanguage) {

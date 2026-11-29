@@ -9,7 +9,7 @@ export type TributeCheckoutRequest = {
   /** The current query string, used only for opaque Pierrot attribution. */
   search?: string | null;
   /** Return the checkout to the same localized Tribute page. */
-  locale?: 'en' | 'ru' | 'de';
+  locale?: 'en' | 'ru' | 'de' | 'fr' | 'es';
 };
 
 export type TributeCheckout = {

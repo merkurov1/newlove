@@ -38,7 +38,7 @@ const SCORE_KEYS = [
   'UNFRAMED',
 ] as const;
 
-type Language = 'en' | 'ru' | 'de';
+type Language = 'en' | 'ru' | 'de' | 'fr' | 'es';
 type Archetype = (typeof ALLOWED_ARCHETYPES)[number];
 
 const MAX_ANSWER_LENGTH = 4000;
@@ -50,7 +50,11 @@ function buildSystemPrompt(language: Language) {
       ? 'OUTPUT MUST BE IN RUSSIAN.'
       : language === 'de'
         ? 'OUTPUT MUST BE IN GERMAN.'
-        : 'OUTPUT MUST BE IN ENGLISH.';
+        : language === 'fr'
+          ? 'OUTPUT MUST BE IN FRENCH.'
+          : language === 'es'
+            ? 'OUTPUT MUST BE IN SPANISH.'
+            : 'OUTPUT MUST BE IN ENGLISH.';
 
   const agencyRules =
     language === 'ru'
@@ -409,12 +413,14 @@ export async function POST(
     if (
       language !== 'en' &&
       language !== 'ru' &&
-      language !== 'de'
+      language !== 'de' &&
+      language !== 'fr' &&
+      language !== 'es'
     ) {
       return NextResponse.json(
         {
           error:
-            'Language must be "en", "ru" or "de".',
+            'Language must be "en", "ru", "de", "fr" or "es".',
         },
         { status: 400 }
       );

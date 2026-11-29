@@ -452,4 +452,39 @@ describe('Cast analysis, result and email capture', () => {
     expect(screen.getByText('Frage 01 / 10')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'WEITER' })).toBeInTheDocument();
   });
+
+  it('offers French and Spanish as first-class reading languages', () => {
+    const fr = render(
+      <TempleLocaleProvider language="fr">
+        <CastClient />
+      </TempleLocaleProvider>
+    );
+
+    expect(
+      screen.getByRole('button', { name: 'Continuer en Français' })
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Continuer en Français' }));
+
+    expect(screen.getByText('Question 01 / 10')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'SUIVANT' })).toBeInTheDocument();
+
+    fr.unmount();
+    window.sessionStorage.removeItem(CAST_DRAFT_KEY);
+
+    render(
+      <TempleLocaleProvider language="es">
+        <CastClient />
+      </TempleLocaleProvider>
+    );
+
+    expect(
+      screen.getByRole('button', { name: 'Continuar en Español' })
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Continuar en Español' }));
+
+    expect(screen.getByText('Pregunta 01 / 10')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'SIGUIENTE' })).toBeInTheDocument();
+  });
 });

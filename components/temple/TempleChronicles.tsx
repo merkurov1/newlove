@@ -28,6 +28,7 @@ import {
 } from '@/lib/temple/publicIdentity';
 import styles from '@/app/temple/temple.module.css';
 import { useTempleLocale } from '@/components/temple/TempleLocaleProvider';
+import { TEMPLE_DATE_LOCALES } from '@/lib/i18n/config';
 
 type IconComponent = React.ComponentType<{
   size?: number;
@@ -161,8 +162,7 @@ export default function TempleChronicles({
   const [publicIdentity, setPublicIdentity] = useState(false);
   const { language, copy } = useTempleLocale();
   const t = copy.chronicles;
-  const dateLocale =
-    language === 'ru' ? 'ru-RU' : language === 'de' ? 'de-DE' : 'en-GB';
+  const dateLocale = TEMPLE_DATE_LOCALES[language];
 
   useEffect(() => {
     setPublicIdentity(readPublicIdentityPreference());

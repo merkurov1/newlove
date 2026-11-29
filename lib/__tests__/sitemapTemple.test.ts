@@ -10,6 +10,8 @@ describe('Temple sitemap coverage', () => {
         'https://www.merkurov.love/temple',
         'https://www.merkurov.love/ru/temple',
         'https://www.merkurov.love/de/temple',
+        'https://www.merkurov.love/fr/temple',
+        'https://www.merkurov.love/es/temple',
       ])
     );
   });
@@ -26,7 +28,9 @@ describe('Temple sitemap coverage', () => {
       expect(urls).toContain(`https://www.merkurov.love${ritual}`);
       expect(urls).toContain(`https://www.merkurov.love/ru${ritual}`);
       expect(urls).toContain(`https://www.merkurov.love/de${ritual}`);
-      expect(urls).not.toContain(`https://www.merkurov.love/fr${ritual}`);
+      expect(urls).toContain(`https://www.merkurov.love/fr${ritual}`);
+      expect(urls).toContain(`https://www.merkurov.love/es${ritual}`);
+      expect(urls).not.toContain(`https://www.merkurov.love/ar${ritual}`);
     }
   });
 
@@ -44,9 +48,11 @@ describe('Temple sitemap coverage', () => {
         en: 'https://www.merkurov.love/cast',
         ru: 'https://www.merkurov.love/ru/cast',
         de: 'https://www.merkurov.love/de/cast',
+        fr: 'https://www.merkurov.love/fr/cast',
+        es: 'https://www.merkurov.love/es/cast',
         'x-default': 'https://www.merkurov.love/cast',
       })
     );
-    expect(entry?.alternates?.languages).not.toHaveProperty('fr');
+    expect(entry?.alternates?.languages).not.toHaveProperty('ar');
   });
 });
