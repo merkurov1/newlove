@@ -107,19 +107,29 @@ Ephemeral ubuntu-latest runner
   already completed and repairs a missing PR without creating a second one.
   Repeating `complete`/`fail` cannot duplicate commits, PRs or status changes.
 - **Retries**: completion delivery is bounded to 6 attempts with backoff.
-  Exit codes distinguish permanent setup errors (2) and execution failure (4);
-  a lost/duplicate claim or a task that is no longer queued is an idempotent
-  no-op with exit `0`, an explicit `claimFailure` payload and a `worker.note`
-  event. The workflow does **not** auto-retry itself. A retry is an owner action
-  or the single lease-recovery retry.
+  Execution itself has a bounded automatic retry budget of 3 attempts with
+  exponential backoff (`2026-12-16_pierrot_dev_execution_retry.sql`); after the
+  budget the task becomes `manual_review`, not an infinite loop. Only transient
+  OpenCode failures retry; cancellations, security findings, file limits and
+  commit/push/branch errors are permanent. Exit codes distinguish permanent setup
+  errors (2) and execution failure (4); a lost/duplicate claim or a task that is
+  no longer queued is an idempotent no-op with exit `0`, an explicit
+  `claimFailure` payload and a `worker.note` event. The workflow does **not**
+  auto-retry itself.
+- **Failure diagnostics**: a non-zero OpenCode exit persists bounded, redacted
+  stderr, structured tool-failure details and provider/session error events in
+  the attempt verification and a `worker.opencode_failure` journal event. A
+  non-zero exit, timeout or cancellation is never a success.
 - **Cancellation/timeout**: the job has a 75-minute ceiling, the executor step
   60 minutes, OpenCode 45 minutes, and the lease is renewed every 20 seconds.
   An `always()` cleanup step releases an interrupted attempt and requeues the
   task idempotently.
 - **Commit/PR/landing**: the runner pushes only an attempt branch. The server
-  creates or reuses one authoritative PR per task. A retry merges its attempt
-  branch into the existing PR head (a non-destructive merge, never a force
-  push); a new PR is opened only when no open PR exists. Duplicate open PRs are
+  creates or reuses one authoritative PR per task **only after an independent
+  GitHub check confirms the attempt SHA is the real branch head**. A failure or
+  partial attempt never creates a PR. A retry merges its attempt branch into the
+  existing PR head (a non-destructive merge, never a force push); a new PR is
+  opened only when no open PR exists. Duplicate open PRs are
   closed only after attempt supersession or commit containment is proved.
   Automatic landing merges only when real CI passed for the exact head SHA,
   GitHub reports no conflicts, the head has not moved and the pre-merge safety
@@ -175,13 +185,19 @@ Ephemeral ubuntu-latest runner
    in this order:
    `migrations/2026-12-12_pierrot_actions_executor.sql`, then
    `migrations/2026-12-13_pierrot_actions_routing.sql`, then
-   `migrations/2026-12-14_pierrot_actions_dispatch_recovery.sql`.
-   They add RPCs/columns and widen the worker-kind check; they do not delete or
-   rewrite queue rows, statuses, attempts or RLS policies. Until the 12-13
+   `migrations/2026-12-14_pierrot_actions_dispatch_recovery.sql`, then
+   `migrations/2026-12-16_pierrot_dev_execution_retry.sql`, then
+   `migrations/2026-12-18_pierrot_dev_queue_fifo_alignment.sql`.
+   The retry migration must precede the FIFO alignment migration because the
+   latter reads `retry_after_at`. They add RPCs/columns and widen the
+   worker-kind/status checks; they do not delete or rewrite queue rows,
+   statuses, attempts or RLS policies. Until the 12-13
    migration is applied, dispatch fails explicitly with
    `ACTIONS_ROUTING_MIGRATION_REQUIRED`. Until 12-14 is applied it fails with
    `ACTIONS_DISPATCH_RECOVERY_MIGRATION_REQUIRED`; it never falls back to
-   Codespaces.
+   Codespaces. Until 12-16 is applied, transient execution failures degrade to a
+   terminal `failed` task and record `task.retry_unavailable` instead of writing
+   a missing `retry_after_at` column.
 5. Ensure the GitHub token used by the server can create PRs (existing setup).
 6. Keep the Codespace worker and its secrets untouched. Do not stop or delete
    the Codespace until the owner approves the completed pilot.

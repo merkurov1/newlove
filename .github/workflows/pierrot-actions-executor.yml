@@ -208,6 +208,8 @@ jobs:
             executorOutcome: outcome?.outcome || null,
             claimFailureCode: outcome?.reasonCode || null,
             claimFailureReason: outcome?.reason || null,
+            failureDiagnostics: outcome?.failureDiagnostics || null,
+            partialResult: outcome?.partialResult || null,
             claimTaskStatus: outcome?.taskStatus || null,
             queuePaused: outcome?.queuePaused === true,
             activeAttempt: outcome?.activeAttempt || null,

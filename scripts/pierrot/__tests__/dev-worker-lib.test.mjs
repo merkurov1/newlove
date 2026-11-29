@@ -5,13 +5,17 @@ import {
   checkCommitIdentity,
   computeReadiness,
   extractExecutorReport,
+  extractOpenCodeDiagnostics,
   isAllowedWorkerBranch,
+  isOpenCodeSuccess,
   isOrphanExecutorProcess,
   isVersionAtLeast,
   parseOpenCodeCost,
   parseStoredAuth,
   providerFromModel,
+  redactSecrets,
   resolveGitIdentity,
+  sanitizeJsonValue,
 } from '../dev-worker-lib.mjs';
 
 test('requires OpenCode 2.1.4 or newer', () => {
@@ -283,6 +287,7 @@ test('boot telemetry exposes a closed set of phases', () => {
     'checking_config',
     'checking_opencode',
     'checking_auth',
+    'checking_provider',
     'connecting_api',
     'api_connected',
     'registering',
@@ -293,4 +298,165 @@ test('boot telemetry exposes a closed set of phases', () => {
   ]) {
     assert.equal(BOOT_PHASES.includes(phase), true);
   }
+});
+
+test('a non-zero OpenCode exit is never reported as success', () => {
+  assert.equal(isOpenCodeSuccess({ code: 0, timedOut: false, cancelled: false }), true);
+  assert.equal(isOpenCodeSuccess({ code: 1 }), false);
+  assert.equal(isOpenCodeSuccess({ code: 0, timedOut: true }), false);
+  assert.equal(isOpenCodeSuccess({ code: 0, cancelled: true }), false);
+  assert.equal(isOpenCodeSuccess(null), false);
+});
+
+test('retains stderr and machine-readable tool failures for a non-zero exit', () => {
+  const stdout = [
+    JSON.stringify({
+      type: 'tool_use',
+      part: {
+        type: 'tool',
+        tool: 'bash',
+        state: {
+          status: 'error',
+          input: { command: 'pnpm exec jest lib/example.test.ts' },
+          error: 'Command failed with exit code 1',
+          output: 'Expected true but received false',
+        },
+      },
+    }),
+    JSON.stringify({
+      type: 'error',
+      error: { name: 'AI_APICallError', message: 'context length exceeded' },
+    }),
+  ].join('\n');
+  const diagnostics = extractOpenCodeDiagnostics({
+    stdout,
+    stderr: 'Error: tool execution failed\nstack line\n',
+    code: 1,
+  });
+
+  assert.equal(diagnostics.success, false);
+  assert.equal(diagnostics.exitCode, 1);
+  assert.equal(diagnostics.cause.code, 'OPENCODE_ERROR_EVENT');
+  assert.match(diagnostics.cause.summary, /AI_APICallError/);
+  assert.match(diagnostics.cause.summary, /context length exceeded/);
+  assert.equal(diagnostics.toolFailures.length, 1);
+  assert.equal(diagnostics.toolFailures[0].tool, 'bash');
+  assert.equal(diagnostics.toolFailures[0].command, 'pnpm exec jest lib/example.test.ts');
+  assert.match(diagnostics.toolFailures[0].message, /exit code 1/);
+  assert.match(diagnostics.stderrTail, /tool execution failed/);
+  assert.equal(diagnostics.stdoutTail.includes('context length exceeded'), true);
+});
+
+test('extracts tool failure details when the event has no top-level error', () => {
+  const diagnostics = extractOpenCodeDiagnostics({
+    stdout: JSON.stringify({
+      type: 'tool_result',
+      part: {
+        type: 'tool_result',
+        tool: 'edit',
+        state: { status: 'error', error: 'Permission denied' },
+      },
+    }),
+    stderr: '',
+    code: 1,
+  });
+
+  assert.equal(diagnostics.success, false);
+  assert.equal(diagnostics.cause.code, 'OPENCODE_TOOL_FAILURE');
+  assert.match(diagnostics.cause.summary, /edit/);
+  assert.match(diagnostics.cause.summary, /Permission denied/);
+});
+
+test('extracts a provider error nested in an OpenCode event', () => {
+  const diagnostics = extractOpenCodeDiagnostics({
+    stdout: JSON.stringify({
+      type: 'session.error',
+      error: { name: 'AI_APICallError', data: { message: 'model is overloaded' } },
+    }),
+    stderr: '',
+    code: 1,
+  });
+
+  assert.equal(diagnostics.cause.code, 'OPENCODE_ERROR_EVENT');
+  assert.match(diagnostics.cause.summary, /AI_APICallError/);
+  assert.match(diagnostics.cause.summary, /model is overloaded/);
+});
+
+test('keeps a plain stderr fatal error without inventing a cause', () => {
+  const diagnostics = extractOpenCodeDiagnostics({
+    stdout: '',
+    stderr: 'fatal: unable to open database\nsome context\n',
+    code: 1,
+  });
+
+  assert.equal(diagnostics.cause.code, 'OPENCODE_STDERR_ERROR');
+  assert.match(diagnostics.cause.summary, /unable to open database/);
+  assert.match(diagnostics.stderrTail, /fatal:/);
+});
+
+test('diagnostics redact environment secrets and credential-shaped text', () => {
+  const secret = 'deepseek-test-secret-value-0123456789';
+  const diagnostics = extractOpenCodeDiagnostics({
+    stdout: JSON.stringify({
+      type: 'error',
+      error: {
+        name: 'ProviderError',
+        message: `Request failed with ${secret} and sk-abcdefghijklmnopqrstuv`,
+      },
+    }),
+    stderr: `Authorization: Bearer ${secret}\nbot123456789:ABCDEFGHIJKLMNOPQRSTUVWXYZ\n`,
+    code: 1,
+    secrets: [secret],
+  });
+  const serialized = JSON.stringify(diagnostics);
+  assert.doesNotMatch(serialized, new RegExp(secret));
+  assert.doesNotMatch(serialized, /sk-abcdefghijklmnopqrstuv/);
+  assert.doesNotMatch(serialized, /bot123456789:ABCDEFGHIJKLMNOPQRSTUVWXYZ/);
+  assert.match(serialized, /redacted/);
+});
+
+test('diagnostics are bounded even for very large output', () => {
+  const diagnostics = extractOpenCodeDiagnostics({
+    stdout: 'x'.repeat(200_000),
+    stderr: 'e'.repeat(200_000),
+    code: 1,
+  });
+  assert.ok(diagnostics.stdoutTail.length <= 1500);
+  assert.ok(diagnostics.stderrTail.length <= 4000);
+});
+
+test('redactSecrets leaves ordinary diagnostic text intact', () => {
+  assert.equal(redactSecrets('OpenCode exited with code 1'), 'OpenCode exited with code 1');
+  assert.match(redactSecrets('api_key=supersecretvalue'), /\[redacted\]/);
+});
+
+test('sanitizeJsonValue redacts nested payloads without changing their shape', () => {
+  const secret = 'deepseek-nested-secret-0123456789';
+  const payload = {
+    errorCode: 'PUSH_FAILED',
+    errorMessage: `git push failed for https://x-access-token:${secret}@github.com/o/r.git`,
+    nested: {
+      headers: [{ authorization: `Bearer ${secret}` }],
+      files: ['a.ts', 'b.ts'],
+      count: 2,
+      ok: false,
+      missing: null,
+    },
+  };
+  const safe = sanitizeJsonValue(payload, [secret]);
+  const serialized = JSON.stringify(safe);
+  assert.doesNotMatch(serialized, new RegExp(secret));
+  assert.match(serialized, /redacted/);
+  assert.deepEqual(safe.nested.files, ['a.ts', 'b.ts']);
+  assert.equal(safe.nested.count, 2);
+  assert.equal(safe.nested.ok, false);
+  assert.equal(safe.nested.missing, null);
+  assert.equal(safe.errorCode, 'PUSH_FAILED');
+});
+
+test('sanitizeJsonValue fails closed for values that cannot be serialized', () => {
+  const circular = { value: 'safe' };
+  circular.self = circular;
+  assert.equal(sanitizeJsonValue(circular), null);
+  assert.equal(sanitizeJsonValue(undefined), null);
 });

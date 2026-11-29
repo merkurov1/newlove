@@ -1,9 +1,6 @@
 import { assertServerOnly } from '@/lib/serverOnly';
 import { attachDevTaskResult, validateDevTaskCompletion } from '../tasks';
-import {
-  generateAcceptanceCriteria,
-  hasVerifiableAcceptanceCriteria,
-} from '../acceptanceCriteria';
+import { generateAcceptanceCriteria, hasVerifiableAcceptanceCriteria } from '../acceptanceCriteria';
 import { resolveDevRepository } from '../repositories';
 import {
   appendEvent,
@@ -51,6 +48,7 @@ import type { AttemptEvidence } from './evidence';
 import {
   createPullRequestForAttempt,
   findPullRequestForBranch,
+  getBranchHead,
   getPullRequestStatus,
   getVercelDeploymentStatus,
   mergeBranchInto,
@@ -100,9 +98,7 @@ export class WorkbenchExecutionError extends Error {
  * Derive and persist criteria from the task text when possible. The caller
  * still applies the original validator when derivation is impossible.
  */
-async function ensureTaskAcceptanceCriteria(
-  task: DevWorkbenchTask
-): Promise<DevWorkbenchTask> {
+async function ensureTaskAcceptanceCriteria(task: DevWorkbenchTask): Promise<DevWorkbenchTask> {
   if (hasVerifiableAcceptanceCriteria(task.acceptanceCriteria)) return task;
   const resolution = generateAcceptanceCriteria({
     title: task.title,
@@ -134,6 +130,56 @@ function ensureOwnership(attempt: DevAttempt | null, workerId: string): DevAttem
     );
   }
   return attempt;
+}
+
+/**
+ * Independently verify that the attempt's own commit is the real head of its
+ * per-attempt branch. The executor's self-report is never enough to create or
+ * update a pull request, and a preserved partial commit is only safe to resume
+ * from when GitHub confirms it was actually pushed.
+ */
+export type AttemptHeadVerification = {
+  ok: boolean;
+  reason: string;
+  branchHead: string | null;
+  checked: boolean;
+};
+
+export async function verifyAttemptHeadOnBranch(input: {
+  repository: string;
+  branch: string | null | undefined;
+  headSha: string | null | undefined;
+}): Promise<AttemptHeadVerification> {
+  const branch = String(input.branch || '').trim();
+  const headSha = String(input.headSha || '')
+    .trim()
+    .toLowerCase();
+  if (!branch) return { ok: false, reason: 'missing_branch', branchHead: null, checked: false };
+  if (!SHA_PATTERN.test(headSha)) {
+    return { ok: false, reason: 'invalid_commit_sha', branchHead: null, checked: false };
+  }
+  try {
+    const branchHead = await getBranchHead(input.repository, branch);
+    if (!branchHead) {
+      return { ok: false, reason: 'branch_not_found', branchHead: null, checked: true };
+    }
+    const normalized = String(branchHead).trim().toLowerCase();
+    if (normalized !== headSha) {
+      return { ok: false, reason: 'branch_head_mismatch', branchHead: normalized, checked: true };
+    }
+    return { ok: true, reason: 'verified', branchHead: normalized, checked: true };
+  } catch (error) {
+    return {
+      ok: false,
+      reason:
+        `github_unavailable: ${error instanceof Error ? error.message : 'unknown error'}`.slice(
+          0,
+          240
+        ),
+      branchHead: null,
+      checked: false,
+    };
+  }
 }
 
 /**
@@ -510,10 +556,7 @@ async function notifyTaskCompleted(
   await notifyDevOwner({
     eventKey: `task-completed:${task.id}:${attemptId}`,
     title: 'Pierrot Dev · task completed',
-    lines: [
-      task.title,
-      `Attempt ${attempt.attemptNumber} finished and was handed to review.`,
-    ],
+    lines: [task.title, `Attempt ${attempt.attemptNumber} finished and was handed to review.`],
     url: task.pullRequests.slice(-1)[0] || null,
   }).catch(() => {});
 }
@@ -525,6 +568,20 @@ export async function completeAttempt(
   result: AttemptResultInput
 ): Promise<{ attempt: DevAttempt; task: DevWorkbenchTask | null }> {
   const attempt = ensureOwnership(await getAttempt(attemptId), workerId);
+
+  // A completion call is the only path that moves a task to review and can
+  // create a pull request. It must therefore require an explicit successful
+  // executor exit. A non-zero/unknown exit is never silently coerced to
+  // success, even if the executor emitted a report or changed files.
+  if (result.exitCode !== 0) {
+    throw new WorkbenchExecutionError(
+      'DEV_NON_ZERO_EXIT',
+      `The executor did not exit successfully (exitCode=${String(
+        result.exitCode
+      )}); the attempt cannot be completed as a success. Partial work must use the failure path.`,
+      409
+    );
+  }
 
   if (attempt.status === 'completed') {
     const existingTask = await getTaskRowUnscoped(attempt.taskId);
@@ -741,6 +798,51 @@ async function ensurePullRequest(input: {
 }): Promise<void> {
   const { task, attempt, workerId } = input;
   if (!attempt.headSha || attempt.changedFiles.length === 0) return;
+
+  if (typeof attempt.exitCode === 'number' && attempt.exitCode !== 0) {
+    await appendEvent({
+      taskId: task.id,
+      attemptId: attempt.id,
+      workerId,
+      type: 'pull_request.verification_failed',
+      level: 'warn',
+      message: `PR reconciliation skipped: the executor exited with ${attempt.exitCode}, not 0.`,
+    });
+    return;
+  }
+
+  // Independent check before any PR create/update: GitHub must report the
+  // attempt's commit as the actual head of the attempt branch. This prevents a
+  // self-reported SHA, an unpushed partial commit, or a moved branch from
+  // producing a pull request.
+  const headVerification = await verifyAttemptHeadOnBranch({
+    repository: task.repository,
+    branch: attempt.branch,
+    headSha: attempt.headSha,
+  });
+  if (!headVerification.ok) {
+    await patchAttempt(attempt.id, {
+      warnings: [
+        ...attempt.warnings,
+        `PR reconciliation skipped: attempt head was not independently verified (${headVerification.reason}).`,
+      ].slice(-40),
+    }).catch(() => undefined);
+    await appendEvent({
+      taskId: task.id,
+      attemptId: attempt.id,
+      workerId,
+      type: 'pull_request.verification_failed',
+      level: 'warn',
+      message: `PR reconciliation skipped: ${headVerification.reason}. No PR was created from an unverified head.`,
+      payload: {
+        branch: attempt.branch || null,
+        selfReportedHeadSha: attempt.headSha,
+        branchHead: headVerification.branchHead,
+        checked: headVerification.checked,
+      },
+    });
+    return;
+  }
 
   const persistMetadata = async (metadata: PullRequestMetadata): Promise<void> => {
     await patchAttempt(attempt.id, {
@@ -1018,6 +1120,42 @@ export async function failAttempt(input: {
     typeof input.headSha === 'string' && SHA_PATTERN.test(input.headSha.trim())
       ? input.headSha.trim().toLowerCase()
       : null;
+  const task = await getTaskRowUnscoped(attempt.taskId);
+  const changedFiles = normalizeFiles(input.changedFiles);
+
+  // A preserved commit is only a trustworthy resume base when GitHub reports
+  // it as the real head of the per-attempt branch. The worker's local push is
+  // useful provenance, but the server does not trust it blindly.
+  let partialResult: Record<string, unknown> | null = null;
+  if (headSha) {
+    const headVerification = await verifyAttemptHeadOnBranch({
+      repository: task?.repository || 'merkurov1/newlove',
+      branch: attempt.branch,
+      headSha,
+    });
+    partialResult = {
+      commit: headSha,
+      branch: attempt.branch || null,
+      changedFiles: changedFiles.slice(0, 50),
+      verified: headVerification.ok,
+      verifiedBy: 'github-branch-head',
+      reason: headVerification.reason,
+      branchHead: headVerification.branchHead,
+      checked: headVerification.checked,
+    };
+    if (!headVerification.ok) {
+      await appendEvent({
+        taskId: attempt.taskId,
+        attemptId: attempt.id,
+        workerId: input.workerId,
+        type: 'attempt.partial_result_unverified',
+        level: 'warn',
+        message: `Partial work was not verified on the attempt branch (${headVerification.reason}); the next attempt will not resume from it automatically.`,
+        payload: partialResult,
+        dedupeKey: `partial-unverified:${attempt.id}`,
+      });
+    }
+  }
 
   const updated = await patchAttempt(
     input.attemptId,
@@ -1029,12 +1167,13 @@ export async function failAttempt(input: {
       error_code: truncateText(input.errorCode, 120) || 'EXECUTION_FAILED',
       error_message: truncateText(input.errorMessage, 2000),
       log_excerpt: truncateLog(input.logExcerpt),
-      changed_files: normalizeFiles(input.changedFiles),
+      changed_files: changedFiles,
       progress_stage: target,
       verification: {
         ...(attempt.verification || {}),
         ...(input.verification || {}),
         cost,
+        ...(partialResult ? { partialResult } : {}),
         failure: {
           code: truncateText(input.errorCode, 120) || 'EXECUTION_FAILED',
           modelStarted: input.modelStarted !== false,
@@ -1060,7 +1199,6 @@ export async function failAttempt(input: {
     errorCode: input.errorCode,
     attemptNumber: attempt.attemptNumber,
   });
-  const task = await getTaskRowUnscoped(attempt.taskId);
   let retryScheduled = false;
   let manualReview = false;
   if (task && task.status === 'in_progress') {
@@ -1069,8 +1207,11 @@ export async function failAttempt(input: {
     const retryableSchema = retrySchemaReady && retryDecision.action !== 'fail';
     // When the worker preserved partial work on the attempt branch, a retry
     // must resume from that commit instead of throwing the work away. Only a
-    // pushed SHA is ever recorded as the base by the worker.
-    const resumeFrom = headSha && retryDecision.retryable ? headSha : null;
+    // commit independently confirmed as the branch head is used.
+    const resumeFrom =
+      retrySchemaReady && headSha && partialResult?.verified === true && retryDecision.retryable
+        ? headSha
+        : null;
     const basePatch: Record<string, unknown> = {
       last_error_code: truncateText(input.errorCode, 120),
       last_error_message: truncateText(input.errorMessage, 2000),

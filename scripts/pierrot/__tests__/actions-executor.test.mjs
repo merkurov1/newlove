@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import http from 'node:http';
 import { once } from 'node:events';
 import fs from 'node:fs';
@@ -394,7 +394,40 @@ test('the workflow treats a lost claim as success but keeps real failures red', 
   assert.match(workflow, /exit "\$code"/);
   assert.match(workflow, /executorOutcome/);
   assert.match(workflow, /claimFailureCode/);
+  assert.match(workflow, /failureDiagnostics/);
+  assert.match(workflow, /partialResult/);
   assert.match(workflow, /actions-outcome\.json/);
+});
+
+test('the worker persists structured, redacted OpenCode failure diagnostics', () => {
+  const worker = fs.readFileSync(path.join(repoRoot, 'scripts/pierrot/dev-worker.mjs'), 'utf8');
+  assert.match(worker, /extractOpenCodeDiagnostics/);
+  assert.match(worker, /worker\.opencode_failure/);
+  assert.match(worker, /verification:\s*\{/);
+  assert.match(worker, /diagnostics/);
+  assert.match(worker, /stderr tail/);
+  assert.match(worker, /isOpenCodeSuccess/);
+  assert.match(worker, /redactSecrets/);
+  assert.match(worker, /persistOpenCodeFailureDiagnostics/);
+  assert.match(worker, /sanitizeJsonValue\(payload, secretValues\(\)\)/);
+  assert.match(worker, /sanitizeJsonValue\(\s*\{/);
+});
+
+test('the timeout branch preserves changes and diagnostics before failing', () => {
+  const worker = fs.readFileSync(path.join(repoRoot, 'scripts/pierrot/dev-worker.mjs'), 'utf8');
+  const timeoutStart = worker.indexOf('if (runResult.timedOut) {');
+  assert.ok(timeoutStart > 0);
+  const timeoutEnd = worker.indexOf('if (changedFiles.length > 120)', timeoutStart);
+  const timeoutBranch = worker.slice(timeoutStart, timeoutEnd);
+
+  assert.match(timeoutBranch, /errorCode: 'EXECUTION_TIMEOUT'/);
+  assert.match(timeoutBranch, /timedOut: true/);
+  assert.match(timeoutBranch, /changedFiles/);
+  assert.match(timeoutBranch, /logExcerpt/);
+  // Diagnostics are built before any terminal branch. failClaim merges them
+  // into the payload, so a timeout keeps the same structured cause as a
+  // non-zero exit.
+  assert.ok(worker.indexOf('diagnostics = openCodeDiagnostics(runResult)') < timeoutStart);
 });
 
 test('cleanup cannot release another runner lease from a stale active-attempt file', () => {
@@ -798,4 +831,160 @@ test('cleanup and summary run for failed runs without masking the failure', () =
 
   const summaryStep = workflow.slice(summary);
   assert.match(summaryStep, /if:\s*always\(\)/);
+});
+
+function gitExec(cwd, args) {
+  return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+}
+
+function createLocalRepository(root) {
+  const repo = path.join(root, 'repo');
+  const origin = path.join(root, 'origin.git');
+  fs.mkdirSync(repo, { recursive: true });
+  gitExec(root, ['init', '--bare', origin]);
+  gitExec(repo, ['init', '-b', 'main']);
+  fs.writeFileSync(path.join(repo, 'README.md'), '# fixture\n', 'utf8');
+  gitExec(repo, ['add', 'README.md']);
+  gitExec(repo, [
+    '-c',
+    'user.name=Fixture',
+    '-c',
+    'user.email=fixture@example.com',
+    'commit',
+    '-m',
+    'fixture',
+  ]);
+  gitExec(repo, ['remote', 'add', 'origin', origin]);
+  gitExec(repo, ['push', 'origin', 'main']);
+  return { repo, origin };
+}
+
+function writeFailingFakeOpenCode(binDir, secret) {
+  fs.mkdirSync(binDir, { recursive: true });
+  const script = `#!/usr/bin/env node
+const fs = require('node:fs');
+const args = process.argv.slice(2);
+if (args.includes('--version')) { console.log('2.1.4'); process.exit(0); }
+if (args[0] === 'auth' && args[1] === 'list') { console.log('DeepSeek  DeepSeek 3  stored'); process.exit(0); }
+if (args[0] === 'models') { console.log('deepseek/deepseek-flash'); process.exit(0); }
+if (args[0] === 'run') {
+  fs.writeFileSync('partial.txt', 'preserved partial work\\n');
+  console.log(JSON.stringify({ type: 'tool_use', part: { type: 'tool', tool: 'bash', state: { status: 'error', input: { command: 'pnpm exec jest lib/example.test.ts' }, error: 'Command failed with exit code 1' } } }));
+  console.error('fatal: tool execution failed; Authorization: Bearer ' + ${JSON.stringify(secret)});
+  process.exit(1);
+}
+process.exit(0);
+`;
+  const file = path.join(binDir, 'opencode');
+  fs.writeFileSync(file, script);
+  fs.chmodSync(file, 0o755);
+}
+
+test('a non-zero OpenCode exit keeps stderr/tool diagnostics, preserves partial work and does not complete', async (t) => {
+  const tmp = await withTempDir(t, 'pierrot-worker-failure-');
+  const { repo, origin } = createLocalRepository(tmp);
+  const secret = 'deepseek-test-secret-value-failure-0123456789';
+  writeFailingFakeOpenCode(path.join(tmp, 'bin'), secret);
+  const taskId = '11111111-1111-4111-8111-111111111111';
+  const attemptId = '22222222-2222-4222-8222-222222222222';
+  const branch = `pierrot/dev/${taskId}/1`;
+  const api = await startFakeWorkerApi((body) => {
+    if (body.action === 'claim') {
+      return {
+        claim: {
+          task: {
+            id: taskId,
+            title: 'Fixture task',
+            repository: 'merkurov1/newlove',
+            baseRef: 'main',
+          },
+          attempt: {
+            id: attemptId,
+            taskId,
+            attemptNumber: 1,
+            branch,
+            baseRef: 'main',
+            baseCommit: null,
+            status: 'claimed',
+          },
+          prompt: 'Implement the fixture task.',
+        },
+      };
+    }
+    return { ok: true };
+  });
+  t.after(() => api.server.close());
+
+  const result = await runNodeAsync(
+    path.join(repoRoot, 'scripts/pierrot/dev-worker.mjs'),
+    {
+      PATH: `${path.join(tmp, 'bin')}:${process.env.PATH || ''}`,
+      HOME: tmp,
+      RUNNER_ENVIRONMENT: 'github-hosted',
+      RUNNER_NAME: 'GitHub Actions 77',
+      GITHUB_RUN_ID: '7777',
+      GITHUB_RUN_ATTEMPT: '1',
+      PIERROT_DEV_EXECUTOR_MODE: 'actions',
+      PIERROT_DEV_WORK_ROOT: path.join(tmp, 'work'),
+      PIERROT_DEV_REPO_DIR: repo,
+      PIERROT_DEV_SKIP_ORPHAN_CLEANUP: 'true',
+      PIERROT_DEV_ALLOW_UNSIGNED_COMMITS: 'true',
+      PIERROT_DEV_WORKER_TOKEN: '0'.repeat(32),
+      PIERROT_DEV_API_URL: api.url,
+      PIERROT_DEV_OPENCODE_PROVIDER: 'deepseek',
+      PIERROT_DEV_OPENCODE_MODEL: 'deepseek/deepseek-flash',
+      PIERROT_DEV_ALLOW_PROVIDER_ENV: 'false',
+      DEEPSEEK_API_KEY: secret,
+    },
+    60_000
+  );
+
+  assert.equal(result.status, 4, result.stderr);
+  assert.doesNotMatch(`${result.stdout}${result.stderr}`, new RegExp(secret));
+
+  const fail = api.requests.find((request) => request.action === 'fail');
+  assert.ok(fail, 'the worker must persist a failure result');
+  const payload = JSON.parse(fail.raw);
+  assert.equal(payload.errorCode, 'OPENCODE_FAILED');
+  assert.match(payload.errorMessage, /exited with code 1/);
+  assert.match(payload.logExcerpt, /tool execution failed/);
+  assert.equal(payload.verification.diagnostics.success, false);
+  assert.equal(payload.verification.diagnostics.exitCode, 1);
+  assert.equal(payload.verification.diagnostics.cause.code, 'OPENCODE_TOOL_FAILURE');
+  assert.equal(payload.verification.diagnostics.toolFailures.length, 1);
+  assert.equal(payload.verification.diagnostics.toolFailures[0].tool, 'bash');
+  assert.match(payload.verification.diagnostics.toolFailures[0].command, /jest/);
+  assert.match(payload.verification.diagnostics.stderrTail, /tool execution failed/);
+  assert.equal(payload.verification.partialResult.preserved, true);
+  assert.deepEqual(payload.changedFiles, ['partial.txt']);
+  assert.match(payload.headSha, /^[0-9a-f]{40}$/i);
+  assert.doesNotMatch(JSON.stringify(payload), new RegExp(secret));
+
+  // The diagnostics event is persisted separately and is also redacted.
+  const diagnosticEvent = api.requests.find(
+    (request) => request.action === 'event' && request.raw.includes('worker.opencode_failure')
+  );
+  assert.ok(diagnosticEvent, 'structured diagnostics must be persisted as an event');
+  assert.doesNotMatch(diagnosticEvent.raw, new RegExp(secret));
+
+  // A failed execution must never be submitted as a completion.
+  assert.equal(
+    api.requests.some((request) => request.action === 'complete'),
+    false
+  );
+
+  // Partial work was committed and pushed to the attempt branch.
+  const remoteBranch = gitExec(tmp, ['--git-dir', origin, 'log', '-1', '--format=%s', branch]);
+  assert.match(remoteBranch, /^wip\(dev\): task/);
+  const file = gitExec(tmp, ['--git-dir', origin, 'show', `${branch}:partial.txt`]);
+  assert.match(file, /preserved partial work/);
+
+  // The workflow outcome carries the same non-secret failure evidence.
+  const outcomeRaw = fs.readFileSync(path.join(tmp, 'work', 'actions-outcome.json'), 'utf8');
+  assert.doesNotMatch(outcomeRaw, new RegExp(secret));
+  const outcome = JSON.parse(outcomeRaw);
+  assert.equal(outcome.outcome, 'execution_failed');
+  assert.equal(outcome.reasonCode, 'OPENCODE_FAILED');
+  assert.equal(outcome.failureDiagnostics.cause.code, 'OPENCODE_TOOL_FAILURE');
+  assert.equal(outcome.partialResult.preserved, true);
 });

@@ -105,7 +105,7 @@ import {
   failAttempt,
   releaseAttempt,
 } from '@/lib/pierrot/dev/workbench/execution';
-import { appendEvent } from '@/lib/pierrot/dev/workbench/store';
+import { appendEvent, getAttempt } from '@/lib/pierrot/dev/workbench/store';
 import { readJsonBody } from '@/lib/pierrot/dev/workbench/workerAuth';
 
 const WORKER_ID = 'actions:123:1';
@@ -118,6 +118,7 @@ const fail = failAttempt as jest.Mock;
 const release = releaseAttempt as jest.Mock;
 const dispatch = dispatchNextQueuedTask as jest.Mock;
 const event = appendEvent as jest.Mock;
+const getAttemptMock = getAttempt as jest.Mock;
 const body = readJsonBody as jest.Mock;
 
 const dispatched = {
@@ -146,6 +147,7 @@ beforeEach(() => {
   release.mockResolvedValue(true);
   dispatch.mockResolvedValue(dispatched);
   event.mockResolvedValue(undefined);
+  getAttemptMock.mockResolvedValue({ id: ATTEMPT_ID, workerId: WORKER_ID });
 });
 
 describe('completion advances the queue before responding', () => {
@@ -333,6 +335,50 @@ describe('fail and release also advance the queue', () => {
     expect(response.status).toBe(200);
     expect(dispatch).not.toHaveBeenCalled();
     expect(payload.nextDispatch).toBeNull();
+  });
+});
+
+describe('structured executor diagnostics event', () => {
+  it('persists an owned worker.opencode_failure payload', async () => {
+    body.mockResolvedValue({
+      action: 'event',
+      workerId: WORKER_ID,
+      attemptId: ATTEMPT_ID,
+      type: 'worker.opencode_failure',
+      level: 'error',
+      message: 'bash failed',
+      payload: {
+        cause: { code: 'OPENCODE_TOOL_FAILURE', summary: 'bash: exit 1' },
+        stderrTail: 'fatal: tool execution failed',
+      },
+    });
+
+    const response = await POST(request());
+    expect(response.status).toBe(200);
+    expect(event).toHaveBeenCalledWith(
+      expect.objectContaining({
+        attemptId: ATTEMPT_ID,
+        workerId: WORKER_ID,
+        type: 'worker.opencode_failure',
+        level: 'error',
+        message: 'bash failed',
+      })
+    );
+  });
+
+  it('refuses diagnostics for an attempt owned by another worker', async () => {
+    getAttemptMock.mockResolvedValue({ id: ATTEMPT_ID, workerId: 'actions:other:1' });
+    body.mockResolvedValue({
+      action: 'event',
+      workerId: WORKER_ID,
+      attemptId: ATTEMPT_ID,
+      type: 'worker.opencode_failure',
+      message: 'bash failed',
+    });
+
+    const response = await POST(request());
+    expect(response.status).toBe(403);
+    expect(event).not.toHaveBeenCalled();
   });
 });
 
