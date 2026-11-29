@@ -8,6 +8,7 @@
 import { randomUUID } from 'crypto';
 
 import { assertServerOnly } from '@/lib/serverOnly';
+import { hashFingerprint } from './fingerprint';
 import { journalPipelineOutcomes, runEditorialPipeline } from './pipeline';
 import type { EditorialRepository } from './repository';
 import { applyEditorialReview, markEventManuallyCovered, type ReviewAction } from './review';
@@ -30,17 +31,32 @@ function daysAgo(now: string, days: number): string {
   return new Date(Date.parse(now) - days * 24 * 60 * 60 * 1000).toISOString();
 }
 
+/**
+ * Returns the draft with hashes derived from the exact stored body. A restored
+ * or manually repaired body can leave an older body_hash in storage; the body
+ * is authoritative and the hash must be recomputed, never invented.
+ */
+export function canonicalizeDraftHashes(draft: EditorialDraft): EditorialDraft {
+  const canonical = hashFingerprint(draft.body);
+
+  if (draft.bodyHash === canonical && draft.fingerprint === canonical) return draft;
+
+  return { ...draft, bodyHash: canonical, fingerprint: canonical };
+}
+
 export function toRecentDraft(draft: EditorialDraft): RecentDraft {
+  const canonical = canonicalizeDraftHashes(draft);
+
   return {
-    id: draft.id,
-    format: draft.format,
-    status: draft.status,
-    body: draft.body,
-    fingerprint: draft.fingerprint,
-    sourceKeys: draft.sourceKeys,
-    topicKeys: draft.topicKeys,
-    createdAt: draft.createdAt,
-    delayedUntil: draft.delayedUntil,
+    id: canonical.id,
+    format: canonical.format,
+    status: canonical.status,
+    body: canonical.body,
+    fingerprint: canonical.fingerprint,
+    sourceKeys: canonical.sourceKeys,
+    topicKeys: canonical.topicKeys,
+    createdAt: canonical.createdAt,
+    delayedUntil: canonical.delayedUntil,
   };
 }
 
@@ -136,12 +152,14 @@ export async function reviewStoredDraft(
     editedBody?: string;
     reason?: string;
     delayedUntil?: string;
+    expectedBodyHash?: string;
   }
 ): Promise<DraftReviewOutcome | null> {
-  const draft = await repository.getDraft(input.draftId);
+  const storedDraft = await repository.getDraft(input.draftId);
 
-  if (!draft) return null;
+  if (!storedDraft) return null;
 
+  const draft = storedDraft;
   const now = input.now ?? new Date().toISOString();
   const context = await loadEditorialContext(repository, {
     now,
@@ -166,6 +184,7 @@ export async function reviewStoredDraft(
     editedBody: input.editedBody,
     reason: input.reason,
     delayedUntil: input.delayedUntil,
+    expectedBodyHash: input.expectedBodyHash,
   });
 
   if (result.journal) await repository.appendJournal([result.journal]);

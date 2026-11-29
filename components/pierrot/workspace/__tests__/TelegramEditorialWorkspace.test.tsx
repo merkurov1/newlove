@@ -371,7 +371,11 @@ describe('TelegramEditorialWorkspace', () => {
       `/api/telegram/ecosystem/editorial/drafts/${DRAFT.id}`,
       expect.objectContaining({
         method: 'POST',
-        body: JSON.stringify({ action: 'edit', body: 'Обновлённый текст.' }),
+        body: JSON.stringify({
+          action: 'edit',
+          expectedBodyHash: 'hash',
+          body: 'Обновлённый текст.',
+        }),
       })
     );
   });

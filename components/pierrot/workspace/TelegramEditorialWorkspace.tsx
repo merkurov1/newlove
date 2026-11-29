@@ -321,6 +321,15 @@ function DraftCard({
         </p>
       )}
 
+      {(draft.validation.warnings ?? []).length > 0 && (
+        <p className="pw-editorial-draft-note" role="note">
+          <strong>{c.approvalWarnings}:</strong>{' '}
+          {(draft.validation.warnings ?? [])
+            .map((warning) => violationLabel(warning.code, lang))
+            .join(' · ')}
+        </p>
+      )}
+
       {isEditing ? (
         <div className="pw-editorial-edit">
           <label htmlFor={`editorial-edit-${draft.id}`}>{c.editLabel}</label>
@@ -594,6 +603,7 @@ export default function TelegramEditorialWorkspace({
 
     try {
       const payload: Record<string, unknown> = { action };
+      if (action === 'approve' || action === 'edit') payload.expectedBodyHash = draft.bodyHash;
       if (action === 'edit') payload.body = body ?? '';
       if (action === 'skip') payload.reason = 'owner_skipped_from_workspace';
       if (action === 'delay') payload.reason = 'owner_delayed_from_workspace';

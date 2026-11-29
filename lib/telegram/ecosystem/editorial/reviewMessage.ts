@@ -57,7 +57,10 @@ export function buildEditorialReviewText(
   draft: EditorialDraft,
   options: EditorialRenderOptions = {}
 ): string {
-  return renderEditorialBlocksHtml(buildEditorialReviewBlocks(draft), options);
+  return renderEditorialBlocksHtml(buildEditorialReviewBlocks(draft), {
+    ...options,
+    format: draft.format,
+  });
 }
 
 export function buildEditorialReviewMessages(
@@ -65,7 +68,11 @@ export function buildEditorialReviewMessages(
   options: EditorialRenderOptions = {},
   limit = TELEGRAM_MESSAGE_LIMIT
 ): string[] {
-  return renderEditorialBlocksParts(buildEditorialReviewBlocks(draft), options, limit);
+  return renderEditorialBlocksParts(
+    buildEditorialReviewBlocks(draft),
+    { ...options, format: draft.format },
+    limit
+  );
 }
 
 /**
@@ -95,7 +102,11 @@ export function buildEditorialTestSendMessages(
   options: EditorialRenderOptions = {},
   limit = TELEGRAM_MESSAGE_LIMIT
 ): string[] {
-  return renderEditorialBlocksParts(buildEditorialTestSendBlocks(draft), options, limit);
+  return renderEditorialBlocksParts(
+    buildEditorialTestSendBlocks(draft),
+    { ...options, format: draft.format },
+    limit
+  );
 }
 
 export function buildEditInstruction(draftId: string): string {

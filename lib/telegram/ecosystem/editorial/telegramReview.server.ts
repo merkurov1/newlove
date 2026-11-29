@@ -45,6 +45,25 @@ function failureSummary(draft: EditorialDraft | null): string {
   ].join('\n');
 }
 
+const VALIDATION_FAILURE_CODES = new Set([
+  'validation_failed',
+  'empty_body',
+  'invalid_channel',
+  'stale_version',
+]);
+
+async function replyReviewFailure(
+  ctx: Context,
+  result: { code: string | null; draft: EditorialDraft | null }
+): Promise<void> {
+  const text =
+    result.code && VALIDATION_FAILURE_CODES.has(result.code)
+      ? failureSummary(result.draft)
+      : `Действие не выполнено. ${result.code ?? 'review_failed'}: черновик не изменён`;
+
+  await ctx.reply(text).catch(() => undefined);
+}
+
 async function sendReviewMessage(ctx: Context, draft: EditorialDraft): Promise<void> {
   const parts = buildEditorialReviewMessages(draft, {
     resolveHref: resolveEditorialReviewHref,
@@ -107,11 +126,7 @@ export async function handleEditorialReviewCallback(
 
     if (!result.ok) {
       await ctx.answerCallbackQuery({ text: 'Blocked' }).catch(() => undefined);
-
-      if (result.code === 'validation_failed') {
-        await ctx.reply(failureSummary(result.draft)).catch(() => undefined);
-      }
-
+      await replyReviewFailure(ctx, result);
       return;
     }
 

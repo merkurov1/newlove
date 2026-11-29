@@ -20,6 +20,9 @@ const FAILURE_STATUS: Record<string, number> = {
   not_owner: 403,
   validation_failed: 422,
   invalid_transition: 409,
+  stale_version: 409,
+  empty_body: 422,
+  invalid_channel: 422,
   empty_edit: 400,
   no_change: 400,
   invalid_delay: 400,
@@ -81,6 +84,17 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const editedBody = typeof body.body === 'string' ? body.body : undefined;
   const reason = typeof body.reason === 'string' ? body.reason.slice(0, 500) : undefined;
   const delayedUntil = typeof body.delayedUntil === 'string' ? body.delayedUntil : undefined;
+  const rawExpectedBodyHash = body.expectedBodyHash;
+
+  if (
+    rawExpectedBodyHash !== undefined &&
+    (typeof rawExpectedBodyHash !== 'string' || !/^[a-f0-9]{16}$/i.test(rawExpectedBodyHash.trim()))
+  ) {
+    return failure('expectedBodyHash must be a 16-character hex string', 400);
+  }
+
+  const expectedBodyHash =
+    typeof rawExpectedBodyHash === 'string' ? rawExpectedBodyHash.trim().toLowerCase() : undefined;
 
   if (action === 'edit') {
     if (!editedBody || !editedBody.trim()) return failure('edited body required', 400);
@@ -101,6 +115,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       editedBody,
       reason,
       delayedUntil,
+      expectedBodyHash,
     });
 
     if (!result) return failure('Draft not found', 404);
@@ -110,6 +125,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         code: result.code,
         draft: result.draft,
         violations: result.draft?.validation.violations ?? [],
+        warnings: result.draft?.validation.warnings ?? [],
         journal: result.journal,
       });
     }
