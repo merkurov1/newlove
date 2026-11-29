@@ -10,10 +10,14 @@
  *   YOUTUBE_ANALYTICS_SMOKE_COOKIE   (Cookie: <admin session cookie>)
  *
  * Optional:
- *   YOUTUBE_ANALYTICS_SMOKE_BASE_URL (default https://www.merkurov.love)
- *   YOUTUBE_ANALYTICS_SMOKE_PROJECT  (default unframed)
- *   YOUTUBE_ANALYTICS_SMOKE_START    (default 2026-10-31)
- *   YOUTUBE_ANALYTICS_SMOKE_END      (default 2026-11-27)
+ *   YOUTUBE_ANALYTICS_SMOKE_BASE_URL      (default https://www.merkurov.love)
+ *   YOUTUBE_ANALYTICS_SMOKE_PROJECT       (default unframed)
+ *   YOUTUBE_ANALYTICS_SMOKE_EXPECT_HANDLE (default @unframed-tv)
+ *   YOUTUBE_ANALYTICS_SMOKE_START         (default 2026-10-31)
+ *   YOUTUBE_ANALYTICS_SMOKE_END           (default 2026-11-27)
+ *
+ * It first verifies the active project binding and that the connected Google
+ * account owns the expected channel, then requests a fresh Analytics report.
  *
  * Usage:
  *   node --env-file=.env.production.local scripts/youtube/smoke-analytics-production.mjs
@@ -29,6 +33,8 @@ const DEFAULT_BASE_URL = 'https://www.merkurov.love';
 const DEFAULT_PROJECT = 'unframed';
 const DEFAULT_START = '2026-10-31';
 const DEFAULT_END = '2026-11-27';
+const DEFAULT_EXPECTED_HANDLE = '@unframed-tv';
+const DIAGNOSTIC_GROUPS = ['channel_totals', 'impressions', 'top_videos', 'daily_series'];
 const BASE_METRIC_KEYS = [
   'views',
   'estimatedMinutesWatched',
@@ -44,6 +50,74 @@ const FORBIDDEN_KEYS = /token|ciphertext|cookie|authorization|secret|password/i;
 
 function check(name, ok, detail) {
   return { name, ok: Boolean(ok), detail: detail == null ? null : String(detail) };
+}
+
+export function assessBinding(status, project, expectedHandle) {
+  const checks = [];
+  const active = status?.active ?? null;
+  const binding = active?.binding ?? null;
+  const channel = active?.channel ?? null;
+  const connection = active?.connection ?? null;
+  const expected = (expectedHandle || '').trim().toLowerCase();
+
+  checks.push(check('status:ok', status?.ok === true, status?.error || 'ok'));
+  checks.push(check('status:schema-ready', status?.schemaReady === true, status?.schema?.reason));
+  checks.push(check('binding:active', Boolean(binding && channel), 'active project binding'));
+  checks.push(
+    check(
+      'binding:project-slug',
+      binding?.projectSlug === project,
+      binding?.projectSlug || 'missing'
+    )
+  );
+  checks.push(
+    check(
+      'binding:channel-record-id',
+      Boolean(channel?.id) && binding?.channelRecordId === channel?.id,
+      'channel_record_id matches youtube_channels.id'
+    )
+  );
+  checks.push(
+    check(
+      'binding:channel-id',
+      Boolean(channel?.channelId) && binding?.channelId === channel?.channelId,
+      binding?.channelId || 'missing'
+    )
+  );
+  checks.push(
+    check(
+      'binding:connection-id',
+      Boolean(channel?.connectionId) && channel?.connectionId === connection?.id,
+      channel?.connectionId || 'missing'
+    )
+  );
+  checks.push(
+    check('binding:channel-active', channel?.status === 'active', channel?.status || 'missing')
+  );
+  checks.push(
+    check(
+      'connection:connected',
+      connection?.status === 'connected',
+      connection?.status || 'missing'
+    )
+  );
+
+  const handle = typeof channel?.handle === 'string' ? channel.handle.toLowerCase() : '';
+  checks.push(
+    check(
+      'binding:expected-handle',
+      !expected || handle === expected,
+      expected ? `${handle || 'missing'} vs ${expected}` : 'not required'
+    )
+  );
+
+  return {
+    ok: checks.every((item) => item.ok),
+    checks,
+    failed: checks.filter((item) => !item.ok).map((item) => item.name),
+    channelId: channel?.channelId ?? null,
+    handle: channel?.handle ?? null,
+  };
 }
 
 export function assessAnalyticsReport(report) {
@@ -81,6 +155,16 @@ export function assessAnalyticsReport(report) {
     (impressions.some((item) => item.available === true) ||
       diagnostics.some((item) => item.group === 'impressions'));
   checks.push(check('impressions:independent-diagnostic', impressionsDiagnosed));
+
+  const diagnosticGroups = new Set(diagnostics.map((item) => item.group));
+  const missingGroups = DIAGNOSTIC_GROUPS.filter((group) => !diagnosticGroups.has(group));
+  checks.push(
+    check(
+      'diagnostics:every-group',
+      missingGroups.length === 0,
+      missingGroups.length ? `missing: ${missingGroups.join(', ')}` : 'all groups diagnosed'
+    )
+  );
 
   let serialized = '';
   try {
@@ -191,12 +275,76 @@ function selfTest() {
         columnHeaders: [],
         message: 'HTTP 400 invalidMetric',
       },
+      {
+        group: 'top_videos',
+        status: 'empty',
+        httpStatus: 200,
+        googleReason: null,
+        stage: 'analytics.reports',
+        rowCount: 0,
+        columnHeaders: ['video', 'views'],
+        message: '0 rows; not zero',
+      },
+      {
+        group: 'daily_series',
+        status: 'empty',
+        httpStatus: 200,
+        googleReason: null,
+        stage: 'analytics.reports',
+        rowCount: 0,
+        columnHeaders: ['day', 'views', 'estimatedMinutesWatched'],
+        message: '0 rows; not zero',
+      },
     ],
     limitations: [],
   };
 
   const assessment = assessAnalyticsReport(report);
   if (!assessment.ok) throw new Error(`self-test failed: ${assessment.failed.join(', ')}`);
+
+  const bindingStatus = {
+    ok: true,
+    schemaReady: true,
+    active: {
+      binding: {
+        projectSlug: DEFAULT_PROJECT,
+        channelRecordId: 'channel-record-1',
+        channelId: 'UC_unframed',
+      },
+      channel: {
+        id: 'channel-record-1',
+        connectionId: 'connection-1',
+        channelId: 'UC_unframed',
+        handle: DEFAULT_EXPECTED_HANDLE,
+        status: 'active',
+      },
+      connection: { id: 'connection-1', status: 'connected' },
+    },
+  };
+
+  const bindingAssessment = assessBinding(bindingStatus, DEFAULT_PROJECT, DEFAULT_EXPECTED_HANDLE);
+  if (!bindingAssessment.ok)
+    throw new Error(`binding self-test failed: ${bindingAssessment.failed.join(', ')}`);
+
+  const mismatchedBinding = assessBinding(
+    {
+      ...bindingStatus,
+      active: {
+        ...bindingStatus.active,
+        binding: { ...bindingStatus.active.binding, channelId: 'UC_other' },
+      },
+    },
+    DEFAULT_PROJECT,
+    DEFAULT_EXPECTED_HANDLE
+  );
+  if (mismatchedBinding.ok)
+    throw new Error('binding self-test did not detect a channel_id mismatch');
+
+  const missingGroup = assessAnalyticsReport({
+    ...report,
+    diagnostics: report.diagnostics.filter((item) => item.group !== 'daily_series'),
+  });
+  if (missingGroup.ok) throw new Error('self-test did not detect a missing group diagnostic');
 
   const zeroInsteadOfNull = assessAnalyticsReport({
     ...report,
@@ -230,6 +378,8 @@ async function main() {
   const project = process.env.YOUTUBE_ANALYTICS_SMOKE_PROJECT || DEFAULT_PROJECT;
   const start = process.env.YOUTUBE_ANALYTICS_SMOKE_START || DEFAULT_START;
   const end = process.env.YOUTUBE_ANALYTICS_SMOKE_END || DEFAULT_END;
+  const expectedHandle =
+    process.env.YOUTUBE_ANALYTICS_SMOKE_EXPECT_HANDLE ?? DEFAULT_EXPECTED_HANDLE;
   const bearer = process.env.YOUTUBE_ANALYTICS_SMOKE_BEARER || '';
   const cookie = process.env.YOUTUBE_ANALYTICS_SMOKE_COOKIE || '';
 
@@ -240,15 +390,50 @@ async function main() {
     process.exit(2);
   }
 
+  const headers = { Accept: 'application/json', 'Cache-Control': 'no-cache' };
+  if (bearer) headers.Authorization = `Bearer ${bearer}`;
+  if (cookie) headers.Cookie = cookie;
+
+  // First verify the production project binding and Google account/channel
+  // ownership. Never select a different channel implicitly.
+  const statusUrl = new URL('/api/admin/youtube/channels', baseUrl);
+  statusUrl.searchParams.set('project', project);
+
+  let statusResponse;
+  try {
+    statusResponse = await fetch(statusUrl, { headers, cache: 'no-store' });
+  } catch (error) {
+    console.error(`binding request failed: ${error?.name || 'network_error'}`);
+    process.exit(2);
+  }
+
+  const statusPayload = await statusResponse.json().catch(() => null);
+  const bindingAssessment = assessBinding(statusPayload, project, expectedHandle);
+
+  if (!statusResponse.ok || !bindingAssessment.ok) {
+    console.log(
+      JSON.stringify(
+        {
+          ok: false,
+          stage: 'binding',
+          httpStatus: statusResponse.status,
+          checks: bindingAssessment.checks,
+          failed: bindingAssessment.failed,
+          error: statusPayload?.error ?? null,
+          message: statusPayload?.message ?? null,
+        },
+        null,
+        2
+      )
+    );
+    process.exit(1);
+  }
+
   const url = new URL('/api/admin/youtube/channels/analytics', baseUrl);
   url.searchParams.set('project', project);
   url.searchParams.set('start', start);
   url.searchParams.set('end', end);
   url.searchParams.set('fresh', '1');
-
-  const headers = { Accept: 'application/json', 'Cache-Control': 'no-cache' };
-  if (bearer) headers.Authorization = `Bearer ${bearer}`;
-  if (cookie) headers.Cookie = cookie;
 
   let response;
   try {
@@ -281,6 +466,12 @@ async function main() {
   const result = {
     ok: assessment.ok,
     httpStatus: response.status,
+    binding: {
+      ok: bindingAssessment.ok,
+      channelId: bindingAssessment.channelId,
+      handle: bindingAssessment.handle,
+      checks: bindingAssessment.checks,
+    },
     checks: assessment.checks,
     failed: assessment.failed,
     report: summarize(payload.report),

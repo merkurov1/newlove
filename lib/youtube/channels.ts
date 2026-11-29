@@ -636,6 +636,44 @@ export async function unbindProject(
   }
 }
 
+/**
+ * A database/schema failure is not proof that the project is unbound. Returning
+ * `null` for both cases used to hide a broken binding or a stale PostgREST
+ * schema behind the generic "project not connected" state. Only a genuinely
+ * missing active binding returns `null`; every read failure is surfaced with a
+ * safe stage/code so the UI can show the real cause.
+ */
+function bindingReadFailure(stage: string, error: unknown): YouTubeError {
+  if (isMissingYouTubeSchema(error)) {
+    return new YouTubeError({
+      code: 'not_configured',
+      message: 'Аддитивная миграция multi-channel YouTube не применена или недоступна.',
+      stage,
+      details: {
+        stage,
+        googleReason: 'schema_missing',
+        googleMessage: errorCode(error),
+        httpStatus: null,
+        responseHeaders: {},
+      },
+    });
+  }
+
+  return new YouTubeError({
+    code: 'request_failed',
+    message:
+      'Не удалось прочитать привязку YouTube из базы. Повторите запрос; если ошибка повторится, проверьте серверные таблицы и ключ service role.',
+    stage,
+    details: {
+      stage,
+      googleReason: 'database_error',
+      googleMessage: errorCode(error),
+      httpStatus: null,
+      responseHeaders: {},
+    },
+  });
+}
+
 export async function resolveProjectChannel(
   store: SupabaseClient,
   ownerId: string,
@@ -649,7 +687,8 @@ export async function resolveProjectChannel(
     .eq('is_active', true)
     .maybeSingle();
 
-  if (bindingError || !bindingRow) return null;
+  if (bindingError) throw bindingReadFailure('binding', bindingError);
+  if (!bindingRow) return null;
 
   const binding = mapBinding(bindingRow as unknown as Record<string, unknown>);
   const { data: channelRow, error: channelError } = await store
@@ -659,7 +698,23 @@ export async function resolveProjectChannel(
     .eq('owner_id', ownerId)
     .maybeSingle();
 
-  if (channelError || !channelRow) return null;
+  if (channelError) throw bindingReadFailure('binding_channel', channelError);
+
+  if (!channelRow) {
+    throw new YouTubeError({
+      code: 'resource_not_found',
+      message:
+        'Активная привязка проекта указывает на канал, которого больше нет в youtube_channels. ' +
+        'Перепривяжите канал в workspace YouTube; запрос к другому каналу не выполняется.',
+      stage: 'binding',
+      details: {
+        stage: 'binding',
+        googleReason: 'channel_record_missing',
+        httpStatus: null,
+        responseHeaders: {},
+      },
+    });
+  }
 
   const channel = mapChannel(channelRow as unknown as Record<string, unknown>);
   const { data: connectionRow, error: connectionError } = await store
@@ -669,7 +724,22 @@ export async function resolveProjectChannel(
     .eq('owner_id', ownerId)
     .maybeSingle();
 
-  if (connectionError || !connectionRow) return null;
+  if (connectionError) throw bindingReadFailure('binding_connection', connectionError);
+
+  if (!connectionRow) {
+    throw new YouTubeError({
+      code: 'not_connected',
+      message:
+        'Google-подключение, к которому относится канал, не найдено. Переподключите Google-аккаунт.',
+      stage: 'binding',
+      details: {
+        stage: 'binding',
+        googleReason: 'connection_record_missing',
+        httpStatus: null,
+        responseHeaders: {},
+      },
+    });
+  }
 
   return {
     binding,

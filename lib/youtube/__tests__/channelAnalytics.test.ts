@@ -8,6 +8,7 @@ jest.mock('../channels', () => ({
 jest.mock('../api', () => ({
   fetchChannelResource: jest.fn(),
   fetchVideoResources: jest.fn(),
+  listMyChannels: jest.fn(),
   runAnalyticsReport: jest.fn(),
 }));
 
@@ -25,50 +26,53 @@ const channelsModule = require('../channels') as {
 const apiModule = require('../api') as {
   fetchChannelResource: jest.Mock;
   fetchVideoResources: jest.Mock;
+  listMyChannels: jest.Mock;
   runAnalyticsReport: jest.Mock;
 };
 
 const store = {} as never;
 
 function setup() {
-  channelsModule.resolveProjectChannel.mockResolvedValue({
-    binding: {
-      id: 'binding-1',
-      projectSlug: 'art-engine',
-      channelRecordId: 'channel-record-1',
-      channelId: 'UC_art',
-      isActive: true,
-      updatedAt: null,
-    },
-    channel: {
-      id: 'channel-record-1',
-      connectionId: 'connection-1',
-      channelId: 'UC_art',
-      title: 'Merkurov Art',
-      handle: '@merkurov-art',
-      uploadsPlaylistId: 'UU_art',
-      thumbnailUrl: null,
-      status: 'active',
-      hiddenSubscriberCount: false,
-      subscriberCount: 10,
-      viewCount: 100,
-      videoCount: 2,
-      lastSyncedAt: null,
-    },
-    connection: {
-      id: 'connection-1',
-      googleAccountId: 'google-1',
-      googleAccountEmail: 'Merckurov@gmail.com',
-      googleAccountName: 'Merkurov',
-      status: 'connected',
-      scopes: [],
-      connectedAt: '2026-01-01T00:00:00.000Z',
-      lastCheckedAt: null,
-      lastErrorCode: null,
-      lastErrorMessage: null,
-      hasRefreshToken: true,
-    },
-  });
+  channelsModule.resolveProjectChannel.mockImplementation(
+    async (_store: unknown, _ownerId: string, projectSlug: string) => ({
+      binding: {
+        id: 'binding-1',
+        projectSlug,
+        channelRecordId: 'channel-record-1',
+        channelId: 'UC_art',
+        isActive: true,
+        updatedAt: null,
+      },
+      channel: {
+        id: 'channel-record-1',
+        connectionId: 'connection-1',
+        channelId: 'UC_art',
+        title: 'Merkurov Art',
+        handle: '@merkurov-art',
+        uploadsPlaylistId: 'UU_art',
+        thumbnailUrl: null,
+        status: 'active',
+        hiddenSubscriberCount: false,
+        subscriberCount: 10,
+        viewCount: 100,
+        videoCount: 2,
+        lastSyncedAt: null,
+      },
+      connection: {
+        id: 'connection-1',
+        googleAccountId: 'google-1',
+        googleAccountEmail: 'Merckurov@gmail.com',
+        googleAccountName: 'Merkurov',
+        status: 'connected',
+        scopes: [],
+        connectedAt: '2026-01-01T00:00:00.000Z',
+        lastCheckedAt: null,
+        lastErrorCode: null,
+        lastErrorMessage: null,
+        hasRefreshToken: true,
+      },
+    })
+  );
   channelsModule.loadChannelAccessToken.mockResolvedValue({
     accessToken: 'access-token',
     channel: {
@@ -100,6 +104,33 @@ function setup() {
       hasRefreshToken: true,
     },
   });
+  apiModule.listMyChannels.mockResolvedValue({
+    channels: [
+      {
+        channelId: 'UC_art',
+        title: 'Merkurov Art',
+        handle: '@merkurov-art',
+        uploadsPlaylistId: 'UU_art',
+        thumbnailUrl: null,
+        hiddenSubscriberCount: false,
+        subscriberCount: 10,
+        viewCount: 100,
+        videoCount: 2,
+      },
+      {
+        channelId: 'UC_unframed',
+        title: 'UNFRAMED TV',
+        handle: '@unframed-tv',
+        uploadsPlaylistId: 'UU_unframed',
+        thumbnailUrl: null,
+        hiddenSubscriberCount: false,
+        subscriberCount: 1,
+        viewCount: 2,
+        videoCount: 3,
+      },
+    ],
+    truncated: false,
+  });
   apiModule.fetchChannelResource.mockResolvedValue({
     id: 'UC_art',
     title: 'Merkurov Art',
@@ -111,7 +142,16 @@ function setup() {
     hiddenSubscriberCount: false,
   });
   apiModule.fetchVideoResources.mockResolvedValue([
-    { id: 'video_1', title: 'One video', publishedAt: null, durationSeconds: 60, views: 1, likes: 0, comments: 0, isShort: true },
+    {
+      id: 'video_1',
+      title: 'One video',
+      publishedAt: null,
+      durationSeconds: 60,
+      views: 1,
+      likes: 0,
+      comments: 0,
+      isShort: true,
+    },
   ]);
 
   apiModule.runAnalyticsReport.mockImplementation(
@@ -121,7 +161,14 @@ function setup() {
       }
       if (query.dimensions?.includes('video')) {
         return {
-          headers: ['video', 'views', 'estimatedMinutesWatched', 'averageViewDuration', 'likes', 'comments'],
+          headers: [
+            'video',
+            'views',
+            'estimatedMinutesWatched',
+            'averageViewDuration',
+            'likes',
+            'comments',
+          ],
           rows: [
             {
               date: null,
@@ -398,7 +445,9 @@ describe('project channel analytics', () => {
               stage: 'analytics.reports',
               responseHeaders: { 'content-type': 'application/json' },
               rowCount: 0,
-              columnHeaders: query.dimensions?.includes('day') ? ['day', 'views'] : ['video', 'views'],
+              columnHeaders: query.dimensions?.includes('day')
+                ? ['day', 'views']
+                : ['video', 'views'],
             },
           };
         }
@@ -454,29 +503,31 @@ describe('project channel analytics', () => {
     expect(report.diagnostics.find((item) => item.group === 'daily_series')?.rowCount).toBe(0);
     expect(report.limitations.join(' ')).toContain('это не ноль');
 
-    apiModule.runAnalyticsReport.mockImplementation(async (_auth: unknown, query: { metrics: string[] }) => {
-      if (query.metrics.includes('videoThumbnailImpressions')) {
-        throw new YouTubeError({
-          code: 'invalid_request',
-          message: 'YouTube rejected the report parameters.',
-          status: 400,
-          stage: 'analytics.reports',
-        });
-      }
+    apiModule.runAnalyticsReport.mockImplementation(
+      async (_auth: unknown, query: { metrics: string[] }) => {
+        if (query.metrics.includes('videoThumbnailImpressions')) {
+          throw new YouTubeError({
+            code: 'invalid_request',
+            message: 'YouTube rejected the report parameters.',
+            status: 400,
+            stage: 'analytics.reports',
+          });
+        }
 
-      return {
-        headers: query.metrics,
-        rows: [],
-        totals: Object.fromEntries(query.metrics.map((metric) => [metric, 0])),
-        diagnostics: {
-          httpStatus: 200,
-          stage: 'analytics.reports',
-          responseHeaders: {},
-          rowCount: 1,
-          columnHeaders: query.metrics,
-        },
-      };
-    });
+        return {
+          headers: query.metrics,
+          rows: [],
+          totals: Object.fromEntries(query.metrics.map((metric) => [metric, 0])),
+          diagnostics: {
+            httpStatus: 200,
+            stage: 'analytics.reports',
+            responseHeaders: {},
+            rowCount: 1,
+            columnHeaders: query.metrics,
+          },
+        };
+      }
+    );
 
     const zeroReport = await getProjectChannelAnalytics({
       store,
@@ -791,20 +842,270 @@ describe('project channel analytics', () => {
     if (!report.bound) return;
 
     expect(report.metrics.find((item) => item.key === 'views')?.value).toBe(7);
-    expect(report.impressions.every((item) => item.value === null)).toBe(true);
-    expect(report.impressions[0].unavailableReason).toContain('HTTP 400');
-    expect(report.impressions[0].unavailableReason).toContain('invalidMetric');
+
+    const thumbnailImpressions = report.impressions.find(
+      (item) => item.key === 'videoThumbnailImpressions'
+    );
+    expect(thumbnailImpressions).toMatchObject({ value: null, available: false });
+    expect(thumbnailImpressions?.unavailableReason).toContain('HTTP 400');
+    expect(thumbnailImpressions?.unavailableReason).toContain('invalidMetric');
+    // The compatible CTR metric survives the split; only the rejected metric is null.
+    expect(
+      report.impressions.find((item) => item.key === 'videoThumbnailImpressionsClickRate')
+    ).toMatchObject({ value: 7, available: true });
     expect(report.topVideos).toEqual([]);
     expect(report.series).toEqual([]);
 
     const byGroup = new Map(report.diagnostics.map((item) => [item.group, item]));
     expect(byGroup.get('channel_totals')).toMatchObject({ status: 'ok', httpStatus: 200 });
-    expect(byGroup.get('impressions')).toMatchObject({
-      status: 'error',
-      httpStatus: 400,
-      googleReason: 'invalidMetric',
-    });
+    expect(
+      report.diagnostics.some(
+        (item) =>
+          item.group === 'impressions' &&
+          item.status === 'error' &&
+          item.httpStatus === 400 &&
+          item.googleReason === 'invalidMetric'
+      )
+    ).toBe(true);
     expect(byGroup.get('top_videos')).toMatchObject({ status: 'error', httpStatus: 500 });
     expect(byGroup.get('daily_series')).toMatchObject({ status: 'empty', rowCount: 0 });
+  });
+
+  it('splits an incompatible impressions group and keeps the supported metric', async () => {
+    apiModule.runAnalyticsReport.mockImplementation(
+      async (_auth: unknown, query: { metrics: string[]; dimensions?: string[] }) => {
+        if (query.metrics.includes('videoThumbnailImpressionsClickRate')) {
+          throw new YouTubeError({
+            code: 'invalid_request',
+            message: 'YouTube rejected the report parameters.',
+            status: 400,
+            stage: 'analytics.reports',
+            details: {
+              httpStatus: 400,
+              stage: 'analytics.reports',
+              googleReason: 'invalidMetric',
+              googleMessage: 'The query is not supported.',
+              responseHeaders: {},
+            },
+          });
+        }
+
+        if (query.metrics.includes('videoThumbnailImpressions')) {
+          return {
+            headers: ['videoThumbnailImpressions'],
+            rows: [],
+            totals: { videoThumbnailImpressions: 1234 },
+          };
+        }
+
+        if (query.dimensions?.includes('video') || query.dimensions?.includes('day')) {
+          return { headers: query.dimensions, rows: [], totals: {} };
+        }
+
+        return {
+          headers: query.metrics,
+          rows: [],
+          totals: Object.fromEntries(query.metrics.map((metric) => [metric, 5])),
+        };
+      }
+    );
+
+    const report = await getProjectChannelAnalytics({
+      store,
+      ownerId: 'owner-1',
+      projectSlug: 'unframed',
+      start: '2026-10-31',
+      end: '2026-11-27',
+    });
+
+    expect(report.bound).toBe(true);
+    if (!report.bound) return;
+
+    expect(report.metrics.find((item) => item.key === 'views')).toMatchObject({
+      value: 5,
+      available: true,
+    });
+    expect(
+      report.impressions.find((item) => item.key === 'videoThumbnailImpressions')
+    ).toMatchObject({
+      value: 1234,
+      available: true,
+    });
+    expect(
+      report.impressions.find((item) => item.key === 'videoThumbnailImpressionsClickRate')
+    ).toMatchObject({
+      value: null,
+      available: false,
+    });
+    expect(
+      report.impressions.find((item) => item.key === 'videoThumbnailImpressionsClickRate')
+        ?.unavailableReason
+    ).toContain('HTTP 400');
+
+    const impressionDiagnostics = report.diagnostics.filter((item) => item.group === 'impressions');
+    expect(impressionDiagnostics.some((item) => item.status === 'ok')).toBe(true);
+    expect(impressionDiagnostics.some((item) => item.status === 'error')).toBe(true);
+  });
+
+  it('fails closed when the active token does not own the bound channel', async () => {
+    channelsModule.resolveProjectChannel.mockResolvedValueOnce({
+      binding: {
+        id: 'binding-1',
+        projectSlug: 'unframed',
+        channelRecordId: 'channel-record-1',
+        channelId: 'UC_unframed',
+        isActive: true,
+        updatedAt: null,
+      },
+      channel: {
+        id: 'channel-record-1',
+        connectionId: 'connection-1',
+        channelId: 'UC_unframed',
+        title: 'UNFRAMED TV',
+        handle: '@unframed-tv',
+        uploadsPlaylistId: 'UU_unframed',
+        thumbnailUrl: null,
+        status: 'active',
+        hiddenSubscriberCount: false,
+        subscriberCount: 1,
+        viewCount: 2,
+        videoCount: 3,
+        lastSyncedAt: null,
+      },
+      connection: {
+        id: 'connection-1',
+        googleAccountId: 'google-1',
+        googleAccountEmail: 'owner@example.com',
+        googleAccountName: 'Owner',
+        status: 'connected',
+        scopes: ['https://www.googleapis.com/auth/yt-analytics.readonly'],
+        connectedAt: '2026-01-01T00:00:00.000Z',
+        lastCheckedAt: null,
+        lastErrorCode: null,
+        lastErrorMessage: null,
+        hasRefreshToken: true,
+      },
+    });
+    channelsModule.loadChannelAccessToken.mockResolvedValueOnce({
+      accessToken: 'access-token',
+      channel: {
+        id: 'channel-record-1',
+        connectionId: 'connection-1',
+        channelId: 'UC_unframed',
+        title: 'UNFRAMED TV',
+        handle: '@unframed-tv',
+        uploadsPlaylistId: 'UU_unframed',
+        thumbnailUrl: null,
+        status: 'active',
+        hiddenSubscriberCount: false,
+        subscriberCount: 1,
+        viewCount: 2,
+        videoCount: 3,
+        lastSyncedAt: null,
+      },
+      connection: {
+        id: 'connection-1',
+        googleAccountId: 'google-1',
+        googleAccountEmail: 'owner@example.com',
+        googleAccountName: 'Owner',
+        status: 'connected',
+        scopes: ['https://www.googleapis.com/auth/yt-analytics.readonly'],
+        connectedAt: '2026-01-01T00:00:00.000Z',
+        lastCheckedAt: null,
+        lastErrorCode: null,
+        lastErrorMessage: null,
+        hasRefreshToken: true,
+      },
+    });
+    apiModule.listMyChannels.mockResolvedValueOnce({
+      channels: [
+        {
+          channelId: 'UC_other',
+          title: 'Another channel',
+          handle: '@another',
+          uploadsPlaylistId: 'UU_other',
+          thumbnailUrl: null,
+          hiddenSubscriberCount: false,
+          subscriberCount: 1,
+          viewCount: 1,
+          videoCount: 1,
+        },
+      ],
+      truncated: false,
+    });
+
+    await expect(
+      getProjectChannelAnalytics({
+        store,
+        ownerId: 'owner-1',
+        projectSlug: 'unframed',
+        start: '2026-10-31',
+        end: '2026-11-27',
+      })
+    ).rejects.toMatchObject({
+      code: 'resource_not_found',
+      stage: 'binding',
+      details: {
+        stage: 'binding',
+        googleReason: 'account_channel_mismatch',
+      },
+    });
+    expect(apiModule.runAnalyticsReport).not.toHaveBeenCalled();
+  });
+
+  it('rejects a binding whose stored channel_id is empty or points to another channel', async () => {
+    channelsModule.resolveProjectChannel.mockResolvedValueOnce({
+      binding: {
+        id: 'binding-1',
+        projectSlug: 'unframed',
+        channelRecordId: 'channel-record-1',
+        channelId: '',
+        isActive: true,
+        updatedAt: null,
+      },
+      channel: {
+        id: 'channel-record-1',
+        connectionId: 'connection-1',
+        channelId: 'UC_unframed',
+        title: 'UNFRAMED TV',
+        handle: '@unframed-tv',
+        uploadsPlaylistId: 'UU_unframed',
+        thumbnailUrl: null,
+        status: 'active',
+        hiddenSubscriberCount: false,
+        subscriberCount: 1,
+        viewCount: 2,
+        videoCount: 3,
+        lastSyncedAt: null,
+      },
+      connection: {
+        id: 'connection-1',
+        googleAccountId: 'google-1',
+        googleAccountEmail: 'owner@example.com',
+        googleAccountName: 'Owner',
+        status: 'connected',
+        scopes: [],
+        connectedAt: '2026-01-01T00:00:00.000Z',
+        lastCheckedAt: null,
+        lastErrorCode: null,
+        lastErrorMessage: null,
+        hasRefreshToken: true,
+      },
+    });
+
+    await expect(
+      getProjectChannelAnalytics({
+        store,
+        ownerId: 'owner-1',
+        projectSlug: 'unframed',
+        start: '2026-10-31',
+        end: '2026-11-27',
+      })
+    ).rejects.toMatchObject({
+      code: 'resource_not_found',
+      stage: 'binding',
+      details: { googleReason: 'binding_mismatch' },
+    });
+    expect(apiModule.runAnalyticsReport).not.toHaveBeenCalled();
   });
 });
