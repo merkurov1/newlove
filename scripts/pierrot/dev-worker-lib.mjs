@@ -10,6 +10,270 @@ export function parseVersion(value) {
   return [Number(match[1]), Number(match[2]), Number(match[3])];
 }
 
+const REDACTED = '[redacted]';
+
+const SECRET_PATTERNS = [
+  [/\b(?:sk|rk|pk)-[A-Za-z0-9_-]{12,}\b/g, REDACTED],
+  [/\bgh[pousr]_[A-Za-z0-9]{20,}\b/g, REDACTED],
+  [/\bgithub_pat_[A-Za-z0-9_]{20,}\b/g, REDACTED],
+  [/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g, REDACTED],
+  [/\b(bot)\d+:[A-Za-z0-9_-]{10,}\b/gi, `$1${REDACTED}`],
+  [/(https?:\/\/)[^/\s:@]+:[^/\s@]+@/gi, `$1${REDACTED}@`],
+  [
+    /((?:authorization|proxy-authorization)\s*[:=]\s*)(?:bearer|basic|token)\s+[^\s,;"'`]+/gi,
+    `$1${REDACTED}`,
+  ],
+  [
+    /((?:api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password|passwd|secret)\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s,;"'`]+)/gi,
+    `$1${REDACTED}`,
+  ],
+  [/([?&](?:token|api[_-]?key|key|secret|signature|sig|password)=)[^&\s]+/gi, `$1${REDACTED}`],
+];
+
+/**
+ * Remove credential-shaped text from any diagnostic that might be persisted or
+ * printed. Known environment secret values are applied first; the generic
+ * patterns are defence in depth for provider/tool output the worker has never
+ * seen. Only the redacted text is ever logged or sent to the API.
+ */
+export function redactSecrets(value, secretValues = []) {
+  let text = typeof value === 'string' ? value : String(value ?? '');
+  for (const secret of secretValues) {
+    const candidate = typeof secret === 'string' ? secret.trim() : '';
+    if (candidate.length >= 8) text = text.split(candidate).join(REDACTED);
+  }
+  for (const [pattern, replacement] of SECRET_PATTERNS) {
+    text = text.replace(pattern, replacement);
+  }
+  return text;
+}
+
+function clip(value, limit) {
+  const text = typeof value === 'string' ? value : String(value ?? '');
+  if (text.length <= limit) return text;
+  return text.slice(-limit);
+}
+
+function firstText(...values) {
+  for (const value of values) {
+    if (typeof value === 'string' && value.trim()) return value.trim();
+    if (value && typeof value === 'object') {
+      const nested = firstText(
+        value.message,
+        value.description,
+        value.data?.message,
+        value.error?.message,
+        value.cause?.message,
+        value.name
+      );
+      if (nested) return nested;
+    }
+  }
+  return '';
+}
+
+function parseJsonObjectLine(line) {
+  const trimmed = String(line || '').trim();
+  if (!trimmed.startsWith('{') || !trimmed.endsWith('}')) return null;
+  try {
+    const value = JSON.parse(trimmed);
+    return value && typeof value === 'object' && !Array.isArray(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * OpenCode `--format json` keeps machine-readable tool/error events on stdout
+ * and may also write a human-readable fatal error to stderr. The previous
+ * worker kept only one combined excerpt, so an exit code 1 could not be
+ * attributed to a specific provider error or failed tool call. This helper
+ * extracts those details into a bounded, redacted structure.
+ *
+ * `success` is deliberately false for every non-zero exit, even when a model
+ * report exists: a non-zero executor exit must never be treated as success.
+ */
+export function extractOpenCodeDiagnostics(input = {}) {
+  const code = typeof input.code === 'number' ? input.code : null;
+  const signal = typeof input.signal === 'string' ? input.signal : null;
+  const timedOut = input.timedOut === true;
+  const cancelled = input.cancelled === true;
+  const truncated = input.truncated === true;
+  const secrets = Array.isArray(input.secrets) ? input.secrets : [];
+  const redact = (value, limit) => clip(redactSecrets(value, secrets), limit);
+
+  const stdout = String(input.stdout || '');
+  const stderr = String(input.stderr || '').replace(/\x1b\[[0-9;]*m/g, '');
+  const toolFailures = [];
+  const errorEvents = [];
+
+  for (const line of stdout.split('\n')) {
+    const event = parseJsonObjectLine(line);
+    if (!event) continue;
+    const part = event.part && typeof event.part === 'object' ? event.part : null;
+    const state = part?.state && typeof part.state === 'object' ? part.state : null;
+    const type = String(event.type || part?.type || '').toLowerCase();
+
+    const errorValue =
+      event.error ??
+      event.part?.error ??
+      state?.error ??
+      (type.includes('error') ? (event.part ?? event) : null);
+    const isTool =
+      part?.type === 'tool' ||
+      part?.type === 'tool_result' ||
+      type === 'tool_use' ||
+      type === 'tool_result' ||
+      typeof part?.tool === 'string';
+    const toolFailed =
+      isTool &&
+      (state?.status === 'error' ||
+        part?.status === 'error' ||
+        Boolean(state?.error) ||
+        Boolean(part?.error) ||
+        part?.isError === true);
+
+    if (toolFailed && toolFailures.length < 5) {
+      const command = firstText(
+        state?.input?.command,
+        state?.input?.cmd,
+        part?.input?.command,
+        part?.input?.cmd
+      );
+      const failureText = firstText(
+        state?.error,
+        part?.error,
+        state?.output,
+        part?.output,
+        state?.result,
+        part?.result
+      );
+      toolFailures.push({
+        tool: redact(firstText(part?.tool, part?.name, state?.title, 'tool'), 80),
+        command: redact(command, 240),
+        status: redact(firstText(state?.status, part?.status, 'error'), 40),
+        message: redact(failureText || 'Tool call failed without a message.', 400),
+        outputTail: redact(clip(firstText(state?.output, part?.output, failureText), 400), 400),
+      });
+      // A failed tool call is reported through toolFailures, not as a second
+      // provider/session error event. Otherwise every tool error would mask the
+      // actual provider error that caused the non-zero exit.
+      continue;
+    }
+
+    const isErrorEvent =
+      !isTool &&
+      (Boolean(errorValue) ||
+        /(?:^|[_\-.])(?:error|failed|failure|abort)(?:$|[_\-.:])/.test(type) ||
+        /error|failed|failure|abort/i.test(String(part?.reason || event.reason || '')) ||
+        state?.status === 'error' ||
+        part?.status === 'error' ||
+        part?.type === 'error');
+
+    if (isErrorEvent && errorEvents.length < 5) {
+      const message = firstText(
+        errorValue,
+        event.message,
+        event.description,
+        event.part?.message,
+        event.reason,
+        part?.reason,
+        state?.message
+      );
+      const name = firstText(event.name, event.error?.name, event.part?.name, state?.name, type);
+      if (message || name) {
+        errorEvents.push({
+          type: redact(type || 'error', 80),
+          name: redact(name || 'error', 120),
+          message: redact(message || 'OpenCode emitted an error event.', 500),
+        });
+      }
+    }
+  }
+
+  const stderrLines = stderr
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const stderrErrorLines = stderrLines
+    .filter((line) =>
+      /\b(error|failed|failure|fatal|panic|exception|abort|denied|cannot|unable)\b/i.test(line)
+    )
+    .slice(-6)
+    .map((line) => redact(line, 500));
+
+  let cause;
+  if (timedOut) {
+    cause = {
+      code: 'OPENCODE_TIMEOUT',
+      summary: 'OpenCode exceeded the execution deadline and was terminated.',
+    };
+  } else if (cancelled) {
+    cause = {
+      code: 'OPENCODE_CANCELLED',
+      summary: 'OpenCode was cancelled by the owner or a shutdown signal.',
+    };
+  } else if (errorEvents.length > 0) {
+    const first = errorEvents[0];
+    cause = {
+      code: 'OPENCODE_ERROR_EVENT',
+      summary: `${first.name}: ${first.message}`.slice(0, 800),
+    };
+  } else if (toolFailures.length > 0) {
+    const first = toolFailures[0];
+    cause = {
+      code: 'OPENCODE_TOOL_FAILURE',
+      summary: `${first.tool}${first.command ? ` (${first.command})` : ''}: ${first.message}`.slice(
+        0,
+        800
+      ),
+    };
+  } else if (stderrErrorLines.length > 0) {
+    cause = {
+      code: 'OPENCODE_STDERR_ERROR',
+      summary: stderrErrorLines[stderrErrorLines.length - 1].slice(0, 800),
+    };
+  } else if (code !== null && code !== 0) {
+    const lastLine = stderrLines[stderrLines.length - 1];
+    cause = {
+      code: 'OPENCODE_NONZERO_EXIT',
+      summary: `OpenCode exited with code ${code} without a structured tool/provider error.${
+        lastLine ? ` Last stderr: ${redact(lastLine, 500)}` : ''
+      }`,
+    };
+  } else {
+    cause = { code: 'NONE', summary: 'OpenCode completed successfully.' };
+  }
+
+  return {
+    version: 1,
+    success: code === 0 && !timedOut && !cancelled,
+    exitCode: code,
+    signal,
+    timedOut,
+    cancelled,
+    truncated,
+    cause,
+    stderrTail: redact(clip(stderr, 3000), 3000),
+    stderrErrorLines,
+    stdoutTail: redact(clip(stdout, 1000), 1000),
+    toolFailures,
+    errorEvents,
+    counts: {
+      stderrLines: stderrLines.length,
+      toolFailures: toolFailures.length,
+      errorEvents: errorEvents.length,
+    },
+  };
+}
+
+/** A non-zero exit, timeout or cancellation is never a successful execution. */
+export function isOpenCodeSuccess(result) {
+  return Boolean(
+    result && result.code === 0 && result.timedOut !== true && result.cancelled !== true
+  );
+}
+
 export function isVersionAtLeast(actual, minimum) {
   const a = parseVersion(actual);
   const b = parseVersion(minimum);
@@ -660,6 +924,7 @@ export const BOOT_PHASES = Object.freeze([
   'checking_config',
   'checking_opencode',
   'checking_auth',
+  'checking_provider',
   'connecting_api',
   'api_connected',
   'registering',

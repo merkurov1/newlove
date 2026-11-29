@@ -52,6 +52,7 @@ jest.mock('../notifications', () => ({
 jest.mock('../github', () => ({
   createPullRequestForAttempt: jest.fn(),
   findPullRequestForBranch: jest.fn(),
+  getBranchHead: jest.fn(),
   getPullRequestStatus: jest.fn(),
   getVercelDeploymentStatus: jest.fn(),
   mergeBranchInto: jest.fn(),
@@ -185,13 +186,20 @@ describe('lease release', () => {
 describe('failed execution', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    asMock(store.getAttempt).mockResolvedValue(attempt);
+    asMock(store.getAttempt).mockResolvedValue({
+      ...attempt,
+      branch: 'pierrot/dev/11111111-1111-4111-8111-111111111111/1',
+    });
     asMock(store.patchAttempt).mockResolvedValue({ ...attempt, status: 'failed' });
-    asMock(store.getTaskRowUnscoped).mockResolvedValue(task);
+    asMock(store.getTaskRowUnscoped).mockResolvedValue({
+      ...task,
+      repository: 'merkurov1/newlove',
+    });
     asMock(store.patchTask).mockResolvedValue({ ...task, status: 'failed' });
     asMock(store.clearWorkerAttempt).mockResolvedValue(undefined);
     asMock(store.appendEvent).mockResolvedValue(undefined);
     asMock(store.isExecutionRetrySchemaReady).mockResolvedValue(true);
+    asMock(github.getBranchHead).mockResolvedValue(null);
   });
 
   it('records a terminal failure and frees the worker slot', async () => {
@@ -220,8 +228,9 @@ describe('failed execution', () => {
     );
   });
 
-  it('schedules a bounded retry and resumes from the preserved partial commit', async () => {
+  it('schedules a bounded retry and resumes from the verified preserved partial commit', async () => {
     const preserved = 'c'.repeat(40);
+    asMock(github.getBranchHead).mockResolvedValue(preserved);
     const before = Date.now();
     await failAttempt({
       workerId: attempt.workerId,
@@ -232,6 +241,10 @@ describe('failed execution', () => {
       headSha: preserved,
     });
 
+    expect(github.getBranchHead).toHaveBeenCalledWith(
+      'merkurov1/newlove',
+      'pierrot/dev/11111111-1111-4111-8111-111111111111/1'
+    );
     const patch = asMock(store.patchTask).mock.calls[0][1] as {
       status: string;
       base_commit: string;
@@ -270,7 +283,12 @@ describe('failed execution', () => {
   });
 
   it('hands a task to manual review after the bounded retry budget is spent', async () => {
-    asMock(store.getAttempt).mockResolvedValue({ ...attempt, attemptNumber: 3 });
+    asMock(store.getAttempt).mockResolvedValue({
+      ...attempt,
+      attemptNumber: 3,
+      branch: 'pierrot/dev/11111111-1111-4111-8111-111111111111/3',
+    });
+    asMock(github.getBranchHead).mockResolvedValue('e'.repeat(40));
 
     await failAttempt({
       workerId: attempt.workerId,
@@ -370,6 +388,52 @@ describe('failed execution', () => {
     expect(store.clearWorkerAttempt).not.toHaveBeenCalled();
   });
 
+  it('records an unverified partial result but never resumes from it', async () => {
+    const claimed = '9'.repeat(40);
+    asMock(github.getBranchHead).mockResolvedValue('8'.repeat(40));
+
+    await failAttempt({
+      workerId: attempt.workerId,
+      attemptId: attempt.id,
+      errorCode: 'OPENCODE_FAILED',
+      errorMessage: 'OpenCode exited with code 1.',
+      headSha: claimed,
+      changedFiles: ['partial.txt'],
+    });
+
+    const patch = asMock(store.patchAttempt).mock.calls[0][1] as {
+      head_sha: string;
+      changed_files: string[];
+      verification: { partialResult: { verified: boolean; reason: string } };
+    };
+    expect(patch.head_sha).toBe(claimed);
+    expect(patch.changed_files).toEqual(['partial.txt']);
+    expect(patch.verification.partialResult).toMatchObject({
+      verified: false,
+      reason: 'branch_head_mismatch',
+    });
+    const taskPatch = asMock(store.patchTask).mock.calls[0][1] as Record<string, unknown>;
+    expect(taskPatch).not.toHaveProperty('base_commit');
+    expect(store.appendEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'attempt.partial_result_unverified' })
+    );
+  });
+
+  it('rejects a non-zero executor exit before any completion or PR side effect', async () => {
+    await expect(
+      completeAttempt(attempt.workerId, attempt.id, {
+        exitCode: 1,
+        headSha: 'a'.repeat(40),
+        changedFiles: ['app/temple/page.tsx'],
+        summary: 'OpenCode failed after writing files.',
+      })
+    ).rejects.toMatchObject({ code: 'DEV_NON_ZERO_EXIT' });
+
+    expect(store.patchAttempt).not.toHaveBeenCalled();
+    expect(store.patchTask).not.toHaveBeenCalled();
+    expect(github.createPullRequestForAttempt).not.toHaveBeenCalled();
+  });
+
   it('does not duplicate cost when a completed outbox entry is delivered twice', async () => {
     asMock(store.getAttempt).mockResolvedValue({
       ...attempt,
@@ -415,6 +479,7 @@ describe('authoritative pull request lifecycle', () => {
     asMock(store.settleBatchForTask).mockResolvedValue(undefined);
     asMock(store.appendEvent).mockResolvedValue(undefined);
     asMock(store.getSetting).mockResolvedValue({});
+    asMock(github.getBranchHead).mockResolvedValue(headSha);
     asMock(github.mergeBranchInto).mockResolvedValue({
       merged: true,
       sha: 'd'.repeat(40),
@@ -574,6 +639,41 @@ describe('authoritative pull request lifecycle', () => {
     const events = asMock(store.appendEvent).mock.calls.map(([event]) => event.type);
     expect(events).toContain('pull_request.duplicate_suppressed');
   });
+
+  it('creates no PR when GitHub does not confirm the attempt commit is the branch head', async () => {
+    asMock(store.getTaskRowUnscoped).mockResolvedValue(taskWithPr([]));
+    asMock(github.getBranchHead).mockResolvedValue('f'.repeat(40));
+    asMock(github.findPullRequestForBranch).mockResolvedValue(null);
+
+    await completeAttempt(attempt.workerId, attempt.id, {
+      exitCode: 0,
+      headSha,
+      changedFiles: ['app/temple/page.tsx'],
+      summary: 'Temple updated',
+    });
+
+    expect(github.createPullRequestForAttempt).not.toHaveBeenCalled();
+    expect(github.mergeBranchInto).not.toHaveBeenCalled();
+    const events = asMock(store.appendEvent).mock.calls.map(([event]) => event.type);
+    expect(events).toContain('pull_request.verification_failed');
+  });
+
+  it('creates no PR when the branch-head check itself is unavailable', async () => {
+    asMock(store.getTaskRowUnscoped).mockResolvedValue(taskWithPr([]));
+    asMock(github.getBranchHead).mockRejectedValue(new Error('GitHub unavailable'));
+    asMock(github.findPullRequestForBranch).mockResolvedValue(null);
+
+    await completeAttempt(attempt.workerId, attempt.id, {
+      exitCode: 0,
+      headSha,
+      changedFiles: ['app/temple/page.tsx'],
+      summary: 'Temple updated',
+    });
+
+    expect(github.createPullRequestForAttempt).not.toHaveBeenCalled();
+    const events = asMock(store.appendEvent).mock.calls.map(([event]) => event.type);
+    expect(events).toContain('pull_request.verification_failed');
+  });
 });
 
 describe('retry queueing', () => {
@@ -685,9 +785,7 @@ describe('acceptance criteria gate', () => {
     expect(store.patchTask).toHaveBeenCalledWith(
       task.id,
       expect.objectContaining({
-        acceptance_criteria: expect.arrayContaining([
-          expect.stringContaining('execution queue'),
-        ]),
+        acceptance_criteria: expect.arrayContaining([expect.stringContaining('execution queue')]),
       })
     );
     expect(store.transitionTask).toHaveBeenCalledWith(

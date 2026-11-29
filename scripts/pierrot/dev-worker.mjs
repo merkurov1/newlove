@@ -37,12 +37,15 @@ import {
   classifyClaimOutcome,
   computeReadiness,
   extractExecutorReport,
+  extractOpenCodeDiagnostics,
   isAllowedWorkerBranch,
   isClaimForRequestedTask,
+  isOpenCodeSuccess,
   isOrphanExecutorProcess,
   isVersionAtLeast,
   parseOpenCodeCost,
   parseStoredAuth,
+  redactSecrets,
   resolveCommitPolicy,
   resolveDevProviderSelection,
   resolveExecutorAuth,
@@ -151,6 +154,7 @@ let leaseHeartbeatTimer = null;
 let leaseHeartbeatStage = 'running';
 let leaseHeartbeatFailures = 0;
 let attemptDeadlineAt = 0;
+let lastExecutionFailure = null;
 const bootedPhases = new Set();
 
 function clamp(value, min, max) {
@@ -176,14 +180,17 @@ const SECRET_ENV_NAMES = [
   'CRON_SECRET',
 ];
 
+function secretValues() {
+  const values = SECRET_ENV_NAMES.map((name) => (process.env[name] || '').trim()).filter(
+    (secret) => secret.length >= 8
+  );
+  if (TOKEN && TOKEN.length >= 8 && !values.includes(TOKEN)) values.push(TOKEN);
+  return values;
+}
+
 function sanitize(value) {
-  let text = typeof value === 'string' ? value : String(value ?? '');
-  for (const name of SECRET_ENV_NAMES) {
-    const secret = (process.env[name] || '').trim();
-    if (secret.length >= 8) text = text.split(secret).join('[redacted]');
-  }
-  if (TOKEN && TOKEN.length >= 8) text = text.split(TOKEN).join('[redacted]');
-  return text;
+  const text = typeof value === 'string' ? value : String(value ?? '');
+  return redactSecrets(text, secretValues());
 }
 
 async function ensureDirs() {
@@ -784,6 +791,60 @@ async function runOpenCode({ worktree, prompt, attemptId, title }) {
   return result;
 }
 
+function openCodeDiagnostics(result) {
+  return extractOpenCodeDiagnostics({
+    stdout: result?.stdout,
+    stderr: result?.stderr,
+    code: result?.code,
+    signal: result?.signal,
+    timedOut: result?.timedOut,
+    cancelled: result?.cancelled,
+    truncated: result?.truncated,
+    secrets: secretValues(),
+  });
+}
+
+async function persistOpenCodeFailureDiagnostics(attemptId, diagnostics) {
+  await log('OpenCode failure diagnostics', {
+    attemptId,
+    exitCode: diagnostics.exitCode,
+    signal: diagnostics.signal,
+    timedOut: diagnostics.timedOut,
+    cancelled: diagnostics.cancelled,
+    cause: diagnostics.cause,
+    counts: diagnostics.counts,
+    stderrTail: diagnostics.stderrTail,
+    toolFailures: diagnostics.toolFailures.map((failure) => ({
+      tool: failure.tool,
+      command: failure.command,
+      status: failure.status,
+      message: failure.message,
+    })),
+    errorEvents: diagnostics.errorEvents,
+  });
+  try {
+    await api(
+      'event',
+      {
+        attemptId,
+        type: 'worker.opencode_failure',
+        level: 'error',
+        message: diagnostics.cause.summary || 'OpenCode execution failed.',
+        payload: diagnostics,
+        dedupeKey: `opencode-failure:${attemptId}`,
+      },
+      15000
+    );
+  } catch (error) {
+    await log('Could not persist OpenCode failure diagnostics', {
+      attemptId,
+      status: error.status || null,
+      code: error.code || null,
+      message: String(error.message || error).slice(0, 200),
+    });
+  }
+}
+
 async function collectChangedFiles(worktree) {
   const status = await git(['status', '--porcelain'], worktree, 30000);
   const files = status.stdout
@@ -1099,10 +1160,12 @@ async function executeClaim(claim) {
   let workspace = null;
   let modelStarted = false;
   let runResult = null;
+  let diagnostics = null;
   let usage = null;
   let commitSha = null;
   let commitSigned = true;
   let attemptFailed = false;
+  lastExecutionFailure = null;
 
   const failClaim = async (payload) => {
     attemptFailed = true;
@@ -1129,14 +1192,41 @@ async function executeClaim(claim) {
         reason: code || 'EXECUTION_FAILED',
       });
     }
+    const headSha = payload.headSha ?? preserved?.commitSha ?? commitSha ?? null;
+    const changedFiles = preserved?.files?.length > 0 ? preserved.files : payload.changedFiles;
+    const partialResult =
+      headSha || (Array.isArray(changedFiles) && changedFiles.length > 0)
+        ? {
+            preserved: Boolean(preserved?.commitSha),
+            commit: headSha || null,
+            branch: workspace?.branch || attempt.branch || null,
+            changedFiles: Array.isArray(changedFiles) ? changedFiles.slice(0, 50) : [],
+            verifiedByWorker: Boolean(preserved?.commitSha),
+            verification: preserved?.commitSha
+              ? 'git-push-verified'
+              : 'not-pushed; branch head is independently checked by the server',
+          }
+        : null;
+    lastExecutionFailure = {
+      errorCode: code || 'EXECUTION_FAILED',
+      diagnostics,
+      partialResult,
+      changedFiles: Array.isArray(changedFiles) ? changedFiles : [],
+      headSha,
+    };
     await failWithLog(attempt.id, {
       ...payload,
       attemptId: attempt.id,
       usage,
       runtimeMs: runResult?.durationMs ?? null,
       modelStarted,
-      headSha: payload.headSha ?? preserved?.commitSha ?? commitSha ?? null,
-      changedFiles: preserved?.files?.length > 0 ? preserved.files : payload.changedFiles,
+      headSha,
+      changedFiles,
+      verification: {
+        ...(payload.verification || {}),
+        ...(diagnostics ? { diagnostics } : {}),
+        ...(partialResult ? { partialResult } : {}),
+      },
     });
   };
 
@@ -1163,11 +1253,17 @@ async function executeClaim(claim) {
     });
     setAttemptStage('finalizing');
     const output = `${runResult.stdout}\n${runResult.stderr}`;
+    diagnostics = openCodeDiagnostics(runResult);
     const sessionId = extractSessionId(runResult.stdout);
     const report = extractExecutorReport(output);
     usage = parseOpenCodeCost(runResult.stdout);
     const changedFiles = await collectChangedFiles(prepared.worktree);
-    const logExcerpt = sanitize(output.slice(-60000));
+    // Keep the combined excerpt, but reserve separate room for stderr so a
+    // large stdout event stream can never push the actual failure out of the
+    // persisted log. Both parts are redacted by sanitize().
+    const logExcerpt = sanitize(
+      `${output.slice(-40000)}\n\n[stderr tail]\n${String(runResult.stderr || '').slice(-20000)}`
+    );
 
     await log('OpenCode result', {
       attemptId: attempt.id,
@@ -1175,11 +1271,16 @@ async function executeClaim(claim) {
       signal: runResult.signal,
       changedFiles: changedFiles.length,
       report: Boolean(report),
+      cause: diagnostics.cause,
       modelCostUsd: usage.costUsd,
       inputTokens: usage.inputTokens,
       outputTokens: usage.outputTokens,
       steps: usage.steps,
     });
+
+    if (!isOpenCodeSuccess(runResult)) {
+      await persistOpenCodeFailureDiagnostics(attempt.id, diagnostics);
+    }
 
     if (runResult.cancelled) {
       await failClaim({
@@ -1240,8 +1341,8 @@ async function executeClaim(claim) {
         attemptId: attempt.id,
         errorCode: interrupted ? 'OPENCODE_INTERRUPTED' : 'OPENCODE_FAILED',
         errorMessage: interrupted
-          ? 'OpenCode was interrupted before completing the task.'
-          : `OpenCode exited with code ${runResult.code}.`,
+          ? `OpenCode was interrupted before completing the task (exit ${runResult.code}).`
+          : `OpenCode exited with code ${runResult.code}: ${diagnostics.cause.summary}`,
         exitCode: runResult.code,
         logExcerpt,
         changedFiles,
@@ -1250,6 +1351,7 @@ async function executeClaim(claim) {
     }
 
     if (!report && changedFiles.length === 0) {
+      await persistOpenCodeFailureDiagnostics(attempt.id, diagnostics);
       await failClaim({
         attemptId: attempt.id,
         errorCode: 'OPENCODE_REPORT_MISSING',
@@ -1807,10 +1909,12 @@ async function runActionsOnce() {
     await writeActionsOutcome({
       outcome: success ? 'completed' : 'execution_failed',
       exitCode: process.exitCode,
-      reasonCode: success ? null : 'EXECUTION_FAILED',
+      reasonCode: success ? null : lastExecutionFailure?.errorCode || 'EXECUTION_FAILED',
       reason: success
         ? 'The claimed task completed and its result was submitted.'
         : 'The claimed task failed; the attempt and diagnostics are in Supabase.',
+      failureDiagnostics: success ? null : lastExecutionFailure?.diagnostics || null,
+      partialResult: success ? null : lastExecutionFailure?.partialResult || null,
       attemptId: claimed.claim.attempt?.id || null,
       taskStatus: 'in_progress',
     });
@@ -1840,6 +1944,8 @@ async function runActionsOnce() {
       reasonCode: code,
       reason: String(error.message || error).slice(0, 800),
       retryable: !permanent,
+      failureDiagnostics: lastExecutionFailure?.diagnostics || null,
+      partialResult: lastExecutionFailure?.partialResult || null,
     });
   }
 }

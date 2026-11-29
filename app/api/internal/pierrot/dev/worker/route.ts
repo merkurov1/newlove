@@ -539,7 +539,12 @@ export async function POST(req: Request) {
 
       case 'event': {
         const attemptId = text(body.attemptId, 64) || null;
-        const allowed = ['worker.note', 'worker.opencode_session', 'worker.log'];
+        const allowed = [
+          'worker.note',
+          'worker.opencode_session',
+          'worker.opencode_failure',
+          'worker.log',
+        ];
         const type = text(body.type, 80);
         if (!allowed.includes(type)) {
           return json({ error: 'Unsupported event type.' }, 400);
