@@ -208,6 +208,44 @@ describe('RAG configuration', () => {
     ).toBe(false);
   });
 
+  it('resolves the same owner model as the bot when the allowlist is not passed', () => {
+    const previousOwner = process.env.PIERROT_OWNER_TELEGRAM_ID;
+    const previousLegacy = process.env.MY_TELEGRAM_ID;
+    const previousAllowed = process.env.TELEGRAM_ALLOWED_USER_IDS;
+
+    process.env.PIERROT_OWNER_TELEGRAM_ID = '1674900';
+    delete process.env.MY_TELEGRAM_ID;
+    delete process.env.TELEGRAM_ALLOWED_USER_IDS;
+
+    try {
+      expect(
+        isVerifiedTelegramOwnerRequest({
+          internalRequest: true,
+          telegramOwnerId: '1674900',
+        })
+      ).toBe(true);
+      expect(
+        isVerifiedTelegramOwnerRequest({
+          internalRequest: true,
+          telegramOwnerId: '999',
+        })
+      ).toBe(false);
+      expect(
+        isVerifiedTelegramOwnerRequest({
+          internalRequest: false,
+          telegramOwnerId: '1674900',
+        })
+      ).toBe(false);
+    } finally {
+      if (previousOwner === undefined) delete process.env.PIERROT_OWNER_TELEGRAM_ID;
+      else process.env.PIERROT_OWNER_TELEGRAM_ID = previousOwner;
+      if (previousLegacy === undefined) delete process.env.MY_TELEGRAM_ID;
+      else process.env.MY_TELEGRAM_ID = previousLegacy;
+      if (previousAllowed === undefined) delete process.env.TELEGRAM_ALLOWED_USER_IDS;
+      else process.env.TELEGRAM_ALLOWED_USER_IDS = previousAllowed;
+    }
+  });
+
   it('requires an explicit verified embedding model', () => {
     expect(() => resolveUnframedEmbeddingConfig({})).toThrow('rag_configuration');
     expect(() =>

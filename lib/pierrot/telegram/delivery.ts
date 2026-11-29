@@ -10,6 +10,7 @@ import {
   TelegramApiError,
 } from './botApi';
 import { buildTelegramRichReply } from './richReply';
+import { markTelegramDelivery } from './requestContext';
 
 export type TelegramDeliveryInput = {
   text: string;
@@ -80,6 +81,7 @@ async function sendLegacyChunks(
         ...(input.replyMarkup && input.replyMarkup ? { reply_markup: input.replyMarkup as never } : {}),
       });
       delivered += 1;
+      await markTelegramDelivery();
     } catch (error) {
       // A 400 means Telegram rejected the HTML and nothing was sent; a plain
       // retry is safe. Network/ambiguous failures must not trigger a second
@@ -98,6 +100,7 @@ async function sendLegacyChunks(
           ...(input.replyMarkup ? { reply_markup: input.replyMarkup as never } : {}),
         });
         delivered += 1;
+        await markTelegramDelivery();
         continue;
       }
       throw error;

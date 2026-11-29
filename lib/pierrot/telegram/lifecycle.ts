@@ -170,8 +170,14 @@ export async function claimTelegramUpdateLease(
       }
     }
 
-    console.error('[telegram-lifecycle] Could not create lease:', error.code || 'unknown');
-    return isMissingTable(error) ? 'unavailable' : 'unavailable';
+    if (!isMissingTable(error)) {
+      console.error('[telegram-lifecycle] Could not create lease:', error.code || 'unknown');
+    }
+
+    // A missing table is expected until the additive lease migration is
+    // applied. It is not an error and must not flood production logs; the
+    // webhook falls back to the ingest_log claim in that case.
+    return 'unavailable';
   }
 
   const decision = decideTelegramUpdateClaim({

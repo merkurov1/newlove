@@ -26,8 +26,10 @@ the limitations that remain after the audit.
 | `DEEPSEEK_API_KEY` | Automatic fallback for Pierrot/Flow; Brain graph and Media Intelligence |
 | `OPENROUTER_API_KEY` | `baai/bge-m3` embeddings (1024 dimensions) |
 | `TELEGRAM_BOT_TOKEN` / `PIERROT_BOT_TOKEN` | Telegram webhook / Pierrot adapter |
-| `TELEGRAM_WEBHOOK_SECRET` | Telegram webhook validation |
-| `PIERROT_OWNER_TELEGRAM_ID` | The only Telegram account allowed to accept human handover |
+| `TELEGRAM_WEBHOOK_SECRET` | Telegram webhook validation. Owner mode requires the matching header whenever this is set |
+| `TELEGRAM_WEBHOOK_ENFORCE_SECRET` | Set to `1` to reject public updates without the secret header |
+| `TELEGRAM_ALLOWED_USER_IDS` | Numeric Telegram owner/admin ids. Must include the owner id |
+| `PIERROT_OWNER_TELEGRAM_ID` | The only Telegram account allowed to accept human handover; also an owner-mode fallback |
 
 ### Brain / RAG
 

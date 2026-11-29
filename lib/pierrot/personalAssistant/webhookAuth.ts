@@ -42,6 +42,39 @@ export function isTelegramWebhookAuthentic(
   return constantTimeEquals(provided, expected);
 }
 
+/**
+ * Owner mode needs a second factor besides the numeric Telegram id.
+ *
+ * When a webhook secret is configured, the incoming update must carry the
+ * exact `X-Telegram-Bot-Api-Secret-Token` value. This is intentionally
+ * independent of `TELEGRAM_WEBHOOK_ENFORCE_SECRET`: the enforcement flag keeps
+ * the public bot opt-in, while owner mode fails closed whenever a secret exists
+ * and the header is missing or wrong.
+ *
+ * If no secret is configured at all, the documented opt-in behaviour is kept
+ * so an existing deployment does not lose owner mode before the operator
+ * registers the webhook secret. The diagnostics endpoint reports this state.
+ */
+export function isTelegramOwnerRequestVerified(
+  headers: HeaderReader,
+  env: WebhookAuthEnvironment = process.env
+): boolean {
+  const expected = (env.TELEGRAM_WEBHOOK_SECRET || '').trim();
+
+  if (!expected) return env.TELEGRAM_WEBHOOK_ENFORCE_SECRET !== '1';
+
+  const provided = headers.get('x-telegram-bot-api-secret-token');
+  if (!provided) return false;
+
+  return constantTimeEquals(provided, expected);
+}
+
+export function isTelegramWebhookSecretConfigured(
+  env: WebhookAuthEnvironment = process.env
+): boolean {
+  return Boolean((env.TELEGRAM_WEBHOOK_SECRET || '').trim());
+}
+
 export type PersonalAssistantUpdateAuthorization =
   | 'ignore'
   | 'allow'

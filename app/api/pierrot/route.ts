@@ -1,14 +1,14 @@
-import { Bot, webhookCallback, InlineKeyboard, GrammyError, type Context } from 'grammy';
+import { Bot, InlineKeyboard, GrammyError, type Context } from 'grammy';
 import { randomUUID } from 'crypto';
 import { getServerSupabaseClient } from '@/lib/serverAuth';
-import { claimTelegramUpdate, releaseTelegramUpdateClaim } from '@/lib/telegram/updateIdempotency';
-import {
-  claimTelegramUpdateLease,
-  completeTelegramUpdateLease,
-  failTelegramUpdateLease,
-  recoverExpiredTelegramLeases,
-} from '@/lib/pierrot/telegram/lifecycle';
 import { createServiceRoleTelegramAssistantStore } from '@/lib/pierrot/telegram/store';
+import { processTelegramUpdate } from '@/lib/pierrot/telegram/processTelegramUpdate';
+import {
+  isOwnerRequestVerified,
+  isTelegramDeliveryMethod,
+  markTelegramDelivery,
+} from '@/lib/pierrot/telegram/requestContext';
+import { describeOwnerIdentity, isOwnerTelegramUser } from '@/lib/pierrot/telegram/owner';
 import {
   buildContextualPrompt,
   describeTelegramMessage,
@@ -24,7 +24,12 @@ import {
   handleGuestMessageUpdate,
   handleInlineQueryUpdate,
 } from '@/lib/pierrot/telegram/surfaces';
-import { isTelegramWebhookAuthentic } from '@/lib/pierrot/personalAssistant/webhookAuth';
+import {
+  authorizePersonalAssistantUpdate,
+  isTelegramOwnerRequestVerified,
+  isTelegramWebhookAuthentic,
+  isTelegramWebhookSecretConfigured,
+} from '@/lib/pierrot/personalAssistant/webhookAuth';
 import { callTelegramApi } from '@/lib/pierrot/telegram/botApi';
 import {
   createPierrotStore,
@@ -88,7 +93,6 @@ import {
   PERSONAL_ASSISTANT_GREETING,
   isPersonalAssistantContext,
 } from '@/lib/pierrot/personalAssistant/identity';
-import { authorizePersonalAssistantUpdate } from '@/lib/pierrot/personalAssistant/webhookAuth';
 import {
   detectAssistantLanguage,
   personalAssistantErrorText,
@@ -138,18 +142,34 @@ const botNumericId = /^\d+$/.test(process.env.PIERROT_BOT_ID || '')
   ? Number(process.env.PIERROT_BOT_ID)
   : null;
 const internalSecret = process.env.PIERO_API_SECRET || process.env.ADMIN_SECRET_KEY;
-const allowedAdmins = new Set(
-  (process.env.TELEGRAM_ALLOWED_USER_IDS || '')
-    .split(',')
-    .map((value) => value.trim())
-    .filter(Boolean)
-);
 
 const bot = new Bot(token || '0:unconfigured');
 
+// Every confirmed send marks the current update as delivered. The webhook uses
+// that bit to complete the lease before the handler returns, so a crash after
+// sending can never make a Telegram retry answer twice.
+bot.api.config.use(async (prev, method, payload, signal) => {
+  const result = await prev(method, payload, signal);
+
+  if (result.ok && isTelegramDeliveryMethod(method)) {
+    await markTelegramDelivery();
+  }
+
+  return result;
+});
+
+/**
+ * Owner mode = numeric id from the server-side owner set AND a verified
+ * webhook request. The numeric id alone is only a routing key.
+ */
 function isTelegramAdmin(userId: number | undefined): boolean {
-  return typeof userId === 'number' && allowedAdmins.has(String(userId));
+  return (
+    typeof userId === 'number' && isOwnerRequestVerified() && isOwnerTelegramUser(userId)
+  );
 }
+
+const verifiedHumanOwner = (userId: number | undefined): boolean =>
+  typeof userId === 'number' && isOwnerRequestVerified() && isHumanOwnerTelegramUser(userId);
 
 function escapeTelegramHtml(value: unknown): string {
   return String(value ?? '')
@@ -997,7 +1017,7 @@ async function handleHumanCallback(
   const fromId = ctx.from?.id;
 
   // callback_data is never authorization. Only the configured owner may act.
-  if (!owner || !isHumanOwnerTelegramUser(fromId)) {
+  if (!owner || !verifiedHumanOwner(fromId)) {
     await ctx.answerCallbackQuery({ text: 'Unauthorized' }).catch(() => undefined);
     return;
   }
@@ -1168,7 +1188,7 @@ async function routeOwnerHumanText(ctx: Context): Promise<boolean> {
   const owner = getHumanOwnerTelegramId();
   const text = ctx.message?.text?.trim();
 
-  if (!owner || !isHumanOwnerTelegramUser(ctx.from?.id) || !text) return false;
+  if (!owner || !verifiedHumanOwner(ctx.from?.id) || !text) return false;
 
   if (text.length > HUMAN_MAX_MESSAGE_LENGTH) {
     await ctx.reply('That thought is too long for one message.').catch(() => undefined);
@@ -1294,7 +1314,7 @@ async function routeOwnerHumanText(ctx: Context): Promise<boolean> {
 async function handleEndCommand(ctx: Context): Promise<void> {
   const owner = getHumanOwnerTelegramId();
 
-  if (!owner || !isHumanOwnerTelegramUser(ctx.from?.id)) {
+  if (!owner || !verifiedHumanOwner(ctx.from?.id)) {
     await ctx.reply('Unknown command. Use /start or ask me anything.').catch(() => undefined);
     return;
   }
@@ -1355,7 +1375,7 @@ async function handleEndCommand(ctx: Context): Promise<void> {
 async function handleStatusCommand(ctx: Context): Promise<void> {
   const owner = getHumanOwnerTelegramId();
 
-  if (!owner || !isHumanOwnerTelegramUser(ctx.from?.id)) {
+  if (!owner || !verifiedHumanOwner(ctx.from?.id)) {
     await ctx.reply('Unknown command. Use /start or ask me anything.').catch(() => undefined);
     return;
   }
@@ -1398,7 +1418,7 @@ async function handleStatusCommand(ctx: Context): Promise<void> {
 }
 
 async function handleHumanHelpCommand(ctx: Context): Promise<void> {
-  if (!isHumanOwnerTelegramUser(ctx.from?.id)) {
+  if (!verifiedHumanOwner(ctx.from?.id)) {
     await ctx.reply('Unknown command. Use /start or ask me anything.').catch(() => undefined);
     return;
   }
@@ -1702,7 +1722,7 @@ async function notificationSettingsView(
 async function handleSettingsCommand(ctx: Context): Promise<void> {
   const userId = ctx.from?.id;
 
-  if (typeof userId !== 'number' || !isNotificationOwner(userId)) {
+  if (typeof userId !== 'number' || !isOwnerRequestVerified() || !isNotificationOwner(userId)) {
     await ctx
       .reply('Notification settings are available to the owner account.')
       .catch(() => undefined);
@@ -1734,7 +1754,7 @@ async function handleNotificationToggle(
 ): Promise<void> {
   const userId = ctx.from?.id;
 
-  if (typeof userId !== 'number' || !isNotificationOwner(userId)) {
+  if (typeof userId !== 'number' || !isOwnerRequestVerified() || !isNotificationOwner(userId)) {
     await ctx.answerCallbackQuery({ text: 'Unauthorized' }).catch(() => undefined);
     return;
   }
@@ -2258,7 +2278,13 @@ bot.callbackQuery(/^p:(.+)$/, async (ctx) => {
 });
 
 bot.catch((error) => {
-  console.error('[Pierrot TG] global error:', error instanceof Error ? error.message : 'unknown');
+  // Only the error class is logged. A handler error must never leak a message
+  // body, prompt, provider response or secret into production logs.
+  const name =
+    error instanceof Error && /^[A-Za-z0-9_.:-]{1,80}$/.test(error.name)
+      ? error.name
+      : 'unknown';
+  console.error('[Pierrot TG] global error:', name);
 });
 
 // The secret token is opt-in. A deployment whose Telegram webhook was
@@ -2273,11 +2299,32 @@ if (process.env.TELEGRAM_WEBHOOK_SECRET && !enforceWebhookSecret) {
   );
 }
 
-const telegramWebhook = webhookCallback(
-  bot,
-  'std/http',
-  webhookSecret ? { secretToken: webhookSecret } : undefined
-);
+// grammY's webhookCallback applies a 10 second internal timeout by default and
+// rejects the request when a handler is slower. Model calls routinely take
+// longer, so the old code released the idempotency claim while the handler was
+// still running: Telegram retried and the user received the same answer twice.
+// We now run the update ourselves, with no artificial timeout, and acknowledge
+// only after the handler has actually finished or delivered something.
+let botInitialized: Promise<void> | null = null;
+
+function ensureBotInitialized(): Promise<void> {
+  if (!botInitialized) {
+    botInitialized = bot.init().catch((error) => {
+      botInitialized = null;
+      throw error;
+    });
+  }
+
+  return botInitialized;
+}
+
+function isWebhookSecretAccepted(request: Request): boolean {
+  if (!enforceWebhookSecret) return true;
+
+  return (
+    Boolean(webhookSecret) && isTelegramOwnerRequestVerified(request.headers, process.env)
+  );
+}
 
 function updateIdFromPayload(payload: unknown): number | string | null {
   if (!payload || typeof payload !== 'object') return null;
@@ -2330,7 +2377,20 @@ export async function GET(request: Request) {
         },
         enforcement: {
           secret_enforced: enforceWebhookSecret,
-          secret_configured: Boolean(process.env.TELEGRAM_WEBHOOK_SECRET),
+          secret_configured: isTelegramWebhookSecretConfigured(process.env),
+          // Owner mode requires the numeric id AND (when a secret exists) the
+          // matching secret header. No id, username or secret value is echoed.
+          owner_requires_verified_secret: true,
+        },
+        owner: {
+          ...describeOwnerIdentity(process.env),
+          // Optional boolean probe: /api/pierrot?owner_id=1674900 returns only
+          // whether that numeric id resolves to owner mode, never the id.
+          owner_id_probe_present: (() => {
+            const probe = new URL(request.url).searchParams.get('owner_id');
+            if (!probe) return null;
+            return isOwnerTelegramUser(probe, process.env);
+          })(),
         },
       }),
       { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } }
@@ -2346,41 +2406,71 @@ export async function GET(request: Request) {
   }
 }
 
+function jsonResponse(
+  body: unknown,
+  status = 200,
+  headers: Record<string, string> = {}
+): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      'Content-Type': 'application/json',
+      'Cache-Control': 'no-store',
+      ...headers,
+    },
+  });
+}
+
+/**
+ * A guest/inline surface failure has no message content in its code. The
+ * process boundary uses it to decide whether a retry is safe.
+ */
+class SurfaceProcessingFailure extends Error {
+  readonly code = 'surface_failed';
+
+  constructor() {
+    super('surface_failed');
+    this.name = 'SurfaceProcessingFailure';
+  }
+}
+
 export async function POST(request: Request) {
   if (!token || !sbUrl || !sbKey) {
-    return new Response(
-      JSON.stringify({ ok: false, error: 'Pierrot bot is not configured' }),
-      {
-        status: 503,
-        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
-      }
-    );
+    return jsonResponse({ ok: false, error: 'Pierrot bot is not configured' }, 503);
   }
 
   if (enforceWebhookSecret && !webhookSecret) {
-    return new Response(
-      JSON.stringify({
-        ok: false,
-        error: 'Telegram webhook secret is not configured.',
-      }),
-      {
-        status: 503,
-        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
-      }
+    return jsonResponse(
+      { ok: false, error: 'Telegram webhook secret is not configured.' },
+      503
     );
   }
 
-  let updateId: number | string | null = null;
+  if (!isWebhookSecretAccepted(request)) {
+    // Owner mode and personal-assistant updates fail closed. Public updates are
+    // rejected too when secret enforcement is enabled, matching the previous
+    // grammY behaviour.
+    return jsonResponse({ ok: false, error: 'Unauthorized' }, 401);
+  }
+
   let payload: unknown = null;
 
   try {
-    // Telegram retries the same update_id when the first webhook response is
-    // slow. Claim it before grammY starts handlers so a retry can never send a
-    // second Pierrot answer.
-    payload = await request.clone().json();
-    updateId = updateIdFromPayload(payload);
+    payload = await request.json();
   } catch {
-    // Let grammY return its normal 400 for malformed bodies.
+    return jsonResponse({ ok: false, error: 'Malformed Telegram update.' }, 400);
+  }
+
+  if (!payload || typeof payload !== 'object') {
+    return jsonResponse({ ok: false, error: 'Malformed Telegram update.' }, 400);
+  }
+
+  const updateId = updateIdFromPayload(payload);
+
+  if (updateId === null) {
+    // Without an update_id there is no durable idempotency key. Telegram always
+    // sends one; refusing the request is safer than processing it unguarded.
+    return jsonResponse({ ok: false, error: 'Missing Telegram update_id.' }, 400);
   }
 
   // The personal assistant profile fails closed. Its sender id is read only
@@ -2394,182 +2484,105 @@ export async function POST(request: Request) {
   );
 
   if (assistantAuthorization === 'reject_unauthenticated') {
-    return new Response(
-      JSON.stringify({ ok: false, error: 'Update authenticity could not be verified.' }),
-      {
-        status: 403,
-        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
-      }
+    return jsonResponse(
+      { ok: false, error: 'Update authenticity could not be verified.' },
+      403
     );
   }
 
   if (assistantAuthorization === 'reject_context') {
-    return new Response(
-      JSON.stringify({ ok: false, error: 'This profile is available only in a private chat.' }),
-      {
-        status: 403,
-        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
-      }
+    return jsonResponse(
+      { ok: false, error: 'This profile is available only in a private chat.' },
+      403
     );
   }
 
   const webhookAuthentic = isTelegramWebhookAuthentic(request.headers, process.env);
-
+  const ownerVerified = isTelegramOwnerRequestVerified(request.headers, process.env);
   const store = getServerSupabaseClient({ useServiceRole: true });
   const leaseOwner = `pierrot:${process.pid}:${randomUUID()}`;
-  let claimedVia: 'lifecycle' | 'legacy' | null = null;
 
-  if (updateId !== null) {
-    let claim: Awaited<ReturnType<typeof claimTelegramUpdateLease>> = 'unavailable';
+  const payloadRecord = payload as Record<string, unknown>;
+  const isGuestUpdate = Boolean(payloadRecord.guest_message);
+  const isInlineUpdate = Boolean(payloadRecord.inline_query);
 
-    try {
-      claim = await claimTelegramUpdateLease(store, updateId, { leaseOwner });
-    } catch {
-      claim = 'unavailable';
-    }
-
-    if (claim === 'duplicate') {
-      return new Response(JSON.stringify({ ok: true, duplicate: true }), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
-      });
-    }
-
-    if (claim === 'failed_permanent') {
-      console.error('[Pierrot TG] update exhausted its retry budget.');
-      return new Response(JSON.stringify({ ok: true, failed: true }), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
-      });
-    }
-
-    if (claim === 'in_progress') {
-      // Do not acknowledge: Telegram must retry after the current lease ends.
-      // This also recovers an update whose worker died without a response.
-      return new Response(
-        JSON.stringify({ ok: false, error: 'Update is already being processed.' }),
-        {
-          status: 503,
-          headers: {
-            'Content-Type': 'application/json',
-            'Cache-Control': 'no-store',
-            'Retry-After': '5',
-          },
-        }
-      );
-    }
-
-    if (claim === 'unavailable') {
-      // The additive lifecycle migration may not be applied yet. Fall back to
-      // the existing ingest_log claim so production keeps working.
-      try {
-        const legacy = await claimTelegramUpdate(store, updateId);
-
-        if (legacy === 'duplicate') {
-          return new Response(JSON.stringify({ ok: true, duplicate: true }), {
-            status: 200,
-            headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
-          });
-        }
-
-        if (legacy === 'unavailable') throw new Error('legacy claim unavailable');
-        claimedVia = 'legacy';
-      } catch {
-        return new Response(
-          JSON.stringify({ ok: false, error: 'Update idempotency storage is unavailable.' }),
-          {
-            status: 503,
-            headers: {
-              'Content-Type': 'application/json',
-              'Cache-Control': 'no-store',
-              'Retry-After': '10',
-            },
-          }
-        );
-      }
-    } else {
-      claimedVia = 'lifecycle';
-    }
-
+  const outcome = await processTelegramUpdate({
+    store,
+    updateId,
+    leaseOwner,
+    ownerVerified,
     // Opportunistic recovery keeps the lease table healthy without a separate
     // worker. It is cheap and never touches a live lease.
-    if (Math.random() < 0.05) {
-      await recoverExpiredTelegramLeases(store).catch(() => 0);
-    }
+    recoverExpired: Math.random() < 0.05,
+    process: async () => {
+      if (isGuestUpdate || isInlineUpdate) {
+        const result = isGuestUpdate
+          ? await handleGuestMessageUpdate(payload, {
+              siteUrl,
+              internalSecret,
+              botUsername,
+              botId: botNumericId,
+              webhookAuthentic,
+            })
+          : await handleInlineQueryUpdate(payload, {
+              siteUrl,
+              internalSecret,
+              botUsername,
+              botId: botNumericId,
+              webhookAuthentic,
+            });
+
+        if (result.outcome === 'failed') throw new SurfaceProcessingFailure();
+        return;
+      }
+
+      await ensureBotInitialized();
+      await bot.handleUpdate(payload as Parameters<typeof bot.handleUpdate>[0]);
+    },
+  });
+
+  if (outcome.status === 'duplicate') {
+    return jsonResponse({ ok: true, duplicate: true });
   }
 
-  const payloadRecord =
-    payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : null;
-  const isGuestUpdate = Boolean(payloadRecord?.guest_message);
-  const isInlineUpdate = Boolean(payloadRecord?.inline_query);
+  if (outcome.status === 'failed_permanent') {
+    // The retry budget is exhausted. Acknowledge so Telegram stops retrying;
+    // the failure is already recorded in the lease row.
+    console.error('[Pierrot TG] update exhausted its retry budget.');
+    return jsonResponse({ ok: true, failed: true });
+  }
 
-  if (isGuestUpdate || isInlineUpdate) {
-    const result = isGuestUpdate
-      ? await handleGuestMessageUpdate(payload, {
-          siteUrl,
-          internalSecret,
-          botUsername,
-          botId: botNumericId,
-          webhookAuthentic,
-        })
-      : await handleInlineQueryUpdate(payload, {
-          siteUrl,
-          internalSecret,
-          botUsername,
-          botId: botNumericId,
-          webhookAuthentic,
-        });
-
-    if (updateId !== null && claimedVia === 'lifecycle') {
-      if (result.outcome === 'failed') {
-        await failTelegramUpdateLease(store, updateId, leaseOwner, 'surface_failed');
-      } else {
-        await completeTelegramUpdateLease(store, updateId, leaseOwner);
-      }
-    }
-
-    return new Response(
-      JSON.stringify({ ok: true, kind: result.kind, outcome: result.outcome }),
-      {
-        status: 200,
-        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
-      }
+  if (outcome.status === 'in_progress') {
+    // Do not acknowledge: Telegram must retry after the current lease ends.
+    // This also recovers an update whose worker died without a response.
+    return jsonResponse(
+      { ok: false, error: 'Update is already being processed.' },
+      503,
+      { 'Retry-After': '5' }
     );
   }
 
-  try {
-    const response = await telegramWebhook(request);
-
-    if (updateId !== null) {
-      if (response.ok) {
-        if (claimedVia === 'lifecycle') {
-          await completeTelegramUpdateLease(store, updateId, leaseOwner);
-        }
-      } else {
-        if (claimedVia === 'lifecycle') {
-          await failTelegramUpdateLease(store, updateId, leaseOwner, `http_${response.status}`);
-        } else if (claimedVia === 'legacy') {
-          // A non-2xx response is retried by Telegram. Release the legacy claim
-          // so the same update can be processed again.
-          await releaseTelegramUpdateClaim(store, updateId);
-        }
-      }
-    }
-
-    return response;
-  } catch (error) {
-    if (updateId !== null) {
-      try {
-        if (claimedVia === 'lifecycle') {
-          await failTelegramUpdateLease(store, updateId, leaseOwner, 'handler_exception');
-        } else if (claimedVia === 'legacy') {
-          await releaseTelegramUpdateClaim(store, updateId);
-        }
-      } catch {
-        // The original failure is more important.
-      }
-    }
-
-    throw error;
+  if (outcome.status === 'unavailable') {
+    return jsonResponse(
+      { ok: false, error: 'Update idempotency storage is unavailable.' },
+      503,
+      { 'Retry-After': '10' }
+    );
   }
+
+  if (outcome.status === 'failed') {
+    // A failure after at least one confirmed send is acknowledged: retrying
+    // would duplicate the answer. A pre-delivery failure stays retryable.
+    if (outcome.delivered) {
+      return jsonResponse({ ok: true, delivered: true, retry: false });
+    }
+
+    console.error('[Pierrot TG] update failed:', outcome.errorCode);
+    return jsonResponse(
+      { ok: false, error: 'Update processing failed.' },
+      outcome.retryable ? 500 : 200
+    );
+  }
+
+  return jsonResponse({ ok: true, delivered: outcome.delivered });
 }

@@ -5,21 +5,38 @@ never contains tokens or secret values.
 
 ## 1. Database
 
-Apply the additive migration manually after review:
+### 1a. Webhook idempotency (apply first)
+
+Production was missing `public.telegram_update_leases`, so every webhook call
+logged PGRST205/404 and fell back to `ingest_log`. Apply the minimal additive
+migration after review:
 
 ```
-migrations/2026-12-17_pierrot_telegram_multiuser.sql
+migrations/2026-11-29_pierrot_telegram_update_leases.sql
 ```
 
-It creates `pierrot_tg_profiles`, `pierrot_tg_messages`,
-`pierrot_tg_memories` and `telegram_update_leases`, enables RLS, and grants
-access only to `service_role`. The older
+It creates only `telegram_update_leases`, enables RLS, revokes access from
+`public`/`anon`/`authenticated` and grants it to `service_role`. No policy is
+created, so the table is deny-by-default outside the service role.
+
+This file is intentionally separate from the larger multiuser migration: the
+lease table is required for exactly-once webhook delivery, while the profile
+tables are a separate feature.
+
+### 1b. Multi-user profiles (optional feature)
+
+`migrations/2026-12-17_pierrot_telegram_multiuser.sql` is dated later and is
+explicitly marked "prepared for manual review". It creates
+`pierrot_tg_profiles`, `pierrot_tg_messages`, `pierrot_tg_memories` and (again)
+`telegram_update_leases`, enables RLS and grants access only to `service_role`.
+Review its date, scope and current production schema before applying it. It is
+not needed for update idempotency. The older
 `2026-12-14_pierrot_personal_assistant.sql` remains in use for the existing
 isolated personal profile.
 
-Until the new migration is applied, the webhook falls back to the existing
-`ingest_log` deduplication. Multi-user memory/history profiles require the new
-migration.
+Until the lease migration is applied, the webhook falls back to the existing
+`ingest_log` deduplication. Multi-user memory/history profiles require the
+multiuser migration.
 
 ## 2. Environment
 

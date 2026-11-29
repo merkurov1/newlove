@@ -1,3 +1,5 @@
+import { ownerTelegramIds } from '@/lib/pierrot/telegram/owner';
+
 /**
  * Owner-only manuscript retrieval authorization.
  *
@@ -49,10 +51,11 @@ export function isVerifiedTelegramOwnerRequest(input: {
 
   const allowed = Array.isArray(input.allowedUserIds)
     ? input.allowedUserIds
-    : (process.env.TELEGRAM_ALLOWED_USER_IDS || '')
-        .split(',')
-        .map((value) => value.trim())
-        .filter(Boolean);
+    : // One owner model: TELEGRAM_ALLOWED_USER_IDS plus the explicit
+      // PIERROT_OWNER_TELEGRAM_ID / MY_TELEGRAM_ID fallbacks used by the bot,
+      // human presence and notifications. The internal secret is still
+      // required above.
+      [...ownerTelegramIds(process.env)];
 
   return allowed.includes(ownerId);
 }

@@ -3,6 +3,10 @@
 --
 -- STATUS: prepared for manual review. Additive only. Do not apply automatically.
 --
+-- This migration also creates telegram_update_leases, but that table is NOT
+-- required to apply this whole feature. For webhook idempotency alone, use the
+-- smaller reviewed migration 2026-11-29_pierrot_telegram_update_leases.sql.
+--
 -- Every Telegram sender gets one profile per context scope:
 --   private, private:t<topic>, group:<chat>, group:<chat>:t<topic>,
 --   inline:<sender>, guest:<chat>.

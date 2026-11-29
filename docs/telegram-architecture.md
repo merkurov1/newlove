@@ -110,6 +110,10 @@ explicit reply and do not create an empty item.
 - initData is signature- and `auth_date`-validated; stale/future data is
   rejected.
 - Owner commands are checked against `TELEGRAM_ALLOWED_USER_IDS` / owner ID.
+  When `TELEGRAM_WEBHOOK_SECRET` is configured, owner mode additionally
+  requires the matching `X-Telegram-Bot-Api-Secret-Token` header.
+- Update idempotency uses `telegram_update_leases` when present and falls back
+  to the `ingest_log` unique key. Both are fail-closed and service-role only.
 - Flow publishing is restricted to the owner account.
 - Callback data is not authorization.
 - No bot token, OAuth secret, authorization code or raw message content is

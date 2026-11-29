@@ -2,6 +2,8 @@ import { assertServerOnly } from '@/lib/serverOnly';
 
 assertServerOnly('lib/pierrot/telegram/botApi');
 
+import { isTelegramDeliveryMethod, markTelegramDelivery } from './requestContext';
+
 /**
  * Direct Bot API calls for methods that grammY 1.38 does not type yet:
  * answerGuestQuery, answerInlineQuery rich content and sendRichMessage.
@@ -96,6 +98,12 @@ export async function callTelegramApi<T = unknown>(
         typeof data?.parameters?.retry_after === 'number' ? data.parameters.retry_after : null,
       ambiguous: false,
     });
+  }
+
+  if (isTelegramDeliveryMethod(method)) {
+    // Confirmed delivery. The webhook marks the update completed before the
+    // handler continues, so a crash after this point cannot duplicate a reply.
+    await markTelegramDelivery();
   }
 
   return data?.result as T;
