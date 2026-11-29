@@ -142,6 +142,47 @@ describe('Telegram surface handlers', () => {
     expect(Array.isArray(telegram?.body.results)).toBe(true);
   });
 
+  it('includes the original inline question before the answer in the delivered message', async () => {
+    const calls: Array<{ url: string; body: Record<string, unknown> }> = [];
+    const fetchImpl = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const body = init?.body ? JSON.parse(String(init.body)) : {};
+      calls.push({ url, body });
+      if (url.includes('/api/pierrot-web')) {
+        return jsonResponse({ reply: 'Inline answer', rich: null, provider: 'deepseek' });
+      }
+      return jsonResponse({ ok: true, result: true });
+    }) as unknown as typeof fetch;
+
+    const result = await handleInlineQueryUpdate(inlineUpdate('Что нового?\nПроверь <это> & то'), {
+      siteUrl: 'https://example.test',
+      botUsername: 'PierrotAi_bot',
+      webhookAuthentic: false,
+      fetchImpl,
+    });
+
+    expect(result.outcome).toBe('answered');
+    const telegram = calls.find((call) => call.url.includes('/answerInlineQuery'));
+    const results = telegram?.body.results as Array<{
+      input_message_content?: {
+        type?: string;
+        rich_message?: { html?: string };
+        message_text?: string;
+      };
+    }>;
+    const content = results?.[0]?.input_message_content;
+    const delivered =
+      content?.type === 'rich_message'
+        ? content.rich_message?.html || ''
+        : content?.message_text || '';
+
+    expect(delivered).toContain(
+      '<blockquote>Что нового?<br>Проверь &lt;это&gt; &amp; то</blockquote>'
+    );
+    expect(delivered).toContain('Inline answer');
+    expect(delivered.indexOf('Что нового?')).toBeLessThan(delivered.indexOf('Inline answer'));
+  });
+
   it('answers an empty inline query with switch_pm without calling the backend', async () => {
     const calls: Array<{ url: string; body: Record<string, unknown> }> = [];
     const fetchImpl = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {

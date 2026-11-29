@@ -160,6 +160,7 @@ export async function handleInlineQueryUpdate(
       await send(
         buildInlineAnswer({
           query: normalized,
+          sourceText: query.sourceText,
           reply: cached.reply,
           richHtml: cached.richHtml,
           title: cached.title,
@@ -187,6 +188,7 @@ export async function handleInlineQueryUpdate(
         const richHtml = richHtmlFor(media);
         const answer = buildInlineAnswer({
           query: normalized,
+          sourceText: query.sourceText,
           reply: media.reply,
           richHtml,
           title: 'Media Archive',
@@ -267,6 +269,7 @@ export async function handleInlineQueryUpdate(
     const description = assistant.reply.replace(/\s+/g, ' ').slice(0, 150);
     const answer = buildInlineAnswer({
       query: normalized,
+      sourceText: query.sourceText,
       reply: assistant.reply,
       richHtml,
       title,

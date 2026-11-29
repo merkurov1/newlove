@@ -396,6 +396,12 @@ export type InlineQueryContext = {
   inlineQueryId: string;
   senderId: number | null;
   query: string;
+  /**
+   * The user's original inline text with line breaks preserved. `query` is
+   * deliberately compacted for routing and generation; this field is only for
+   * showing the question inside the resulting message.
+   */
+  sourceText: string;
   offset: string;
   chatType: string | null;
 };
@@ -412,11 +418,13 @@ export function readInlineQuery(update: unknown): InlineQueryContext | null {
 
   const from = inline.from as TelegramUserLike | undefined;
   const chatType = typeof inline.chat_type === 'string' ? inline.chat_type : null;
+  const sourceText = normalizeTelegramText(inline.query);
 
   return {
     inlineQueryId: id,
     senderId: asPositiveInt(from?.id),
-    query: normalizeTelegramText(inline.query).replace(/\s+/g, ' ').slice(0, 512),
+    query: sourceText.replace(/\s+/g, ' ').slice(0, 512),
+    sourceText: sourceText.slice(0, 512),
     offset: typeof inline.offset === 'string' ? inline.offset.slice(0, 64) : '',
     chatType,
   };

@@ -151,13 +151,14 @@ describe('Telegram context extraction', () => {
       inline_query: {
         id: 'iq-1',
         from: { id: 111, is_bot: false, first_name: 'Ann' },
-        query: '  what   is new  ',
+        query: '  what   is\nnew  ',
         offset: '',
         chat_type: 'group',
       },
     });
 
     expect(inline?.query).toBe('what is new');
+    expect(inline?.sourceText).toBe('what   is\nnew');
     expect(inline?.senderId).toBe(111);
     expect(inline?.chatType).toBe('group');
   });
