@@ -39,7 +39,7 @@ describe('deterministic draft validation', () => {
 
   it('blocks a number absent from the source payload', () => {
     const input = baseline();
-    const result = validateDraft({ ...input, body: input.body.replace('124', '999') });
+    const result = validateDraft({ ...input, body: input.body.replace('3 искры', '999 искр') });
 
     expect(result.ok).toBe(false);
     expect(codes(result)).toContain('number_not_in_source');
@@ -63,7 +63,7 @@ describe('deterministic draft validation', () => {
         : event
     );
     const input = baseline({ events: withNumber });
-    const result = validateDraft({ ...input, body: input.body.replace('124', '999') });
+    const result = validateDraft({ ...input, body: input.body.replace('3 искры', '999 искр') });
 
     expect(result.ok).toBe(true);
   });
@@ -251,7 +251,7 @@ describe('deterministic draft validation', () => {
 
   it('produces byte-equal verdicts for repeated runs', () => {
     const input = baseline();
-    input.body = input.body.replace('124', '999');
+    input.body = input.body.replace('3 искры', '999 искр');
 
     expect(validateDraft(input)).toEqual(validateDraft(input));
   });

@@ -3,9 +3,11 @@
  *
  * The block is deliberately not a separate draft or format. It is built from
  * the same read-only Temple metrics source as the rest of the ecosystem and
- * prints only aggregate counts. Daily and lifetime values are kept in separate
- * fields so a missing daily source is omitted instead of being shown as zero,
- * while a verified zero stays a real zero.
+ * prints only the current-day aggregate counts. Daily and lifetime values stay
+ * in separate fields for provenance, but only daily values are rendered so the
+ * summary never shows a per-ritual breakdown or a lifetime total. A missing
+ * daily source is omitted instead of being shown as zero, while a verified zero
+ * stays a real zero.
  */
 
 import type { TempleMetrics } from '../metrics/temple';
@@ -22,9 +24,13 @@ export type TempleDailySnapshot = {
     sparks: number | null;
     sessions: number | null;
     visitors: number | null;
-    /** Pre-formatted aggregate ritual lines, for example `CALM — 2 завершений`. */
+    /**
+     * Pre-formatted aggregate ritual lines, for example `CALM — 2 завершений`.
+     * Retained in the payload for provenance but never rendered in the block.
+     */
     rituals: string[];
   };
+  /** Kept for payload provenance only; lifetime values are never rendered. */
   cumulativeAvailable: boolean;
   cumulative: {
     sparks: number | null;
@@ -276,9 +282,10 @@ function identityLabel(value: number): string {
 }
 
 /**
- * Renders the short daily block. Daily facts are labelled «За сегодня» and
- * lifetime facts are labelled «Всего за всё время», so the two periods cannot
- * be confused. An unavailable group is simply absent.
+ * Renders the short daily block: the heading plus one line of current-day
+ * aggregate metrics. Per-ritual completions and lifetime/cumulative totals are
+ * deliberately not rendered, including when an older stored payload still
+ * carries them.
  */
 export function buildTempleDailyBlocks(snapshot: TempleDailySnapshot): EditorialBlock[] {
   const dailyFacts: string[] = [];
@@ -293,49 +300,12 @@ export function buildTempleDailyBlocks(snapshot: TempleDailySnapshot): Editorial
     }
   }
 
-  const cumulativeFacts: string[] = [];
+  if (dailyFacts.length === 0) return [];
 
-  if (snapshot.cumulativeAvailable) {
-    if (hasValue(snapshot.cumulative.sparks)) {
-      cumulativeFacts.push(sparkLabel(snapshot.cumulative.sparks));
-    }
-    if (hasValue(snapshot.cumulative.participants)) {
-      cumulativeFacts.push(identityLabel(snapshot.cumulative.participants));
-    }
-    if (hasValue(snapshot.cumulative.returningParticipants)) {
-      cumulativeFacts.push(
-        `${snapshot.cumulative.returningParticipants} ${plural(
-          snapshot.cumulative.returningParticipants,
-          'вернувшийся участник',
-          'вернувшихся участника',
-          'вернувшихся участников'
-        )}`
-      );
-    }
-  }
-
-  if (dailyFacts.length === 0 && cumulativeFacts.length === 0) return [];
-
-  const blocks: EditorialBlock[] = [{ kind: 'heading', level: 2, text: 'Сегодня в Храме' }];
-
-  if (dailyFacts.length > 0) {
-    blocks.push({ kind: 'paragraph', text: `За сегодня: ${dailyFacts.join(', ')}.` });
-  }
-
-  const rituals = snapshot.dailyAvailable ? snapshot.daily.rituals.slice(0, 3) : [];
-
-  if (rituals.length > 0) {
-    blocks.push({ kind: 'bullets', items: rituals });
-  }
-
-  if (cumulativeFacts.length > 0) {
-    blocks.push({
-      kind: 'paragraph',
-      text: `Всего за всё время: ${cumulativeFacts.join(', ')}.`,
-    });
-  }
-
-  return blocks;
+  return [
+    { kind: 'heading', level: 2, text: 'Сегодня в Храме' },
+    { kind: 'paragraph', text: `За сегодня: ${dailyFacts.join(', ')}.` },
+  ];
 }
 
 export function buildTempleDailyBlocksFromPayload(

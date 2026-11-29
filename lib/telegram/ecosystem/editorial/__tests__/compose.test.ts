@@ -105,7 +105,7 @@ describe('six-format deterministic composer', () => {
     expect(body).not.toContain('— Антон');
   });
 
-  it('adds a short current-day Temple block with daily and cumulative values', () => {
+  it('adds only the compact current-day Temple line to the Daily Summary', () => {
     const body = composeDraft({
       format: 'daily_summary',
       events: [normalized(FLOW_ONE), normalized(TEMPLE_DAILY)],
@@ -114,8 +114,13 @@ describe('six-format deterministic composer', () => {
 
     expect(body).toContain('Сегодня в Храме');
     expect(body).toContain('За сегодня: 3 искры, 2 устойчивые идентичности, 5 сессий.');
-    expect(body).toContain('Всего за всё время: 124 искры, 56 устойчивых идентичностей');
-    expect(body).toContain('CALM — 2 завершений');
+    expect(body).not.toContain('Всего за всё время');
+    expect(body).not.toContain('124');
+    expect(body).not.toContain('56');
+    expect(body).not.toContain('18 вернувшихся');
+    expect(body).not.toContain('CALM');
+    expect(body).not.toContain('VIGIL_SPARK');
+    expect(body).not.toContain('завершений');
     expect(body).not.toContain('Храм\n');
   });
 
