@@ -113,16 +113,29 @@ the repository runner. Do not print secret values.
 
 ## Production observation (public channel, no secrets)
 
-The public preview `https://t.me/s/heartandangel` was checked on 2026-11-28
-without a bot token. It confirms that the Vigil delivery path itself is alive:
-heart posts from 2026-11-26 through 2026-11-28 were delivered, for example
-`heartandangel/4343` (13:21), `/4345` (16:44) and `/4346` (16:51). The deployed
-copy is still the old one: the posts contain only
-`Зажгли ещё одно сердечко. ❤️` (no `Всего сейчас — …`) and the
-`Открыть храм` link points to `https://t.me/Love_Temple_bot?profile` (or the
-bare bot URL), which opens the bot chat. That is exactly the reported symptom.
-The fixed copy and direct Mini App link in this repository require a normal
-deploy before they can appear in the public channel.
+The public preview `https://t.me/s/heartandangel` was checked again on
+2026-11-29 without a bot token. The fixed publisher is now live: message
+`heartandangel/4347` (2026-11-29T07:05:55Z) contains
+
+```
+Зажгли ещё одно сердечко. ❤️
+Всего сейчас — 70
+
+<a href="https://t.me/Love_Temple_bot/temple?startapp=temple">Открыть храм</a>
+```
+
+Earlier heart posts from 2026-11-26 through 2026-11-28 (for example
+`/4331`, `/4334`–`/4346`) still show the historical copy without the total and
+the old `https://t.me/Love_Temple_bot?profile` (or bare bot) link. Those are
+already-published messages, not the current publisher; the corrected copy and
+link first appear in `/4347`.
+
+The direct link's public page
+`https://t.me/Love_Temple_bot/temple?startapp=temple` resolves to
+`tg://resolve?domain=Love_Temple_bot&appname=temple&startapp=temple` and shows
+**Open App**, so Telegram recognises the BotFather short name `temple` and
+carries the `startapp` parameter. The runner cannot perform the final tap on a
+phone; that owner-interactive check remains in the section below.
 
 The dev-completion path is a private owner DM, so there is no public equivalent
 to inspect. Repository logs and artifacts do not contain production Telegram

@@ -202,17 +202,28 @@ The unit tests cover:
 
 ## Production E2E status
 
-The public preview `https://t.me/s/heartandangel` was checked on 2026-11-28
-without a bot token. It shows that channel delivery is working (heart posts on
-2026-11-26 through 2026-11-28), but the deployed posts still have the old copy
-(no `Всего сейчас — …`) and the old `?profile` bot-chat link. The new copy and
-direct Mini App link therefore need a normal deployment; they cannot be
-observed in production before that deploy.
+The public preview `https://t.me/s/heartandangel` was checked again on
+2026-11-29 without a bot token. The deployed publisher now uses the fixed copy
+and direct link: message `heartandangel/4347` (2026-11-29T07:05:55Z) contains
+`Всего сейчас — 70` and
+`https://t.me/Love_Temple_bot/temple?startapp=temple`. Historical posts
+`/4331` and `/4334`–`/4346` still retain the old `?profile` or bare bot link;
+the corrected output first appears in `/4347`.
+
+The direct link's public page
+`https://t.me/Love_Temple_bot/temple?startapp=temple` resolves to
+`tg://resolve?domain=Love_Temple_bot&appname=temple&startapp=temple` and shows
+**Open App**. That proves Telegram recognises the BotFather short name `temple`
+and that the `startapp` parameter is carried into the Mini App launch. The
+repository source that builds this link is commit `07f41634`
+(2026-11-28 17:49 UTC), an ancestor of the current `main` (`0d19c5e`). The
+production deployment SHA is not exposed by public endpoints; the `/4347`
+publication timestamp after that merge is the deployment evidence.
 
 The repository work verifies the code paths with unit/integration tests and a
-production build. A real production E2E run was **not** executed in this
-environment: it requires owner-interactive Telegram and Supabase sessions, and
-the execution contract forbids production auth/management calls and handling
+production build. A real production E2E run on a phone was **not** executed in
+this environment: it requires owner-interactive Telegram and Supabase sessions,
+and the execution contract forbids production auth/management calls and handling
 production credentials. The following therefore remain explicitly partial and
 must be run by the owner after deployment:
 
@@ -256,6 +267,14 @@ NEXT_PUBLIC_SUPABASE_URL=https://example.supabase.co \
 A plain `pnpm build` without Supabase environment variables fails while
 collecting `/api/cast/capture` (`supabaseUrl is required`); the same pre-existing
 environment requirement is unrelated to the Vigil changes.
+
+The dedicated delivery regression test exercises the real outbox → publisher →
+Telegram payload path (no publisher mock):
+
+```bash
+pnpm test --runInBand lib/vigil/__tests__/channelDelivery.integration.test.ts
+# 1 passed
+```
 
 Focused Playwright checks (Chromium against the local dev server and Supabase
 stub):
