@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { cookies } from 'next/headers';
 import { unstable_cache } from 'next/cache';
 
 import { requireAdmin, getServerSupabaseClient } from '@/lib/serverAuth';
@@ -22,9 +23,19 @@ import { loadWebsiteDashboard } from '@/lib/analytics/website/dashboard';
 import { normalizeWebsiteDashboard } from '@/lib/analytics/website/dashboardContract';
 import { loadYouTubeConnectionState } from '@/lib/youtube/connection';
 import { getYouTubeChannelId, getYouTubeDataApiKey } from '@/lib/youtube/config';
+import {
+  FACEBOOK_OAUTH_PENDING_COOKIE,
+  getFacebookOAuthConfig,
+  openFacebookPendingSelection,
+} from '@/lib/meta/facebookOAuth';
+import {
+  emptyFacebookConnectionState,
+  loadFacebookConnectionState,
+} from '@/lib/meta/facebookConnection';
 import type { ProviderHealth } from '@/lib/analytics/website/types';
 import Sparkline from '@/components/pierrot/workspace/Sparkline';
 import SearchConsoleMonitor from '@/components/analytics/SearchConsoleMonitor';
+import FacebookConnectionCard from '@/components/analytics/FacebookConnectionCard';
 
 import './analytics.css';
 
@@ -156,13 +167,162 @@ function discoveryBanner(
   };
 }
 
+function facebookBanner(
+  params: SearchParams
+): { tone: 'ok' | 'warn' | 'bad'; text: string } | null {
+  const facebook = one(params, 'facebook');
+  if (!facebook) return null;
+
+  if (facebook === 'connected') {
+    return {
+      tone: 'ok',
+      text: 'Facebook Page подключён. Page Access Token сохранён на сервере в зашифрованном виде; Flow crosspost использует его автоматически.',
+    };
+  }
+
+  if (facebook === 'select') {
+    return {
+      tone: 'warn',
+      text: 'Meta вернула несколько Pages. Выберите Page, чтобы сохранить новый Page Access Token. Если подключение уже было, текущая Page продолжает работать до сохранения нового выбора.',
+    };
+  }
+
+  if (facebook === 'disconnected') {
+    return {
+      tone: 'warn',
+      text: 'Facebook Page отключён. Сохранённый Page Access Token удалён; уже опубликованные записи Flow не изменены.',
+    };
+  }
+
+  if (facebook === 'cancelled') {
+    return {
+      tone: 'warn',
+      text: 'Выбор Page отменён. Сохранённое подключение Facebook не изменено.',
+    };
+  }
+
+  if (facebook !== 'error') return null;
+
+  const reason = one(params, 'reason') || 'unknown';
+  const missing = one(params, 'missing');
+  const config = getFacebookOAuthConfig();
+
+  switch (reason) {
+    case 'not_configured':
+      return {
+        tone: 'bad',
+        text: `Meta App не настроено. Задайте ${
+          missing || 'META_FACEBOOK_APP_ID и META_FACEBOOK_APP_SECRET'
+        }. Redirect URI для Meta Developer Console: ${config.redirectUri}`,
+      };
+    case 'invalid_state':
+    case 'expired_state':
+      return {
+        tone: 'bad',
+        text: 'OAuth state недействителен или истёк. Начните подключение Facebook заново из этой страницы.',
+      };
+    case 'user_denied':
+      return {
+        tone: 'warn',
+        text: 'Доступ к Facebook Page не подтверждён. Сохранённое подключение не изменено.',
+      };
+    case 'missing_code':
+      return {
+        tone: 'bad',
+        text: 'Meta не вернула authorization code. Повторите подключение; успешное состояние не выставляется.',
+      };
+    case 'missing_permissions':
+      return {
+        tone: 'bad',
+        text: `Meta не выдала обязательные права: ${
+          missing || 'pages_show_list, pages_read_engagement, pages_manage_posts'
+        }. Проверьте согласие и доступность прав в Meta Developer Console.`,
+      };
+    case 'permissions_unavailable':
+      return {
+        tone: 'bad',
+        text: 'Не удалось проверить права Meta. Подключение не сохранено; повторите попытку позже.',
+      };
+    case 'no_pages':
+      return {
+        tone: 'bad',
+        text: 'Meta не вернула ни одной Page с Page Access Token. Убедитесь, что подключённый Facebook-аккаунт является администратором Page и что выдано pages_show_list.',
+      };
+    case 'page_discovery_failed':
+      return {
+        tone: 'bad',
+        text: 'Не удалось получить список Facebook Pages. Проверьте права pages_show_list и повторите попытку.',
+      };
+    case 'page_permission_missing':
+      return {
+        tone: 'bad',
+        text: 'У выбранной Page нет роли, разрешающей публикацию. Нужна роль с CREATE_CONTENT или MANAGE; права автоматически не выдаются.',
+      };
+    case 'page_not_found':
+      return {
+        tone: 'bad',
+        text: 'Выбранная Page больше не доступна этому подключению. Переподключите Facebook и выберите Page заново.',
+      };
+    case 'invalid_page':
+      return {
+        tone: 'bad',
+        text: 'Page ID неверен. Выберите Page из списка или введите числовой Page ID.',
+      };
+    case 'pending_expired':
+      return {
+        tone: 'bad',
+        text: 'Окно выбора Page истекло. Начните подключение Facebook заново.',
+      };
+    case 'storage_failed':
+      return {
+        tone: 'bad',
+        text: 'Токен получен, но зашифрованное сохранение не удалось. Успешное подключение не выставляется; проверьте ANALYTICS_TOKEN_ENCRYPTION_KEY и доступ к Supabase.',
+      };
+    case 'redirect_uri_mismatch':
+      return {
+        tone: 'bad',
+        text: `Meta отклонила callback: redirect URI не зарегистрирован. Добавьте ${config.redirectUri} в Valid OAuth Redirect URIs приложения Meta.`,
+      };
+    case 'invalid_client':
+      return {
+        tone: 'bad',
+        text: 'Meta отклонила client. Проверьте META_FACEBOOK_APP_ID и META_FACEBOOK_APP_SECRET.',
+      };
+    case 'needs_reauthorization':
+    case 'token_invalid':
+    case 'token_expired':
+      return {
+        tone: 'bad',
+        text: 'Facebook Page Access Token отозван или истёк. Нажмите «Переподключить Facebook» и подтвердите доступ заново.',
+      };
+    case 'rate_limited':
+      return {
+        tone: 'warn',
+        text: 'Meta временно ограничила запросы. Повторите подключение позже.',
+      };
+    case 'timeout':
+    case 'network_error':
+      return {
+        tone: 'warn',
+        text: 'Не удалось связаться с Meta. Подключение не сохранено; повторите попытку.',
+      };
+    default:
+      return {
+        tone: 'bad',
+        text: 'Подключение Facebook завершилось ошибкой. Токены и коды не раскрываются; проверьте настройки Meta App и повторите попытку.',
+      };
+  }
+}
+
 function banner(params: SearchParams): { tone: 'ok' | 'warn' | 'bad'; text: string } | null {
   const connect = one(params, 'connect');
   const sync = one(params, 'sync');
   const disconnected = one(params, 'disconnected');
   const discovery = discoveryBanner(params);
+  const facebook = facebookBanner(params);
 
   if (discovery) return discovery;
+  if (facebook) return facebook;
 
   if (connect === 'success') {
     return {
@@ -483,7 +643,7 @@ function SourceCard({
 }
 
 export default async function AnalyticsPage({ searchParams }: { searchParams?: SearchParams }) {
-  await requireAdmin();
+  const admin = await requireAdmin();
 
   const params = searchParams ?? {};
   const health = await loadSourceHealth();
@@ -531,6 +691,27 @@ export default async function AnalyticsPage({ searchParams }: { searchParams?: S
   const recentRuns = health.runs.slice(0, 12);
   const youtubeStatusHref = '/api/admin/pierrot/youtube/status';
 
+  const facebookConfig = getFacebookOAuthConfig();
+  const facebook = await (async () => {
+    try {
+      return await loadFacebookConnectionState(getServerSupabaseClient({ useServiceRole: true }));
+    } catch {
+      return emptyFacebookConnectionState();
+    }
+  })();
+
+  let facebookPendingSelection = false;
+  try {
+    const cookieStore = await cookies();
+    const pending = openFacebookPendingSelection(
+      cookieStore.get(FACEBOOK_OAUTH_PENDING_COOKIE)?.value
+    );
+    facebookPendingSelection = Boolean(pending && pending.uid === admin.id);
+  } catch {
+    // The page is also rendered in unit tests outside a request scope.
+    facebookPendingSelection = false;
+  }
+
   return (
     <div className="pw-page pw-analytics">
       <div className="pw-page-inner">
@@ -539,9 +720,9 @@ export default async function AnalyticsPage({ searchParams }: { searchParams?: S
             <p className="pw-kicker">ANALYTICS · WEBSITE INTELLIGENCE</p>
             <h1 className="pw-page-title">Сайт под наблюдением.</h1>
             <p className="pw-page-lede">
-              Google Analytics, Search Console, Umami, Bluesky и общий YouTube-канал остаются
-              независимыми источниками. Пьеро сопоставляет их с рассылками, Supabase и Brain, но не
-              выдаёт отсутствие данных за ноль.
+              Google Analytics, Search Console, Umami, Bluesky, общий YouTube-канал и Facebook Page
+              остаются независимыми источниками. Пьеро сопоставляет их с рассылками, Supabase и
+              Brain, но не выдаёт отсутствие данных за ноль.
             </p>
           </div>
 
@@ -628,6 +809,19 @@ export default async function AnalyticsPage({ searchParams }: { searchParams?: S
           {gsc && <SourceCard source={gsc} provider="search_console" />}
           {um && <SourceCard source={um} provider="umami" />}
           {bs && <SourceCard source={bs} provider="bluesky" />}
+        </section>
+
+        <section className="pw-analytics-grid" aria-label="Facebook Page">
+          <FacebookConnectionCard
+            state={facebook}
+            pendingSelection={facebookPendingSelection}
+            config={{
+              configured: facebookConfig.configured,
+              missing: facebookConfig.missing,
+              redirectUri: facebookConfig.redirectUri,
+              requiredScopes: facebookConfig.scopes,
+            }}
+          />
         </section>
 
         {youtube && (

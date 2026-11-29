@@ -4,6 +4,7 @@ import { publishToBluesky, type BlueskyPublishResult } from '@/lib/bluesky';
 import {
   isFacebookConfigured,
   publishToFacebook,
+  type FacebookCredentials,
 } from '@/lib/meta/facebook';
 import {
   isThreadsConfigured,
@@ -123,7 +124,7 @@ export type CrosspostDeps = {
   publishBluesky?: (payload: CrosspostPayload) => Promise<BlueskyPublishResult | null>;
   publishFacebook?: (
     payload: CrosspostPayload,
-    options?: { resume?: MetaResumeState }
+    options?: { resume?: MetaResumeState; credentials?: FacebookCredentials | null }
   ) => Promise<MetaPublishResult>;
   publishThreads?: (
     payload: CrosspostPayload,
@@ -168,12 +169,15 @@ function channelEnabled(channel: CrosspostChannel): boolean {
  * and Bluesky keep their historical default. Facebook is added when configured;
  * Threads only when explicitly enabled.
  */
-function defaultRequestedChannels(deps: CrosspostDeps): CrosspostChannel[] {
+function defaultRequestedChannels(
+  deps: CrosspostDeps,
+  facebookConfigured: boolean = isFacebookConfigured()
+): CrosspostChannel[] {
   const channels: CrosspostChannel[] = ['telegram', 'bluesky'];
 
   if (
     facebookCrosspostEnabled() &&
-    (deps.publishFacebook || isFacebookConfigured())
+    (deps.publishFacebook || facebookConfigured)
   ) {
     channels.push('facebook');
   }
@@ -211,6 +215,35 @@ function getSupabaseAdmin(): SupabaseClient | null {
       persistSession: false,
     },
   });
+}
+
+/**
+ * The Facebook persistence module is server-only (service-role client and
+ * token encryption). Load it lazily so importing the crosspost engine never
+ * pulls server-only storage into a client/jsdom test bundle.
+ */
+async function resolvePersistedFacebookCredentials(
+  supabase: SupabaseClient
+): Promise<FacebookCredentials | null> {
+  try {
+    const { loadFacebookPageCredentials } = await import('@/lib/meta/facebookConnection');
+    return await loadFacebookPageCredentials(supabase);
+  } catch {
+    return null;
+  }
+}
+
+async function recordFacebookConnectionFailure(
+  supabase: SupabaseClient,
+  code: string,
+  message?: string | null
+): Promise<void> {
+  try {
+    const { markFacebookConnectionFailure } = await import('@/lib/meta/facebookConnection');
+    await markFacebookConnectionFailure(supabase, code, message);
+  } catch {
+    // A failed diagnostic write must never break the crosspost result.
+  }
 }
 
 function isRecord(value: unknown): value is UnknownRecord {
@@ -939,10 +972,28 @@ export async function crosspostFlowItem(
 
   const contentHash = hashContent(content);
   const previousState = readCrosspostState(item, startedAt);
+  const hasExplicitChannels =
+    Array.isArray(options.channels) && options.channels.length > 0;
+  const explicitChannels = hasExplicitChannels
+    ? CHANNELS.filter((channel) => options.channels?.includes(channel))
+    : null;
+  const wantsFacebook = explicitChannels
+    ? explicitChannels.includes('facebook')
+    : facebookCrosspostEnabled();
+
+  // The owner-level OAuth grant is the source of truth. The legacy environment
+  // pair is still accepted by the adapter when no saved connection exists.
+  const persistedFacebook =
+    supabase && wantsFacebook
+      ? await resolvePersistedFacebookCredentials(supabase)
+      : null;
+
   const requestedChannels =
-    Array.isArray(options.channels) && options.channels.length > 0
-      ? CHANNELS.filter((channel) => options.channels?.includes(channel))
-      : defaultRequestedChannels(deps);
+    explicitChannels ??
+    defaultRequestedChannels(
+      deps,
+      Boolean(persistedFacebook) || isFacebookConfigured()
+    );
   const channelsToAttempt = selectChannels(
     previousState,
     { ...options, channels: requestedChannels },
@@ -1059,6 +1110,7 @@ export async function crosspostFlowItem(
                 uncertain: previousState.channels.facebook?.uncertain ?? false,
                 phase: previousState.channels.facebook?.phase ?? null,
               },
+              credentials: persistedFacebook,
             }
           ).catch((error): MetaPublishResult => ({
             ok: false,
@@ -1153,6 +1205,19 @@ export async function crosspostFlowItem(
       contentHash,
       finishedAt
     );
+
+    if (
+      supabase &&
+      !facebookResult.ok &&
+      !facebookResult.skipped &&
+      facebookResult.errorCode
+    ) {
+      await recordFacebookConnectionFailure(
+        supabase,
+        facebookResult.errorCode,
+        facebookResult.error
+      );
+    }
   }
 
   if (threadsResult) {
