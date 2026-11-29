@@ -178,19 +178,25 @@ includes the authoritative live total on a second line:
 The browser never supplies it. If no authoritative source is readable the
 event stays pending; the code never invents a number.
 
-The `Открыть храм` link is
-`https://t.me/Love_Temple_bot/temple?startapp=temple`, not the bot chat. The
-`/temple` segment is the BotFather direct-link short name: the public page
-`https://t.me/Love_Temple_bot/temple` resolves to
-`tg://resolve?domain=Love_Temple_bot&appname=temple` and shows **Open App**,
-which proves Telegram recognises the named Temple Mini App. The
-`startapp=temple` parameter is kept as well, and the same allowlist in
-`lib/telegram/miniAppRoutes.ts` that the Mini App shell uses resolves it to
-`/temple`, so the Temple screen opens directly even if the named app's
-configured entry URL is a different page. The link is built by
-`buildTelegramMiniAppDirectUrl`, which rejects an unsafe bot username, short
-name or path and falls back to the fixed documented route rather than the bot
-chat.
+The `Открыть храм` link is the Direct Mini App form
+`https://t.me/Love_Temple_bot/temple?startapp=temple`. The `/temple` segment is
+the BotFather direct-link short name and `startapp=temple` is resolved by the
+same allowlist in `lib/telegram/miniAppRoutes.ts` that the Mini App shell uses,
+so the Temple screen opens directly if the named app launches.
+
+The public `t.me` landing page must **not** be used as proof that the short
+name exists. It renders **Open App** and a
+`tg://resolve?domain=...&appname=<segment>` URL for any segment, including a
+deliberately bogus `definitelynotreal`. A previous version of this document
+treated **Open App** as proof; that inference was wrong. Whether `temple` is the
+registered, active short name for `@Love_Temple_bot`, and whether a mobile tap
+launches the app, can only be confirmed in BotFather and on a real Telegram
+client. See `docs/TEMPLE_MINI_APP_LINK_BLOCKER_2026-11-29.md`.
+
+The link is built by `buildTelegramMiniAppDirectUrl`, which rejects an unsafe
+bot username, short name or path and falls back to the fixed documented route
+rather than the bot chat. That only validates the string; it does not verify
+the BotFather configuration.
 
 The unit tests cover:
 
@@ -206,19 +212,25 @@ The public preview `https://t.me/s/heartandangel` was checked again on
 2026-11-29 without a bot token. The deployed publisher now uses the fixed copy
 and direct link: message `heartandangel/4347` (2026-11-29T07:05:55Z) contains
 `Всего сейчас — 70` and
-`https://t.me/Love_Temple_bot/temple?startapp=temple`. Historical posts
-`/4331` and `/4334`–`/4346` still retain the old `?profile` or bare bot link;
-the corrected output first appears in `/4347`.
+`https://t.me/Love_Temple_bot/temple?startapp=temple`. Newer messages
+`/4348` (2026-11-29T14:51:30Z) and `/4349` (2026-11-29T15:35:13Z) were published
+after PR #224 merged and contain the same link. Historical posts `/4331` and
+`/4334`–`/4346` still retain the old `?profile` or bare bot link; the corrected
+output first appears in `/4347`.
 
-The direct link's public page
-`https://t.me/Love_Temple_bot/temple?startapp=temple` resolves to
-`tg://resolve?domain=Love_Temple_bot&appname=temple&startapp=temple` and shows
-**Open App**. That proves Telegram recognises the BotFather short name `temple`
-and that the `startapp` parameter is carried into the Mini App launch. The
-repository source that builds this link is commit `07f41634`
-(2026-11-28 17:49 UTC), an ancestor of the current `main` (`0d19c5e`). The
-production deployment SHA is not exposed by public endpoints; the `/4347`
-publication timestamp after that merge is the deployment evidence.
+The public preview renders `Открыть храм` as an anchor with the T.me href, which
+is the `text_link` shape. The Bot API entity enum cannot be read back without a
+token, so this is inferred from the rendered message, not from `getUpdates`.
+
+The direct link's public page resolves to the same generic
+`tg://resolve?domain=Love_Temple_bot&appname=temple&startapp=temple` for
+`temple` and for a bogus segment such as `definitelynotreal`; it therefore does
+not prove that the short name is registered or that the mobile client launches
+the app. The previous claim that it did was incorrect. The repository source
+that builds this link is commit `07f41634` (2026-11-28 17:49 UTC), an ancestor
+of the current `main` (`0d19c5e`), but the real mobile launch remains
+unverified and is currently blocked on BotFather/device access. See
+`docs/TEMPLE_MINI_APP_LINK_BLOCKER_2026-11-29.md`.
 
 The repository work verifies the code paths with unit/integration tests and a
 production build. A real production E2E run on a phone was **not** executed in

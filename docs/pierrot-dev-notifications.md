@@ -106,10 +106,11 @@ the repository runner. Do not print secret values.
 
    The `Открыть храм` link must be
    `https://t.me/Love_Temple_bot/temple?startapp=temple` and must open `/temple`
-   inside the Telegram Mini App, not the bot chat. The public page
-   `https://t.me/Love_Temple_bot/temple` resolves to
-   `tg://resolve?domain=Love_Temple_bot&appname=temple` and shows **Open App**;
-   this was checked on 2026-11-28 without a bot token.
+   inside the Telegram Mini App, not the bot chat. Do **not** use the public
+   `t.me` page or its **Open App** button as proof: the page renders the same
+   action for a bogus short name such as `definitelynotreal`. Only a real tap in
+   a signed-in Telegram client, plus the BotFather short-name check, counts. See
+   `docs/TEMPLE_MINI_APP_LINK_BLOCKER_2026-11-29.md`.
 
 ## Production observation (public channel, no secrets)
 
@@ -124,18 +125,22 @@ The public preview `https://t.me/s/heartandangel` was checked again on
 <a href="https://t.me/Love_Temple_bot/temple?startapp=temple">Открыть храм</a>
 ```
 
-Earlier heart posts from 2026-11-26 through 2026-11-28 (for example
-`/4331`, `/4334`–`/4346`) still show the historical copy without the total and
-the old `https://t.me/Love_Temple_bot?profile` (or bare bot) link. Those are
+Messages `/4348` (2026-11-29T14:51:30Z) and `/4349` (2026-11-29T15:35:13Z) were
+published after PR #224 merged and contain the same link. Earlier heart posts
+from 2026-11-26 through 2026-11-28 (for example `/4331`, `/4334`–`/4346`) still
+show the historical copy without the total and the old
+`https://t.me/Love_Temple_bot?profile` (or bare bot) link. Those are
 already-published messages, not the current publisher; the corrected copy and
 link first appear in `/4347`.
 
-The direct link's public page
+The public preview renders the human label as an anchor, i.e. the `text_link`
+shape. The public landing page
 `https://t.me/Love_Temple_bot/temple?startapp=temple` resolves to
-`tg://resolve?domain=Love_Temple_bot&appname=temple&startapp=temple` and shows
-**Open App**, so Telegram recognises the BotFather short name `temple` and
-carries the `startapp` parameter. The runner cannot perform the final tap on a
-phone; that owner-interactive check remains in the section below.
+`tg://resolve?domain=Love_Temple_bot&appname=temple&startapp=temple`, but the
+same page also resolves a deliberately bogus `definitelynotreal` segment. It
+therefore does not prove that the BotFather short name `temple` exists. The
+runner cannot perform the final tap on a phone; that owner-interactive check
+remains in the section below and is currently a blocker.
 
 The dev-completion path is a private owner DM, so there is no public equivalent
 to inspect. Repository logs and artifacts do not contain production Telegram
@@ -150,5 +155,7 @@ succeeded.
 2. Re-send the same completion payload. Confirm no second DM.
 3. Claim one heart. Confirm the new channel post shows both the exact copy and
    a total equal to the current authoritative count, and that `Открыть храм`
-   opens the named Temple Mini App. A direct check of the named app is
-   `https://t.me/Love_Temple_bot/temple` (public page shows **Open App**).
+   opens the named Temple Mini App on a real phone. Record the device, Telegram
+   version, exact href, `start_param` and final screen. Do not use the public
+   **Open App** page as a substitute for the tap. If this fails, confirm the
+   exact app short name and enabled state in BotFather before changing code.

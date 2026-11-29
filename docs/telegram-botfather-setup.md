@@ -22,10 +22,14 @@ Bot: **`@PierrotAi_bot`**
 | Main Mini App target URL | Owner-controlled BotFather value. It may be `/flow` (Flow-first) or `/lobby` (Lobby-first); both routes are supported. |
 | Webhook                  | Out of scope. Do not change it while working on the Mini App shell.                                                    |
 
-The public `t.me` preview was checked without a bot token. It proves that the
-direct-link short name and `startapp` routes exist; it cannot prove what the
-installed Telegram client renders after opening. See
-`docs/flow-main-mini-app-audit.md` for the verification matrix.
+The public `t.me` preview was checked without a bot token. It does **not** prove
+that a direct-link short name exists: the landing page renders **Open App** and
+a `tg://resolve?domain=...&appname=<segment>` URL for any segment, including a
+bogus one such as `definitelynotreal`. It also cannot prove what the installed
+Telegram client renders after opening. Only BotFather and a real device tap can
+confirm the short name and launch. See `docs/flow-main-mini-app-audit.md` for
+the verification matrix and `docs/TEMPLE_MINI_APP_LINK_BLOCKER_2026-11-29.md`
+for the evidence that invalidated the previous **Open App** inference.
 
 ## 2. Read-only diagnostics
 

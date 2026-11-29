@@ -19,13 +19,17 @@ export const VIGIL_CHANNEL_APP_SHORT_NAME = DEFAULT_TEMPLE_APP_SHORT_NAME;
  * The channel link must open the Temple screen inside the Telegram Mini App,
  * not the bot chat.
  *
- * The public `https://t.me/Love_Temple_bot/temple` page resolves to
- * `tg://resolve?domain=Love_Temple_bot&appname=temple`,
- * i.e. Telegram recognises a named Mini App with the short name `temple`.
- * That direct link is used instead of relying only on the Main Mini App
- * (`?startapp=...`), which is not guaranteed to be configured for this bot.
+ * The direct-link format is the intended one. The public
+ * `https://t.me/Love_Temple_bot/temple` page does **not** prove that `temple`
+ * is a registered BotFather short name: it renders the same generic
+ * `Open App` / `tg://resolve?...&appname=<segment>` action for any segment,
+ * including a bogus one. The actual short name, enabled state and mobile
+ * launch must be confirmed in BotFather and with a real Telegram client.
+ * See `docs/TEMPLE_MINI_APP_LINK_BLOCKER_2026-11-29.md`.
+ *
  * The `startapp=temple` parameter is kept so the shared allowlist in
- * `lib/telegram/miniAppRoutes.ts` still resolves `/temple` inside the app.
+ * `lib/telegram/miniAppRoutes.ts` resolves `/temple` inside the app once it
+ * launches.
  */
 export const VIGIL_CHANNEL_DESTINATION = `https://t.me/${DEFAULT_TEMPLE_BOT_USERNAME}/${DEFAULT_TEMPLE_APP_SHORT_NAME}?startapp=${DEFAULT_TEMPLE_APP_SHORT_NAME}`;
 
