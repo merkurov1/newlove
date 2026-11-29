@@ -137,6 +137,11 @@ export type EditorialValidationSummary = {
   fingerprint: string;
   bodyHash: string;
   violations: EditorialValidationViolation[];
+  /**
+   * Non-blocking editorial notes (for example a missing format label). Owner
+   * approval is authoritative for these preferences.
+   */
+  warnings?: EditorialValidationViolation[];
 };
 
 export type EditorialDraft = {

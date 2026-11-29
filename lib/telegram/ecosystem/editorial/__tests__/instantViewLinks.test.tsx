@@ -29,16 +29,16 @@ function flowDraft() {
 
 describe('Flow Instant View links', () => {
   it('wraps a canonical public Flow URL when a server hash is configured', () => {
-    expect(resolveEditorialReviewHref(FLOW_URL, ENV)).toBe(IV_URL);
+    expect(resolveEditorialReviewHref(FLOW_URL, undefined, ENV)).toBe(IV_URL);
   });
 
   it('keeps an external URL as an ordinary safe link', () => {
-    expect(resolveEditorialReviewHref('https://example.com/news', ENV)).toBe(
+    expect(resolveEditorialReviewHref('https://example.com/news', undefined, ENV)).toBe(
       'https://example.com/news'
     );
     expect(
       renderInlineTelegramHtml('[External](https://example.com/news)', {
-        resolveHref: (url) => resolveEditorialReviewHref(url, ENV),
+        resolveHref: (url, context) => resolveEditorialReviewHref(url, context, ENV),
       })
     ).toBe('<a href="https://example.com/news">External</a>');
   });
@@ -46,13 +46,13 @@ describe('Flow Instant View links', () => {
   it('does not wrap Journal or other non-Flow canonical URLs', () => {
     const journal = 'https://www.merkurov.love/journal/issue-1';
 
-    expect(resolveEditorialReviewHref(journal, ENV)).toBe(journal);
+    expect(resolveEditorialReviewHref(journal, undefined, ENV)).toBe(journal);
   });
 
   it('falls back to the canonical URL when the hash is missing or invalid', () => {
-    expect(resolveEditorialReviewHref(FLOW_URL, {})).toBe(FLOW_URL);
+    expect(resolveEditorialReviewHref(FLOW_URL, undefined, {})).toBe(FLOW_URL);
     expect(
-      resolveEditorialReviewHref(FLOW_URL, {
+      resolveEditorialReviewHref(FLOW_URL, undefined, {
         TELEGRAM_INSTANT_VIEW_TEMPLATE_HASH: 'not-a-hash',
       })
     ).toBe(FLOW_URL);
@@ -61,7 +61,7 @@ describe('Flow Instant View links', () => {
   it('puts the IV wrapper only in the server-delivered review message', () => {
     const draft = flowDraft();
     const serverParts = buildEditorialReviewMessages(draft, {
-      resolveHref: (url) => resolveEditorialReviewHref(url, ENV),
+      resolveHref: (url, context) => resolveEditorialReviewHref(url, context, ENV),
     });
     const serverText = serverParts.join('\n').replace(/&amp;/g, '&');
     const adminHtml = renderEditorialBlocksHtml(buildEditorialReviewBlocks(draft));

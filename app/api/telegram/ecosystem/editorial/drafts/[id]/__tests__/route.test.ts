@@ -167,17 +167,35 @@ describe('POST /api/telegram/ecosystem/editorial/drafts/[id]', () => {
     });
   });
 
-  it('passes an edited body through server validation', async () => {
-    await POST(request({ action: 'edit', body: 'Новый проверенный текст.' }), context());
+  it('passes an edited body and version guard through server validation', async () => {
+    await POST(
+      request({
+        action: 'edit',
+        body: 'Новый проверенный текст.',
+        expectedBodyHash: 'a1b2c3d4e5f60789',
+      }),
+      context()
+    );
 
     expect(service.reviewStoredDraft).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({
         action: 'edit',
         editedBody: 'Новый проверенный текст.',
+        expectedBodyHash: 'a1b2c3d4e5f60789',
         ownerId: 42,
       })
     );
+  });
+
+  it('rejects a malformed version guard before touching storage', async () => {
+    const response = await POST(
+      request({ action: 'approve', expectedBodyHash: 'not-a-hash' }),
+      context()
+    );
+
+    expect(response.status).toBe(400);
+    expect(service.reviewStoredDraft).not.toHaveBeenCalled();
   });
 
   it('returns 422 and the violations when validation blocks a change', async () => {

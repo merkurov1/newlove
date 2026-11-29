@@ -6,10 +6,13 @@
  * server-derived Telegram sender with the server-configured owner id.
  *
  * Approve records approval. It does not publish, enqueue or call Telegram.
+ * Editorial preferences (format label, signature, minimum length, link count)
+ * are non-blocking warnings on this path; the owner's explicit decision is
+ * authoritative. Technical, provenance and security blockers stay hard.
  */
 
 import { hashFingerprint } from './fingerprint';
-import { validateDraft } from './verify';
+import { validateDraftForApproval } from './verify';
 import type {
   EditorialDraft,
   EditorialEvent,
@@ -96,6 +99,8 @@ export type EditorialReviewInput = {
   editedBody?: string;
   reason?: string;
   delayedUntil?: string;
+  /** Optional version guard supplied by a client that rendered a draft version. */
+  expectedBodyHash?: string;
 };
 
 export type EditorialReviewFailure = {
@@ -165,7 +170,7 @@ function sameBody(left: string, right: string): boolean {
 }
 
 function validateCurrent(input: EditorialReviewInput) {
-  return validateDraft({
+  return validateDraftForApproval({
     id: input.draft.id,
     channelKey: input.draft.channelKey,
     format: input.draft.format,
@@ -175,6 +180,7 @@ function validateCurrent(input: EditorialReviewInput) {
     recentDrafts: input.recentDrafts.filter((draft) => draft.id !== input.draft.id),
     manualCovered: input.manualCovered,
     now: input.now,
+    expectedBodyHash: input.expectedBodyHash,
   });
 }
 
@@ -224,11 +230,20 @@ export function applyEditorialReview(input: EditorialReviewInput): EditorialRevi
       });
     }
 
-    const validation = validateCurrent(input);
+    // The stored body is authoritative. A restored or manually-corrected body
+    // can legitimately arrive with a stale hash recorded by the earlier
+    // version. Recompute the canonical hash from the exact body before
+    // validating; the body itself is never rewritten here.
+    const canonicalBodyHash = hashFingerprint(input.draft.body);
+    const hashReconciled = input.draft.bodyHash !== canonicalBodyHash;
+    const baseDraft: EditorialDraft = hashReconciled
+      ? { ...input.draft, bodyHash: canonicalBodyHash, fingerprint: canonicalBodyHash }
+      : input.draft;
+    const validation = validateCurrent({ ...input, draft: baseDraft });
 
     if (!validation.ok) {
       const blockedDraft: EditorialDraft = {
-        ...input.draft,
+        ...baseDraft,
         status: 'draft',
         approvedBy: null,
         approvedAt: null,
@@ -236,11 +251,22 @@ export function applyEditorialReview(input: EditorialReviewInput): EditorialRevi
         validation,
         updatedAt: input.now,
       };
+      const primaryCode = validation.violations[0]?.code;
 
       return failure({
         draft: blockedDraft,
-        code: 'validation_failed',
-        message: 'Draft failed deterministic validation and cannot be approved.',
+        code:
+          primaryCode && ['empty_body', 'invalid_channel', 'stale_version'].includes(primaryCode)
+            ? primaryCode
+            : 'validation_failed',
+        message:
+          primaryCode === 'empty_body'
+            ? 'Draft body is empty and cannot be approved.'
+            : primaryCode === 'invalid_channel'
+              ? 'Draft targets a channel that is not configured for editorial review.'
+              : primaryCode === 'stale_version'
+                ? 'The stored draft changed after the reviewed version.'
+                : 'Draft failed deterministic validation and cannot be approved.',
         journal: journalEntry({
           draft: blockedDraft,
           action: 'validation_blocked',
@@ -248,13 +274,18 @@ export function applyEditorialReview(input: EditorialReviewInput): EditorialRevi
           actorTelegramId,
           now: input.now,
           reason: 'approve_validation_failed',
-          metadata: { violations: validation.violations },
+          metadata: {
+            violations: validation.violations,
+            warnings: validation.warnings ?? [],
+            body_hash_reconciled: hashReconciled,
+            ...(hashReconciled ? { previous_body_hash: input.draft.bodyHash } : {}),
+          },
         }),
       });
     }
 
     const approved: EditorialDraft = {
-      ...input.draft,
+      ...baseDraft,
       status: 'approved',
       approvedBy: actorTelegramId,
       approvedAt: input.draft.approvedAt ?? input.now,
@@ -278,6 +309,11 @@ export function applyEditorialReview(input: EditorialReviewInput): EditorialRevi
           // Approval is not publication. This flag is part of the journal so a
           // later audit can prove Stage 2 never posted.
           published: false,
+          publicSend: false,
+          body_hash_reconciled: hashReconciled,
+          ...(hashReconciled ? { previous_body_hash: input.draft.bodyHash } : {}),
+          canonical_body_hash: canonicalBodyHash,
+          warnings: validation.warnings ?? [],
         },
       }),
       published: false,
@@ -304,7 +340,19 @@ export function applyEditorialReview(input: EditorialReviewInput): EditorialRevi
       });
     }
 
-    const validation = validateDraft({
+    if (
+      typeof input.expectedBodyHash === 'string' &&
+      input.expectedBodyHash.trim() &&
+      input.expectedBodyHash.trim().toLowerCase() !== hashFingerprint(input.draft.body)
+    ) {
+      return failure({
+        draft: input.draft,
+        code: 'stale_version',
+        message: 'The stored draft changed after the version that was reviewed.',
+      });
+    }
+
+    const validation = validateDraftForApproval({
       id: input.draft.id,
       channelKey: input.draft.channelKey,
       format: input.draft.format,

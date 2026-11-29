@@ -40,13 +40,29 @@ export type EditorialContent = {
   signature: string;
 };
 
+export type EditorialHrefContext = {
+  /** Format of the content being rendered. */
+  format?: EditorialFormat;
+  /** Block that owns the link, so a resolver can apply format-specific rules. */
+  kind: 'inline' | 'heading' | 'paragraph' | 'bullets' | 'quote' | 'meta' | 'material';
+  /** Item type carried by the body (for example `article` or `video`). */
+  meta?: string;
+  /** Human-visible label of the link, when one is rendered. */
+  label?: string;
+};
+
 export type EditorialRenderOptions = {
+  /** Format of the content being rendered. */
+  format?: EditorialFormat;
   /**
    * Maps a safe canonical URL to the URL placed in the href. The server uses
    * this to add a Flow Instant View wrapper; the admin preview keeps the
    * canonical URL so the server-only template hash never reaches the browser.
+   *
+   * The context lets the server apply the digest-specific Instant View rule
+   * without changing how ordinary links are rendered.
    */
-  resolveHref?: (url: string) => string;
+  resolveHref?: (url: string, context: EditorialHrefContext) => string;
 };
 
 const SAFE_PROTOCOLS = new Set(['http:', 'https:']);
@@ -99,7 +115,11 @@ export function safeTelegramHref(raw: unknown): string | null {
   }
 }
 
-function resolvedHref(raw: string, options: EditorialRenderOptions): string | null {
+function resolvedHref(
+  raw: string,
+  options: EditorialRenderOptions,
+  context: EditorialHrefContext
+): string | null {
   const direct = safeTelegramHref(raw);
 
   if (!direct) return null;
@@ -107,7 +127,7 @@ function resolvedHref(raw: string, options: EditorialRenderOptions): string | nu
   if (!options.resolveHref) return direct;
 
   try {
-    const resolved = safeTelegramHref(options.resolveHref(direct));
+    const resolved = safeTelegramHref(options.resolveHref(direct, context));
 
     return resolved ?? direct;
   } catch {
@@ -151,7 +171,8 @@ function inlineEmphasis(value: string): string {
  */
 export function renderInlineTelegramHtml(
   text: string,
-  options: EditorialRenderOptions = {}
+  options: EditorialRenderOptions = {},
+  context: EditorialHrefContext = { kind: 'inline' }
 ): string {
   if (!text) return '';
 
@@ -174,7 +195,7 @@ export function renderInlineTelegramHtml(
   value = value.replace(
     /\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/giu,
     (match, label: string, url: string) => {
-      const href = resolvedHref(url, options);
+      const href = resolvedHref(url, options, { ...context, label });
 
       if (!href) return match;
 
@@ -187,7 +208,7 @@ export function renderInlineTelegramHtml(
   value = value.replace(/https?:\/\/[^\s<>"')\]]+/giu, (match) => {
     const url = match.replace(TRAILING_PUNCTUATION, '');
     const suffix = match.slice(url.length);
-    const href = resolvedHref(url, options);
+    const href = resolvedHref(url, options, { ...context, label: undefined });
 
     if (!href) return match;
 
@@ -215,12 +236,20 @@ function renderMaterial(
   options: EditorialRenderOptions
 ): string {
   const title = inlineEmphasis(block.title);
-  const href = block.link ? resolvedHref(block.link.url, options) : null;
+  const context: EditorialHrefContext = {
+    format: options.format,
+    kind: 'material',
+    ...(block.meta ? { meta: block.meta } : {}),
+    label: block.title,
+  };
+  const href = block.link ? resolvedHref(block.link.url, options, context) : null;
   const titleHtml = href
     ? `<a href="${escapeTelegramAttribute(href)}"><b>${title}</b></a>`
     : `<b>${title}</b>`;
   const metaHtml = block.meta ? ` <i>· ${inlineEmphasis(block.meta)}</i>` : '';
-  const textHtml = block.text ? `\n${renderInlineTelegramHtml(block.text, options)}` : '';
+  const textHtml = block.text
+    ? `\n${renderInlineTelegramHtml(block.text, options, { ...context, label: undefined })}`
+    : '';
 
   return `${titleHtml}${metaHtml}${textHtml}`;
 }
@@ -230,19 +259,36 @@ export function renderEditorialBlockHtml(
   options: EditorialRenderOptions = {}
 ): string {
   if (block.kind === 'heading') {
-    return `<b>${renderInlineTelegramHtml(block.text, options)}</b>`;
+    return `<b>${renderInlineTelegramHtml(block.text, options, {
+      format: options.format,
+      kind: 'heading',
+    })}</b>`;
   }
 
   if (block.kind === 'paragraph') {
-    return renderInlineTelegramHtml(block.text, options);
+    return renderInlineTelegramHtml(block.text, options, {
+      format: options.format,
+      kind: 'paragraph',
+    });
   }
 
   if (block.kind === 'bullets') {
-    return block.items.map((item) => `• ${renderInlineTelegramHtml(item, options)}`).join('\n');
+    return block.items
+      .map(
+        (item) =>
+          `• ${renderInlineTelegramHtml(item, options, {
+            format: options.format,
+            kind: 'bullets',
+          })}`
+      )
+      .join('\n');
   }
 
   if (block.kind === 'quote') {
-    return `<blockquote>${renderInlineTelegramHtml(block.text, options)}</blockquote>`;
+    return `<blockquote>${renderInlineTelegramHtml(block.text, options, {
+      format: options.format,
+      kind: 'quote',
+    })}</blockquote>`;
   }
 
   if (block.kind === 'divider') {
@@ -250,7 +296,10 @@ export function renderEditorialBlockHtml(
   }
 
   if (block.kind === 'meta' || block.kind === 'signature') {
-    return `<i>${renderInlineTelegramHtml(block.text, options)}</i>`;
+    return `<i>${renderInlineTelegramHtml(block.text, options, {
+      format: options.format,
+      kind: 'meta',
+    })}</i>`;
   }
 
   return renderMaterial(block, options);

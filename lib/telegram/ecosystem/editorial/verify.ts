@@ -1,7 +1,7 @@
 /**
  * Deterministic draft validation.
  *
- * A draft is blocked unless every rule passes:
+ * A generated draft is blocked unless every rule passes:
  *   - format label and signature;
  *   - length limits;
  *   - every number exists in the source payload;
@@ -10,6 +10,14 @@
  *   - source events exist in the supplied payload and match the channel;
  *   - no source event is manually covered;
  *   - the text fingerprint was not used in the last 14 days.
+ *
+ * The owner review gate (approval and owner edit) is deliberately narrower
+ * than generation-time validation. Format labels, signatures, minimum body
+ * length and link-count caps are editorial preferences, not technical
+ * requirements, so explicit owner action reports them as non-blocking
+ * warnings. Hard blockers stay hard: empty body, wrong target channel, stale
+ * version/hash, oversized payload, unverified provenance, disallowed links,
+ * security/policy patterns, manual covering and recent duplicates.
  *
  * There is no model in this path and no network call. The same draft and the
  * same context always produce the same verdict.
@@ -22,6 +30,7 @@ import {
   hashFingerprint,
 } from './fingerprint';
 import { FORMAT_LABELS, PIERROT_SIGNATURE } from './compose';
+import { EDITORIAL_CHANNEL_KEY } from './types';
 import type {
   EditorialEvent,
   EditorialFormat,
@@ -108,6 +117,30 @@ export const FORBIDDEN_PATTERNS: ReadonlyArray<{ code: string; pattern: RegExp; 
     },
   ];
 
+export type DraftValidationMode = 'strict' | 'approval';
+
+type DraftValidationRules = {
+  enforceFormatLabel: boolean;
+  enforceSignature: boolean;
+  enforceMinimumLength: boolean;
+  enforceLinkCount: boolean;
+};
+
+const STRICT_RULES: DraftValidationRules = {
+  enforceFormatLabel: true,
+  enforceSignature: true,
+  enforceMinimumLength: true,
+  enforceLinkCount: true,
+};
+
+/** Only editorial-style rules are relaxed. Technical and safety rules remain. */
+const APPROVAL_RULES: DraftValidationRules = {
+  enforceFormatLabel: false,
+  enforceSignature: false,
+  enforceMinimumLength: false,
+  enforceLinkCount: false,
+};
+
 export type DraftValidationInput = {
   id?: string;
   channelKey: string;
@@ -121,6 +154,12 @@ export type DraftValidationInput = {
   allowedHosts?: readonly string[];
   duplicateWindowDays?: number;
   similarityThreshold?: number;
+  /**
+   * Optional version guard. When supplied (for example by the workspace after
+   * rendering a specific version), approval is rejected unless it matches the
+   * canonical hash of the stored body.
+   */
+  expectedBodyHash?: string;
 };
 
 export function normalizeNumberToken(value: string): string | null {
@@ -276,7 +315,7 @@ function findSignatureViolation(body: string): EditorialValidationViolation | nu
   return null;
 }
 
-function findLengthViolation(
+function findMinimumLengthViolation(
   body: string,
   format: EditorialFormat
 ): EditorialValidationViolation | null {
@@ -290,6 +329,15 @@ function findLengthViolation(
     };
   }
 
+  return null;
+}
+
+function findMaximumLengthViolation(
+  body: string,
+  format: EditorialFormat
+): EditorialValidationViolation | null {
+  const limit = FORMAT_LIMITS[format];
+
   if (body.length > limit.max) {
     return {
       code: 'too_long',
@@ -299,6 +347,40 @@ function findLengthViolation(
   }
 
   return null;
+}
+
+function findEmptyBodyViolation(body: string): EditorialValidationViolation | null {
+  if (body.trim()) return null;
+
+  return {
+    code: 'empty_body',
+    message: 'Draft body is empty and cannot be approved.',
+  };
+}
+
+function findChannelViolation(channelKey: string): EditorialValidationViolation | null {
+  if (channelKey === EDITORIAL_CHANNEL_KEY) return null;
+
+  return {
+    code: 'invalid_channel',
+    message: 'Draft targets a channel that is not configured for editorial review.',
+    detail: channelKey,
+  };
+}
+
+function findStaleVersionViolation(
+  bodyHash: string,
+  expectedBodyHash: string | undefined
+): EditorialValidationViolation | null {
+  if (typeof expectedBodyHash !== 'string' || !expectedBodyHash.trim()) return null;
+
+  if (expectedBodyHash.trim().toLowerCase() === bodyHash.toLowerCase()) return null;
+
+  return {
+    code: 'stale_version',
+    message: 'The stored draft changed after the version that was reviewed.',
+    detail: `expected=${expectedBodyHash.trim()} current=${bodyHash}`,
+  };
 }
 
 function findNumberViolations(
@@ -321,8 +403,7 @@ function findNumberViolations(
 
 function findUrlViolations(
   body: string,
-  allowedHosts: readonly string[],
-  maxLinks: number
+  allowedHosts: readonly string[]
 ): EditorialValidationViolation[] {
   const urls = extractUrls(body);
   const violations: EditorialValidationViolation[] = [];
@@ -344,15 +425,22 @@ function findUrlViolations(
     });
   }
 
-  if (urls.length > maxLinks) {
-    violations.push({
-      code: 'too_many_links',
-      message: 'Draft contains more links than the format permits.',
-      detail: `${urls.length} > ${maxLinks}`,
-    });
-  }
-
   return violations;
+}
+
+function findLinkCountViolation(
+  body: string,
+  maxLinks: number
+): EditorialValidationViolation | null {
+  const count = extractUrls(body).length;
+
+  if (count <= maxLinks) return null;
+
+  return {
+    code: 'too_many_links',
+    message: 'Draft contains more links than the format permits.',
+    detail: `${count} > ${maxLinks}`,
+  };
 }
 
 function findForbiddenViolations(body: string): EditorialValidationViolation[] {
@@ -459,30 +547,78 @@ function findDuplicateViolation(
  * Pure validator. The violation order is fixed so two runs produce byte-equal
  * evidence.
  */
-export function validateDraft(input: DraftValidationInput): EditorialValidationSummary {
-  const fingerprint = hashFingerprint(input.body);
-  const bodyHash = hashFingerprint(input.body);
+function runValidation(
+  input: DraftValidationInput,
+  rules: DraftValidationRules
+): EditorialValidationSummary {
+  const body = typeof input.body === 'string' ? input.body : '';
+  const fingerprint = hashFingerprint(body);
+  const bodyHash = fingerprint;
   const violations: EditorialValidationViolation[] = [];
-  const formatViolation = findFormatLabelViolation(input.body, input.format);
-  const signatureViolation = findSignatureViolation(input.body);
-  const lengthViolation = findLengthViolation(input.body, input.format);
+  const warnings: EditorialValidationViolation[] = [];
 
-  if (formatViolation) violations.push(formatViolation);
-  if (signatureViolation) violations.push(signatureViolation);
-  if (lengthViolation) violations.push(lengthViolation);
+  const emptyViolation = findEmptyBodyViolation(body);
+  const channelViolation = findChannelViolation(input.channelKey);
+  const staleViolation = findStaleVersionViolation(bodyHash, input.expectedBodyHash);
+
+  if (channelViolation) violations.push(channelViolation);
+  if (staleViolation) violations.push(staleViolation);
+
+  // An empty body is the only blocker worth reporting. Adding style warnings
+  // for missing labels or length would obscure the actual technical failure.
+  if (emptyViolation) {
+    violations.unshift(emptyViolation);
+
+    return {
+      ok: false,
+      checkedAt: input.now,
+      fingerprint,
+      bodyHash,
+      violations,
+      warnings,
+    };
+  }
+
+  const formatViolation = findFormatLabelViolation(body, input.format);
+  const signatureViolation = findSignatureViolation(body);
+  const minimumViolation = findMinimumLengthViolation(body, input.format);
+  const maximumViolation = findMaximumLengthViolation(body, input.format);
+
+  if (rules.enforceFormatLabel && formatViolation) {
+    violations.push(formatViolation);
+  } else if (formatViolation) {
+    warnings.push(formatViolation);
+  }
+
+  if (rules.enforceSignature && signatureViolation) {
+    violations.push(signatureViolation);
+  } else if (signatureViolation) {
+    warnings.push(signatureViolation);
+  }
+
+  if (rules.enforceMinimumLength && minimumViolation) {
+    violations.push(minimumViolation);
+  } else if (minimumViolation) {
+    warnings.push(minimumViolation);
+  }
+
+  if (maximumViolation) violations.push(maximumViolation);
 
   const sourceKeySet = new Set(input.sourceKeys);
   const sourceEvents = input.events.filter((event) => sourceKeySet.has(event.identityKey));
 
-  violations.push(...findNumberViolations(input.body, sourceEvents));
-  violations.push(
-    ...findUrlViolations(
-      input.body,
-      input.allowedHosts ?? DEFAULT_ALLOWED_HOSTS,
-      FORMAT_LIMITS[input.format].maxLinks
-    )
-  );
-  violations.push(...findForbiddenViolations(input.body));
+  violations.push(...findNumberViolations(body, sourceEvents));
+  violations.push(...findUrlViolations(body, input.allowedHosts ?? DEFAULT_ALLOWED_HOSTS));
+
+  const linkCountViolation = findLinkCountViolation(body, FORMAT_LIMITS[input.format].maxLinks);
+
+  if (rules.enforceLinkCount && linkCountViolation) {
+    violations.push(linkCountViolation);
+  } else if (linkCountViolation) {
+    warnings.push(linkCountViolation);
+  }
+
+  violations.push(...findForbiddenViolations(body));
   violations.push(...findProvenanceViolations(input));
   violations.push(...findManualCoveredViolations(input));
 
@@ -496,5 +632,23 @@ export function validateDraft(input: DraftValidationInput): EditorialValidationS
     fingerprint,
     bodyHash,
     violations,
+    ...(warnings.length > 0 ? { warnings } : {}),
   };
+}
+
+/**
+ * Generation-time validation. Keeps the full editorial bar so newly composed
+ * drafts stay consistent with their templates.
+ */
+export function validateDraft(input: DraftValidationInput): EditorialValidationSummary {
+  return runValidation(input, STRICT_RULES);
+}
+
+/**
+ * Owner approval gate. Editorial labels and short bodies do not block an
+ * explicit owner decision; they are returned as warnings. Every technical,
+ * provenance, delivery and security check remains active.
+ */
+export function validateDraftForApproval(input: DraftValidationInput): EditorialValidationSummary {
+  return runValidation(input, APPROVAL_RULES);
 }

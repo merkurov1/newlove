@@ -23,6 +23,7 @@ import {
   type EditorialRunSources,
   type EditorialSettings,
   type EditorialValidationSummary,
+  type EditorialValidationViolation,
   type ManualCoveredEvent,
 } from './types';
 
@@ -62,14 +63,9 @@ function stringArray(value: unknown): string[] {
     : [];
 }
 
-function validationSummary(value: unknown): EditorialValidationSummary {
-  if (!value || typeof value !== 'object') {
-    return { ok: false, checkedAt: '', fingerprint: '', bodyHash: '', violations: [] };
-  }
-
-  const row = value as Row;
-  const violations = Array.isArray(row.violations)
-    ? row.violations
+function violationList(value: unknown): EditorialValidationViolation[] {
+  return Array.isArray(value)
+    ? value
         .filter((entry): entry is Row => Boolean(entry) && typeof entry === 'object')
         .map((entry) => ({
           code: text(entry.code),
@@ -77,6 +73,16 @@ function validationSummary(value: unknown): EditorialValidationSummary {
           ...(typeof entry.detail === 'string' ? { detail: entry.detail } : {}),
         }))
     : [];
+}
+
+function validationSummary(value: unknown): EditorialValidationSummary {
+  if (!value || typeof value !== 'object') {
+    return { ok: false, checkedAt: '', fingerprint: '', bodyHash: '', violations: [] };
+  }
+
+  const row = value as Row;
+  const violations = violationList(row.violations);
+  const warnings = violationList(row.warnings);
 
   return {
     ok: row.ok === true,
@@ -84,6 +90,7 @@ function validationSummary(value: unknown): EditorialValidationSummary {
     fingerprint: text(row.fingerprint),
     bodyHash: text(row.bodyHash),
     violations,
+    ...(warnings.length > 0 ? { warnings } : {}),
   };
 }
 

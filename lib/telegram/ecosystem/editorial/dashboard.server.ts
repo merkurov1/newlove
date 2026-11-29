@@ -10,7 +10,7 @@ import { randomUUID } from 'crypto';
 
 import { assertServerOnly } from '@/lib/serverOnly';
 import type { EditorialRepository } from './repository';
-import { toRecentDraft } from './service.server';
+import { canonicalizeDraftHashes, toRecentDraft } from './service.server';
 import { runEditorialPipeline } from './pipeline';
 import {
   DEFAULT_EDITORIAL_SETTINGS,
@@ -176,7 +176,7 @@ export async function loadEditorialDashboardSnapshot(
       settings,
       lastRun,
       activeRun: activeRunIsFresh ? activeRun : null,
-      drafts: drafts.slice(0, DRAFT_DISPLAY_LIMIT),
+      drafts: drafts.slice(0, DRAFT_DISPLAY_LIMIT).map(canonicalizeDraftHashes),
       journal: newestJournal(journal),
       sources: sourceStates(events, lastRun),
       formats: formatStates({

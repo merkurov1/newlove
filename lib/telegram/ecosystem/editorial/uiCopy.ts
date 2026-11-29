@@ -150,6 +150,18 @@ const SKIP_REASONS: Record<string, Bilingual> = {
     ru: 'в тексте нет обязательной метки формата',
     en: 'the required format label is missing',
   },
+  empty_body: {
+    ru: 'текст пустой',
+    en: 'the body is empty',
+  },
+  invalid_channel: {
+    ru: 'недопустимый канал назначения',
+    en: 'the target channel is not allowed',
+  },
+  stale_version: {
+    ru: 'версия черновика изменилась после проверки',
+    en: 'the draft changed after the reviewed version',
+  },
   signature_missing: {
     ru: 'нет подписи Пьеро',
     en: 'the Pierrot signature is missing',
@@ -406,6 +418,7 @@ export function copy(lang: EditorialLang) {
     blockedTitle: ru ? 'Заблокированные форматы' : 'Blocked formats',
     skippedTitle: ru ? 'Пропущенные причины' : 'Skip reasons',
     violations: ru ? 'Нарушения проверки' : 'Validation violations',
+    approvalWarnings: ru ? 'Некритичные замечания' : 'Non-blocking notes',
     draftsCreated: ru ? 'Создано черновиков' : 'Drafts created',
     notPersisted: ru ? 'не сохранено' : 'not saved',
     persisted: ru ? 'сохранено' : 'saved',
