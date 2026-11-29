@@ -9,15 +9,11 @@
 
 function relativeLuminance(hex: string): number {
   const value = hex.replace('#', '');
-  const channels = [0, 2, 4].map((offset) =>
-    parseInt(value.slice(offset, offset + 2), 16)
-  );
+  const channels = [0, 2, 4].map((offset) => parseInt(value.slice(offset, offset + 2), 16));
 
   const [r, g, b] = channels.map((channel) => {
     const srgb = channel / 255;
-    return srgb <= 0.03928
-      ? srgb / 12.92
-      : Math.pow((srgb + 0.055) / 1.055, 2.4);
+    return srgb <= 0.03928 ? srgb / 12.92 : Math.pow((srgb + 0.055) / 1.055, 2.4);
   });
 
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
@@ -54,6 +50,16 @@ const NORMAL_TEXT_PAIRS: Array<[name: string, foreground: string, background: st
   ['Chronicles faint on stone', '#b8a78f', '#443521'],
   ['Chronicles gold on stone', '#e4bc72', '#443521'],
   ['Chronicles focus on stone', '#a9c8f0', '#443521'],
+  ['Night chapel ink on void', '#f1e9d8', '#080817'],
+  ['Night chapel heading on void', '#fbf1de', '#080817'],
+  ['Night chapel muted on void', '#c1bbd8', '#080817'],
+  ['Night chapel faint on void', '#b2adcc', '#080817'],
+  ['Night chapel gold on void', '#e2c58b', '#080817'],
+  ['Night chapel coral on void', '#ff9d8a', '#080817'],
+  ['Night chapel soft coral on void', '#ffb3a4', '#080817'],
+  ['Night chapel muted on violet', '#c1bbd8', '#161236'],
+  ['Night chapel muted on rose', '#c1bbd8', '#3a1530'],
+  ['Night chapel primary ink on coral', '#2a0f1c', '#ff9d8a'],
 ];
 
 describe('Temple contrast tokens', () => {

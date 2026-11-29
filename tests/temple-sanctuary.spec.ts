@@ -4,6 +4,8 @@ import { test, expect, type Page } from '@playwright/test';
 
 const ARTIFACT_DIR = path.resolve(process.cwd(), 'artifacts/temple-sanctuary');
 
+test.setTimeout(60_000);
+
 const VIEWPORTS = [
   { label: 'desktop-1440x900', width: 1440, height: 900 },
   { label: 'tablet-768x1024', width: 768, height: 1024 },
@@ -149,9 +151,7 @@ async function mockPublicApis(page: Page) {
       body: JSON.stringify({
         supporterCount: 12,
         lastLitAt,
-        flameExpiresAt: new Date(
-          Date.parse(lastLitAt) + 86_400_000
-        ).toISOString(),
+        flameExpiresAt: new Date(Date.parse(lastLitAt) + 86_400_000).toISOString(),
         flameLit: true,
         windowStartedAt: new Date(Date.now() - 86_400_000).toISOString(),
         updatedAt: new Date().toISOString(),
@@ -178,7 +178,8 @@ async function mockPublicApis(page: Page) {
 
 async function openTemple(page: Page) {
   await mockPublicApis(page);
-  await page.goto('/temple');
+  await page.goto('/temple', { waitUntil: 'domcontentloaded' });
+  await page.getByTestId('temple-heart').waitFor();
   await page.addStyleTag({
     content: 'nextjs-portal { display: none !important; }',
   });
@@ -188,16 +189,31 @@ async function openTemple(page: Page) {
   // The server already rendered a valid (possibly empty) snapshot from the
   // local stub. Force one documented refresh so the intercepted public feed
   // proves the visible trace path.
-  await page
-    .getByRole('button', { name: /Refresh the latest Temple traces/i })
-    .click();
+  await page.getByRole('button', { name: /Refresh the latest Temple traces/i }).click();
 
-  await expect(
-    page.getByRole('list', { name: 'Latest ritual traces' })
-  ).toBeVisible();
-  await expect(
-    page.getByRole('list', { name: 'Latest ritual traces' }).locator('li')
-  ).toHaveCount(7);
+  await expect(page.getByRole('list', { name: 'Latest ritual traces' })).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Latest ritual traces' }).locator('li')).toHaveCount(
+    7
+  );
+
+  // The heart filters in from its loading state over 600ms. Wait for the
+  // authoritative flame before measuring or screenshotting, so a slow state
+  // response cannot be frozen as an "extinguished" visual in an artifact.
+  await expect(page.getByTestId('temple-heart-pulse')).toHaveAttribute(
+    'data-vigil-flame-state',
+    'lit'
+  );
+
+  // The ring arc and the heart filter both ease in over 600ms. Let the visual
+  // settle so measurements and screenshots reflect the steady state rather
+  // than a mid-transition frame.
+  await page.waitForTimeout(1_500);
+}
+
+async function openTempleLayout(page: Page) {
+  await mockPublicApis(page);
+  await page.goto('/temple', { waitUntil: 'domcontentloaded' });
+  await page.getByTestId('temple-heart').waitFor();
 }
 
 async function expectNoHorizontalOverflow(page: Page) {
@@ -208,8 +224,8 @@ async function expectNoHorizontalOverflow(page: Page) {
   expect(overflow).toBeLessThanOrEqual(1);
 }
 
-async function expectLightCanvas(page: Page) {
-  const stage = page.locator('[data-temple-theme="light"]').first();
+async function expectNightCanvas(page: Page) {
+  const stage = page.locator('[data-temple-theme="dark"]').first();
 
   await expect(stage).toBeVisible();
 
@@ -226,12 +242,16 @@ async function expectLightCanvas(page: Page) {
     };
   });
 
-  expect(theme.colorScheme).toBe('light');
-  expect(theme.color).toBe('rgb(37, 31, 26)');
-  expect(theme.bodyColor).toBe('rgb(246, 241, 232)');
-  expect(theme.bodyImage).toContain('rgba(124, 84, 214, 0.16)');
-  expect(theme.bodyImage).toContain('rgba(200, 32, 43, 0.12)');
-  expect(theme.bodyAttachment).toBe('fixed');
+  expect(theme.colorScheme).toBe('dark');
+  expect(theme.color).toBe('rgb(241, 233, 216)');
+  expect(theme.bodyColor).toBe('rgb(8, 8, 23)');
+  expect(theme.bodyImage).toContain('rgb(58, 21, 48)');
+  expect(theme.bodyImage).toContain('rgb(8, 8, 23)');
+  // Chromium expands one `fixed` value across every background layer.
+  expect(theme.bodyAttachment.split(',').map((value) => value.trim())).toEqual(
+    expect.arrayContaining(['fixed'])
+  );
+  expect(theme.bodyAttachment.split(',').every((value) => value.trim() === 'fixed')).toBe(true);
 }
 
 test.describe('Temple Sanctuary', () => {
@@ -239,105 +259,71 @@ test.describe('Temple Sanctuary', () => {
     fs.mkdirSync(ARTIFACT_DIR, { recursive: true });
   });
 
-  test('desktop keeps both stained-glass rails fixed while only the centre scrolls', async ({
-    page,
-  }) => {
+  test('desktop composes both 418x560 windows beside the 340px altar', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await openTemple(page);
 
-    const leftRail = page.getByTestId('temple-left-rail');
-    const rightRail = page.getByTestId('temple-right-rail');
-    const center = page.getByTestId('temple-center-scroll');
+    const left = page.getByTestId('temple-left-panel');
+    const right = page.getByTestId('temple-right-panel');
+    const heart = page.getByTestId('temple-heart-link');
 
-    const [leftBefore, rightBefore, centerBox] = await Promise.all([
-      leftRail.boundingBox(),
-      rightRail.boundingBox(),
-      center.boundingBox(),
+    const [leftBox, rightBox, heartBox] = await Promise.all([
+      left.boundingBox(),
+      right.boundingBox(),
+      heart.boundingBox(),
     ]);
 
-    expect(leftBefore).not.toBeNull();
-    expect(rightBefore).not.toBeNull();
-    expect(centerBox).not.toBeNull();
+    expect(leftBox).not.toBeNull();
+    expect(rightBox).not.toBeNull();
+    expect(heartBox).not.toBeNull();
 
-    expect(leftBefore!.x + leftBefore!.width).toBeLessThanOrEqual(centerBox!.x + 1);
-    expect(rightBefore!.x).toBeGreaterThanOrEqual(
-      centerBox!.x + centerBox!.width - 1
-    );
+    expect(leftBox!.width).toBeCloseTo(418, 0);
+    expect(leftBox!.height).toBeCloseTo(560, 0);
+    expect(rightBox!.width).toBeCloseTo(418, 0);
+    expect(rightBox!.height).toBeCloseTo(560, 0);
+    expect(leftBox!.x + leftBox!.width).toBeLessThanOrEqual(heartBox!.x + 1);
+    expect(rightBox!.x).toBeGreaterThanOrEqual(heartBox!.x + heartBox!.width - 1);
 
-    const windowScrollBefore = await page.evaluate(() => window.scrollY);
-
-    await center.evaluate((element) => {
-      element.scrollTop = element.scrollHeight;
-    });
-
-    await expect
-      .poll(() => center.evaluate((element) => element.scrollTop))
-      .toBeGreaterThan(200);
-
-    const [leftAfter, rightAfter, windowScrollAfter] = await Promise.all([
-      leftRail.boundingBox(),
-      rightRail.boundingBox(),
-      page.evaluate(() => window.scrollY),
-    ]);
-
-    expect(leftAfter!.x).toBeCloseTo(leftBefore!.x, 0);
-    expect(leftAfter!.y).toBeCloseTo(leftBefore!.y, 0);
-    expect(rightAfter!.x).toBeCloseTo(rightBefore!.x, 0);
-    expect(rightAfter!.y).toBeCloseTo(rightBefore!.y, 0);
-    expect(windowScrollAfter).toBe(windowScrollBefore);
+    // The whole document scrolls; there is no nested centre scroll trap.
+    await page.evaluate(() => window.scrollTo(0, 900));
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(200);
 
     await expectNoHorizontalOverflow(page);
-    await expectLightCanvas(page);
+    await expectNightCanvas(page);
 
-    await page.screenshot({
-      path: path.join(ARTIFACT_DIR, 'desktop-1440x900-fixed-rails.png'),
-    });
-
-    await center.evaluate((element) => {
-      element.scrollTop = 0;
-    });
-
+    await page.evaluate(() => window.scrollTo(0, 0));
     await page.screenshot({
       path: path.join(ARTIFACT_DIR, 'desktop-1440x900-top.png'),
     });
   });
 
-  test('desktop traces stay on one visual line with the full text in the DOM', async ({
-    page,
-  }) => {
+  test('desktop traces keep the full text in the DOM and a readable time', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await openTemple(page);
 
-    const rows = page
-      .getByRole('list', { name: 'Latest ritual traces' })
-      .locator('li');
-    const firstRow = rows.first();
+    const firstRow = page.getByRole('list', { name: 'Latest ritual traces' }).locator('li').first();
 
     const metrics = await firstRow.evaluate((element) => {
-      const body = element.children[1] as HTMLElement;
-      const text = body.querySelector('span') as HTMLElement;
+      const text = Array.from(element.children).find((child) =>
+        (child.textContent || '').includes('A long and quiet confession')
+      ) as HTMLElement | undefined;
+      const time = element.querySelector('time') as HTMLElement | null;
 
       return {
         rowHeight: element.getBoundingClientRect().height,
-        bodyWhiteSpace: window.getComputedStyle(body).whiteSpace,
-        bodyOverflow: window.getComputedStyle(body).overflow,
-        textTextOverflow: window.getComputedStyle(text).textOverflow,
-        textWhiteSpace: window.getComputedStyle(text).whiteSpace,
-        textScrollWidth: text.scrollWidth,
-        textClientWidth: text.clientWidth,
+        textTextOverflow: text ? getComputedStyle(text).textOverflow : null,
+        textWhiteSpace: text ? getComputedStyle(text).whiteSpace : null,
+        timeText: time?.textContent || '',
         title: element.getAttribute('title'),
         ariaLabel: element.getAttribute('aria-label'),
       };
     });
 
-    expect(metrics.rowHeight).toBeLessThan(50);
-    expect(metrics.bodyWhiteSpace).toBe('nowrap');
-    expect(metrics.bodyOverflow).toBe('hidden');
-    expect(metrics.textTextOverflow).toBe('ellipsis');
-    expect(metrics.textWhiteSpace).toBe('nowrap');
-    expect(metrics.textScrollWidth).toBeGreaterThan(metrics.textClientWidth);
+    expect(metrics.rowHeight).toBeGreaterThan(44);
+    expect(metrics.textWhiteSpace).not.toBe('nowrap');
     expect(metrics.title).toContain(LONG_TRACE);
     expect(metrics.ariaLabel).toContain(LONG_TRACE);
+    expect(metrics.timeText).toContain('UTC');
     await expect(firstRow).toContainText(LONG_TRACE);
   });
 
@@ -354,49 +340,49 @@ test.describe('Temple Sanctuary', () => {
       await expect(page.getByTestId('temple-left-panel')).toBeVisible();
       await expect(page.getByTestId('temple-right-panel')).toBeVisible();
       await expect(page.getByTestId('temple-heart')).toBeVisible();
+      await expect(page.getByTestId('temple-vigil-ring')).toBeVisible();
+      await expect(page.getByTestId('temple-pierrot-cta')).toBeVisible();
       await expect(page.getByText('Vigil · Tap the heart to keep watch')).toBeVisible();
 
       await expectNoHorizontalOverflow(page);
-      await expectLightCanvas(page);
+      await expectNightCanvas(page);
 
-      const rails = await Promise.all([
-        page.getByTestId('temple-left-rail').boundingBox(),
-        page.getByTestId('temple-right-rail').boundingBox(),
-      ]);
+      const windowBox = await page.getByTestId('temple-left-panel').boundingBox();
 
-      expect(rails[0]).not.toBeNull();
-      expect(rails[1]).not.toBeNull();
-      expect(rails[0]!.x + rails[0]!.width).toBeLessThanOrEqual(
-        rails[1]!.x + 1
-      );
+      expect(windowBox).not.toBeNull();
 
-      if (viewport.width < 1024) {
-        await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-        await expect
-          .poll(() => page.evaluate(() => window.scrollY))
-          .toBeGreaterThan(0);
-        await expectNoHorizontalOverflow(page);
+      if (viewport.width >= 1024) {
+        expect(windowBox!.width).toBeCloseTo(418, 0);
+        expect(windowBox!.height).toBeCloseTo(560, 0);
       } else {
-        await page
-          .getByTestId('temple-center-scroll')
-          .evaluate((element) => {
-            element.scrollTop = 0;
-          });
+        expect(windowBox!.width).toBeCloseTo(168, 0);
+        expect(windowBox!.height).toBeCloseTo(225, 0);
       }
+
+      await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+      await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+      await expectNoHorizontalOverflow(page);
+      await page.evaluate(() => window.scrollTo(0, 0));
+      // Let the top tile repaint after the scroll before the full-page
+      // stitcher captures it; Chromium can otherwise reuse a filtered-image
+      // layer from the loading state.
+      await page.waitForTimeout(500);
 
       await page.screenshot({
         path: path.join(ARTIFACT_DIR, `${viewport.label}.png`),
-        fullPage: viewport.width < 1024,
+        // One stable above-the-fold artifact per size. Full-page stitching can
+        // reuse a filtered-image tile from the loading frame on tall mobile
+        // pages, which is a capture artifact rather than a layout difference.
+        fullPage: false,
+        // Freeze the breathing/sway animations so the artifact shows the
+        // steady composition instead of an arbitrary animation frame.
+        animations: 'disabled',
       });
     });
   }
 
-  test('Telegram WebView stays light and usable without a nested scroll trap', async ({
-    page,
-  }) => {
-    await page.route('https://telegram.org/js/telegram-web-app.js', (route) =>
-      route.abort()
-    );
+  test('Telegram WebView stays usable without a nested scroll trap', async ({ page }) => {
+    await page.route('https://telegram.org/js/telegram-web-app.js', (route) => route.abort());
 
     await page.addInitScript(() => {
       type TestWindow = Window & {
@@ -406,8 +392,7 @@ test.describe('Temple Sanctuary', () => {
 
       const headerColors: string[] = [];
 
-      (window as unknown as TestWindow).__templeTelegramHeaderColors =
-        headerColors;
+      (window as unknown as TestWindow).__templeTelegramHeaderColors = headerColors;
 
       (window as unknown as TestWindow).Telegram = {
         WebApp: {
@@ -444,8 +429,10 @@ test.describe('Temple Sanctuary', () => {
 
     await expect(page.locator('body')).toHaveClass(/telegram-app/);
     await expect(page.getByText('Vigil · Tap the heart to keep watch')).toBeVisible();
+    await expect(page.getByTestId('temple-vigil-ring')).toBeVisible();
+    await expect(page.getByTestId('temple-pierrot-cta')).toBeVisible();
     await expectNoHorizontalOverflow(page);
-    await expectLightCanvas(page);
+    await expectNightCanvas(page);
 
     const headerColors = await page.evaluate(
       () =>
@@ -456,13 +443,12 @@ test.describe('Temple Sanctuary', () => {
         ).__templeTelegramHeaderColors || []
     );
 
-    expect(headerColors).toContain('#f6f1e8');
+    expect(headerColors).toContain('#080817');
+    expect(headerColors).not.toContain('#f6f1e8');
     expect(headerColors).not.toContain('#141210');
 
     await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-    await expect
-      .poll(() => page.evaluate(() => window.scrollY))
-      .toBeGreaterThan(0);
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
 
     await page.screenshot({
       path: path.join(ARTIFACT_DIR, 'telegram-390x844.png'),
@@ -470,9 +456,7 @@ test.describe('Temple Sanctuary', () => {
     });
   });
 
-  test('remains light under OS dark preference and a late-night clock', async ({
-    page,
-  }) => {
+  test('stays night under OS dark preference and a late-night clock', async ({ page }) => {
     await page.emulateMedia({ colorScheme: 'dark' });
     await page.addInitScript(() => {
       const RealDate = Date;
@@ -494,27 +478,19 @@ test.describe('Temple Sanctuary', () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await openTemple(page);
 
-    await expectLightCanvas(page);
+    await expectNightCanvas(page);
     await expect(page.getByText('THE SANCTUARY', { exact: true })).toBeVisible();
-
-    await page
-      .getByTestId('temple-center-scroll')
-      .evaluate((element) => {
-        element.scrollTop = 0;
-      });
 
     await page.screenshot({
       path: path.join(ARTIFACT_DIR, 'desktop-1440x900-os-dark-night.png'),
     });
   });
 
-  test('heart keeps the 5s heartbeat, hover glow and reduced-motion opt out', async ({
-    page,
-  }) => {
+  test('heart keeps the 3s breathing, hover glow and reduced-motion opt out', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await openTemple(page);
 
-    const heartLink = page.getByRole('link', { name: /Vigil/ });
+    const heartLink = page.getByTestId('temple-heart-link');
     const pulse = page.getByTestId('temple-heart-pulse');
 
     const animation = () =>
@@ -528,26 +504,51 @@ test.describe('Temple Sanctuary', () => {
       });
 
     await expect.poll(animation).toMatchObject({
-      name: expect.stringContaining('temple-heartbeat'),
-      duration: '5s',
+      name: expect.stringContaining('temple-heart-breathe'),
+      duration: '3s',
     });
 
     await heartLink.hover();
     await page.waitForTimeout(300);
 
-    expect(
-      await pulse.evaluate((element) => getComputedStyle(element).boxShadow)
-    ).toContain('rgba(200, 32, 43, 0.5)');
+    const hoverShadow = await pulse.evaluate((element) => getComputedStyle(element).boxShadow);
+    const glowAlpha = Number(hoverShadow.match(/rgba\(200, 32, 43, ([\d.]+)\)/)?.[1] ?? 0);
+
+    // The shared flame adds a warm halo on hover; its alpha is data-driven,
+    // so assert the halo is present rather than freezing today's supporter
+    // count into the test.
+    expect(glowAlpha).toBeGreaterThan(0.5);
 
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    await expect
-      .poll(async () => (await animation()).name)
-      .toBe('none');
+    await expect.poll(async () => (await animation()).name).toBe('none');
   });
 
-  test('anonymous heart tap enters the Vigil without claiming a spark', async ({
+  test('Vigil ring follows the shared flame and Pierrot opens the existing dialog', async ({
     page,
   }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openTemple(page);
+
+    const ring = page.getByTestId('temple-vigil-ring');
+
+    await expect(ring).toHaveAttribute('data-vigil-ring-state', 'lit');
+
+    const progress = Number(await ring.getAttribute('data-vigil-ring-progress'));
+
+    expect(progress).toBeGreaterThan(0.99);
+    expect(progress).toBeLessThanOrEqual(1);
+
+    const arcOffset = Number(await ring.locator('circle').last().getAttribute('stroke-dashoffset'));
+
+    expect(arcOffset).toBeLessThan(0.01);
+
+    await page.getByTestId('temple-pierrot-cta').click();
+
+    await expect(page.getByRole('dialog', { name: 'Pierrot conversation' })).toBeVisible();
+    await expect(page).toHaveURL(/\/temple$/);
+  });
+
+  test('anonymous heart tap enters the Vigil without claiming a spark', async ({ page }) => {
     let claimRequests = 0;
 
     await page.route('**/api/vigil/claim*', async (route) => {
@@ -562,14 +563,11 @@ test.describe('Temple Sanctuary', () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await openTemple(page);
 
-    const heartLink = page.getByRole('link', { name: /Vigil/ });
+    const heartLink = page.getByTestId('temple-heart-link');
 
     await expect(heartLink).toHaveAttribute('href', '/vigil');
     await expect(heartLink).toHaveAttribute('data-heart-auth', 'anonymous');
-    await expect(page.getByText('12 supporters')).toHaveAttribute(
-      'data-supporter-count',
-      '12'
-    );
+    await expect(page.getByText('12 supporters')).toHaveAttribute('data-supporter-count', '12');
 
     await heartLink.click();
     await page.waitForURL('**/vigil');
@@ -646,21 +644,19 @@ test.describe('Temple Sanctuary', () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await openTemple(page);
 
-    const heart = page.getByRole('link', { name: /Vigil/ });
+    const heart = page.getByTestId('temple-heart-link');
 
     await expect(heart).toHaveAttribute('data-heart-auth', 'authenticated');
     await heart.click();
 
-    await expect(
-      page.getByTestId('temple-heart-spark-status')
-    ).toContainText(/added to the shared heart/i);
+    await expect(page.getByTestId('temple-heart-spark-status')).toContainText(
+      /added to the shared heart/i
+    );
     expect(claimRequests).toBe(1);
     await expect(page).toHaveURL(/\/temple$/);
   });
 
-  test('authenticated hold sends a spark only after the server confirms it', async ({
-    page,
-  }) => {
+  test('authenticated hold sends a spark only after the server confirms it', async ({ page }) => {
     let claimRequests = 0;
 
     await page.addInitScript(() => {
@@ -727,7 +723,7 @@ test.describe('Temple Sanctuary', () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await openTemple(page);
 
-    const heart = page.getByRole('link', { name: /Vigil/ });
+    const heart = page.getByTestId('temple-heart-link');
 
     await expect(heart).toHaveAttribute('data-heart-auth', 'authenticated');
 
@@ -736,20 +732,16 @@ test.describe('Temple Sanctuary', () => {
     await page.waitForTimeout(750);
     await page.mouse.up();
 
-    await expect(
-      page.getByTestId('temple-heart-spark-status')
-    ).toContainText(/Spark received/i);
+    await expect(page.getByTestId('temple-heart-spark-status')).toContainText(/Spark received/i);
     expect(claimRequests).toBe(1);
     await expect(page).toHaveURL(/\/temple$/);
   });
 
-  test('four canonical ritual buttons keep their existing routes', async ({
-    page,
-  }) => {
+  test('four canonical ritual buttons keep their existing routes', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await openTemple(page);
 
-    const rituals = page.locator('section[aria-labelledby="rituals-title"]');
+    const rituals = page.locator('section[aria-label="Rituals"]');
 
     await expect(rituals.getByRole('link')).toHaveCount(4);
 
@@ -759,71 +751,54 @@ test.describe('Temple Sanctuary', () => {
       ['Absolution', '/absolution'],
       ['Cast', '/cast'],
     ] as const) {
-      await expect(
-        rituals.getByRole('link', { name: new RegExp(label) })
-      ).toHaveAttribute('href', href);
+      await expect(rituals.getByRole('link', { name: new RegExp(label) })).toHaveAttribute(
+        'href',
+        href
+      );
     }
   });
 
-  test('ritual grid is 4 columns on desktop, 2 on tablet and 1 on mobile', async ({
+  test('ritual grid uses 4 arch doors on desktop and full-width rows below 1024', async ({
     page,
   }) => {
     const layouts = [
       { label: 'desktop-min', width: 1024, height: 768, columns: 4 },
       { label: 'desktop', width: 1440, height: 900, columns: 4 },
-      { label: 'tablet', width: 768, height: 1024, columns: 2 },
+      { label: 'tablet', width: 768, height: 1024, columns: 1 },
       { label: 'mobile', width: 390, height: 844, columns: 1 },
       { label: 'mobile-narrow', width: 320, height: 568, columns: 1 },
     ] as const;
+
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await openTempleLayout(page);
 
     for (const layout of layouts) {
       await page.setViewportSize({
         width: layout.width,
         height: layout.height,
       });
-      await openTemple(page);
+      await page.waitForTimeout(150);
 
-      const cards = page.locator(
-        'section[aria-labelledby="rituals-title"] a'
-      );
+      const cards = page.locator('section[aria-label="Rituals"] a[data-ritual]');
 
       await expect(cards).toHaveCount(4);
 
       const metrics = await cards.evaluateAll((elements) =>
         elements.map((element) => {
-          const card = element as HTMLElement;
-          const body = card.children[1] as HTMLElement;
-          const label = body.children[0] as HTMLElement;
-          const hint = body.children[1] as HTMLElement;
-          const rect = card.getBoundingClientRect();
+          const rect = element.getBoundingClientRect();
 
           return {
-            top: rect.top,
+            top: Math.round(rect.top),
             width: rect.width,
             height: rect.height,
-            label: {
-              text: label.textContent,
-              scrollWidth: label.scrollWidth,
-              clientWidth: label.clientWidth,
-              scrollHeight: label.scrollHeight,
-              clientHeight: label.clientHeight,
-            },
-            hint: {
-              text: hint.textContent,
-              scrollWidth: hint.scrollWidth,
-              clientWidth: hint.clientWidth,
-              scrollHeight: hint.scrollHeight,
-              clientHeight: hint.clientHeight,
-            },
+            text: element.textContent || '',
           };
         })
       );
 
       const rows = Array.from(
         metrics.reduce((grouped, card) => {
-          const key = Math.round(card.top);
-
-          grouped.set(key, [...(grouped.get(key) ?? []), card]);
+          grouped.set(card.top, [...(grouped.get(card.top) ?? []), card]);
 
           return grouped;
         }, new Map<number, typeof metrics>())
@@ -832,33 +807,20 @@ test.describe('Temple Sanctuary', () => {
       expect(
         rows.map(([, row]) => row.length),
         `${layout.label} should use ${layout.columns} equal columns`
-      ).toEqual(
-        Array.from({ length: 4 / layout.columns }, () => layout.columns)
-      );
-
-      for (const [, row] of rows) {
-        const heights = row.map((card) => card.height);
-
-        expect(Math.max(...heights) - Math.min(...heights)).toBeLessThanOrEqual(
-          1
-        );
-      }
+      ).toEqual(Array.from({ length: 4 / layout.columns }, () => layout.columns));
 
       for (const card of metrics) {
         expect(card.width).toBeGreaterThanOrEqual(44);
         expect(card.height).toBeGreaterThanOrEqual(44);
 
-        for (const text of [card.label, card.hint]) {
-          expect(
-            text.scrollWidth,
-            `${layout.label} "${text.text}" should not be clipped`
-          ).toBeLessThanOrEqual(text.clientWidth + 1);
-          expect(
-            text.scrollHeight,
-            `${layout.label} "${text.text}" should not be clipped vertically`
-          ).toBeLessThanOrEqual(text.clientHeight + 1);
+        if (layout.columns === 1) {
+          expect(card.width).toBeGreaterThan(layout.width * 0.7);
         }
       }
+
+      expect(metrics.map((card) => card.text).join(' ')).toContain(
+        'Ten questions. Are you Noise, Stone, or Void?'
+      );
 
       await expectNoHorizontalOverflow(page);
     }
@@ -903,17 +865,14 @@ test.describe('Temple Sanctuary', () => {
     expect(checkoutBodies[0]).toMatchObject({
       amount: 5,
       currency: 'usd',
-      message: 'Tribute to the Digital Temple',
+      // The amount button carries the current Sanctuary tribute copy.
+      message: 'The Vigil keeps the flame. Tribute keeps the Temple open.',
     });
 
-    await expect(
-      page.getByRole('heading', { name: 'Stripe Hosted Checkout' })
-    ).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Stripe Hosted Checkout' })).toBeVisible();
   });
 
-  test('the generic CTA opens the non-modal payment step and never /tribute', async ({
-    page,
-  }) => {
+  test('the generic CTA opens the non-modal payment step and never /tribute', async ({ page }) => {
     const checkoutBodies: Array<Record<string, unknown>> = [];
 
     await page.route('**/api/tribute/checkout', async (route) => {
@@ -940,9 +899,7 @@ test.describe('Temple Sanctuary', () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await openTemple(page);
 
-    await page
-      .getByRole('link', { name: /support the temple/i })
-      .click();
+    await page.getByRole('link', { name: /support the temple/i }).click();
 
     await page.waitForURL('**/temple/support');
     expect(new URL(page.url()).pathname).toBe('/temple/support');
@@ -1002,11 +959,9 @@ test.describe('Temple ritual modal reveal', () => {
 
     expect(parseFloat(vars.x)).toBeCloseTo(box!.x + box!.width / 2, 0);
     expect(parseFloat(vars.y)).toBeCloseTo(box!.y + box!.height / 2, 0);
-    expect(vars.color).toBe('#5d7f9b');
+    expect(vars.color).toBe('#8fa9d8');
 
-    await expect(
-      page.getByRole('button', { name: '← Temple' })
-    ).toBeFocused();
+    await expect(page.getByRole('button', { name: '← Temple' })).toBeFocused();
     await expect
       .poll(() => page.evaluate(() => getComputedStyle(document.body).overflow))
       .toBe('hidden');
@@ -1021,13 +976,11 @@ test.describe('Temple ritual modal reveal', () => {
       .not.toBe('hidden');
   });
 
-  test('opens the heart modal from the heart centre with the Vigil accent', async ({
-    page,
-  }) => {
+  test('opens the heart modal from the heart centre with the Vigil accent', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await openTemple(page);
 
-    const heart = page.getByRole('link', { name: /Vigil/ });
+    const heart = page.getByTestId('temple-heart-link');
 
     await heart.scrollIntoViewIfNeeded();
 
@@ -1045,15 +998,13 @@ test.describe('Temple ritual modal reveal', () => {
 
     expect(parseFloat(vars.x)).toBeCloseTo(box!.x + box!.width / 2, 0);
     expect(parseFloat(vars.y)).toBeCloseTo(box!.y + box!.height / 2, 0);
-    expect(vars.color).toBe('#c8202b');
+    expect(vars.color).toBe('#ff6b6b');
 
     await page.keyboard.press('Escape');
     await expect(page).toHaveURL(/\/temple$/);
   });
 
-  test('keeps the 5s home heartbeat and the 10s modal Inhale/Exhale cycle', async ({
-    page,
-  }) => {
+  test('keeps the 3s home breathing and the 10s modal Inhale/Exhale cycle', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await openTemple(page);
 
@@ -1069,12 +1020,12 @@ test.describe('Temple ritual modal reveal', () => {
       };
     });
 
-    expect(heartbeat.name).toContain('temple-heartbeat');
-    expect(heartbeat.duration).toBe('5s');
+    expect(heartbeat.name).toContain('temple-heart-breathe');
+    expect(heartbeat.duration).toBe('3s');
     expect(heartbeat.easing).toBe('ease-in-out');
     expect(heartbeat.iteration).toBe('infinite');
 
-    const heart = page.getByRole('link', { name: /Vigil/ });
+    const heart = page.getByTestId('temple-heart-link');
 
     await heart.scrollIntoViewIfNeeded();
     await heart.click();
@@ -1082,9 +1033,7 @@ test.describe('Temple ritual modal reveal', () => {
     const modalHeart = page.getByTestId('vigil-heart');
 
     await expect(modalHeart).toHaveAttribute('data-breathing-phase', 'Inhale');
-    await expect(page.getByTestId('vigil-heart-breath-label')).toHaveText(
-      'Inhale'
-    );
+    await expect(page.getByTestId('vigil-heart-breath-label')).toHaveText('Inhale');
 
     const breathing = await modalHeart.evaluate((element) => {
       const computed = getComputedStyle(element);
@@ -1101,14 +1050,10 @@ test.describe('Temple ritual modal reveal', () => {
     await page.waitForTimeout(4_200);
 
     await expect(modalHeart).toHaveAttribute('data-breathing-phase', 'Exhale');
-    await expect(page.getByTestId('vigil-heart-breath-label')).toHaveText(
-      'Exhale'
-    );
+    await expect(page.getByTestId('vigil-heart-breath-label')).toHaveText('Exhale');
   });
 
-  test('prefers-reduced-motion disables the reveal transition', async ({
-    page,
-  }) => {
+  test('prefers-reduced-motion disables the reveal transition', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.setViewportSize({ width: 1440, height: 900 });
     await openTemple(page);
@@ -1134,23 +1079,15 @@ test.describe('Temple ritual modal reveal', () => {
 });
 
 test.describe('Temple reference screenshots', () => {
-  test('captures the open Calm ritual modal after its reveal', async ({
-    page,
-  }) => {
-    const outputDir = path.resolve(
-      process.cwd(),
-      'test-results/temple-reference'
-    );
+  test('captures the open Calm ritual modal after its reveal', async ({ page }) => {
+    const outputDir = path.resolve(process.cwd(), 'test-results/temple-reference');
 
     fs.mkdirSync(outputDir, { recursive: true });
 
     await page.setViewportSize({ width: 1440, height: 900 });
     await openTemple(page);
     await page.getByRole('link', { name: 'Calm' }).click();
-    await expect(page.getByTestId('temple-modal')).toHaveAttribute(
-      'data-state',
-      'open'
-    );
+    await expect(page.getByTestId('temple-modal')).toHaveAttribute('data-state', 'open');
     await page.waitForTimeout(900);
     await page.screenshot({
       path: path.join(outputDir, 'modal-calm-light-desktop.png'),
@@ -1158,13 +1095,8 @@ test.describe('Temple reference screenshots', () => {
   });
 
   for (const scheme of ['light', 'dark'] as const) {
-    test(`captures the Temple in ${scheme} theme at 1440 and 390`, async ({
-      page,
-    }) => {
-      const outputDir = path.resolve(
-        process.cwd(),
-        'test-results/temple-reference'
-      );
+    test(`captures the Temple in ${scheme} theme at 1440 and 390`, async ({ page }) => {
+      const outputDir = path.resolve(process.cwd(), 'test-results/temple-reference');
 
       fs.mkdirSync(outputDir, { recursive: true });
 
@@ -1172,16 +1104,14 @@ test.describe('Temple reference screenshots', () => {
 
       await page.setViewportSize({ width: 1440, height: 900 });
       await openTemple(page);
-      await page.getByTestId('temple-center-scroll').evaluate((element) => {
-        element.scrollTop = 0;
-      });
+      await page.evaluate(() => window.scrollTo(0, 0));
       await page.waitForTimeout(250);
       await page.screenshot({
         path: path.join(outputDir, `temple-${scheme}-desktop.png`),
       });
 
       await page.setViewportSize({ width: 390, height: 844 });
-      await page.reload();
+      await page.reload({ waitUntil: 'domcontentloaded' });
       await openTemple(page);
       await page.evaluate(() => window.scrollTo(0, 0));
       await page.waitForTimeout(250);

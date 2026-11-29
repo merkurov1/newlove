@@ -55,8 +55,25 @@ describe('Home Screen prompt', () => {
 });
 
 describe('route-scoped Telegram chrome', () => {
-  it('uses the Temple light palette on Temple and Flow routes', () => {
-    for (const path of ['/temple', '/vigil', '/heartandangel/world', '/flow', '/flow/a-post']) {
+  it('uses the night chapel palette on the Sanctuary home', () => {
+    for (const path of ['/temple', '/temple/', '/ru/temple', '/de/temple']) {
+      expect(resolveTelegramChrome(path).tone).toBe('temple');
+      expect(resolveTelegramChrome(path).colors).toEqual({
+        header: '#080817',
+        background: '#080817',
+        bottomBar: '#080817',
+      });
+    }
+  });
+
+  it('keeps the daylight Temple palette on child and Flow routes', () => {
+    for (const path of [
+      '/temple/support',
+      '/vigil',
+      '/heartandangel/world',
+      '/flow',
+      '/flow/a-post',
+    ]) {
       expect(resolveTelegramChrome(path).tone).toBe('temple');
       expect(resolveTelegramChrome(path).colors.background).toBe('#f6f1e8');
     }

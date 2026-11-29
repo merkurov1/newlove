@@ -91,19 +91,9 @@ export type TempleCopy = {
     tracesResting: string;
     tracesEmpty: string;
     latestTraces: string;
-    chambersTitle: string;
-    chambersNote: string;
-    chambers: Record<
-      | 'heritage'
-      | 'media'
-      | 'unframed'
-      | 'flow'
-      | 'flowIssues'
-      | 'selection'
-      | 'journal',
-      string
-    >;
     footerMark: string;
+    /** Opens the existing Pierrot conversation from the Sanctuary altar. */
+    pierrotCta: string;
     enterVigil: string;
     addToHome: {
       title: string;
@@ -528,18 +518,8 @@ export const TEMPLE_COPY = {
       tracesResting: 'The chronicle is resting for a moment.',
       tracesEmpty: 'No traces yet. The first ritual will leave a mark.',
       latestTraces: 'Latest ritual traces',
-      chambersTitle: 'Chambers',
-      chambersNote: 'A few rooms to wander through',
-      chambers: {
-        heritage: 'Heritage',
-        media: 'Media Archive',
-        unframed: 'Unframed',
-        flow: 'Flow',
-        flowIssues: 'Flow Issues',
-        selection: 'Selection',
-        journal: 'Journal',
-      },
       footerMark: 'The Sanctuary · Digital Temple',
+      pierrotCta: 'Speak with Pierrot',
       enterVigil: 'ENTER THE VIGIL',
       addToHome: {
         title: 'Add to Home',
@@ -983,18 +963,8 @@ export const TEMPLE_COPY = {
       tracesResting: 'Хроника отдыхает.',
       tracesEmpty: 'Следов пока нет. Первый ритуал оставит отметку.',
       latestTraces: 'Последние следы ритуалов',
-      chambersTitle: 'Залы',
-      chambersNote: 'Несколько комнат, по которым можно пройти',
-      chambers: {
-        heritage: 'Наследие',
-        media: 'Медиаархив',
-        unframed: 'Unframed',
-        flow: 'Flow',
-        flowIssues: 'Проблемы Flow',
-        selection: 'Избранное',
-        journal: 'Журнал',
-      },
       footerMark: 'Святилище · Цифровой храм',
+      pierrotCta: 'Поговорить с Пьеро',
       enterVigil: 'ВОЙТИ В БДЕНИЕ',
       addToHome: {
         title: 'Добавить на экран',
@@ -1437,18 +1407,8 @@ export const TEMPLE_COPY = {
       tracesResting: 'Die Chronik ruht einen Augenblick.',
       tracesEmpty: 'Noch keine Spuren. Das erste Ritual hinterlässt ein Zeichen.',
       latestTraces: 'Neueste Ritualspuren',
-      chambersTitle: 'Kammern',
-      chambersNote: 'Einige Räume zum Umherwandern',
-      chambers: {
-        heritage: 'Heritage',
-        media: 'Medienarchiv',
-        unframed: 'Unframed',
-        flow: 'Flow',
-        flowIssues: 'Flow-Themen',
-        selection: 'Auswahl',
-        journal: 'Journal',
-      },
       footerMark: 'Das Heiligtum · Digitaler Tempel',
+      pierrotCta: 'Mit Pierrot sprechen',
       enterVigil: 'VIGIL BETRETEN',
       addToHome: {
         title: 'Zum Startbildschirm',

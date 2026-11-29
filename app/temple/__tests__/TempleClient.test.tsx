@@ -1,12 +1,5 @@
 import React from 'react';
-import {
-  act,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  within,
-} from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import TempleClient from '../TempleClient';
 import { TempleLocaleProvider } from '@/components/temple/TempleLocaleProvider';
 import { TEMPLE_HOME_ASSETS } from '@/lib/temple/homeAssets';
@@ -66,8 +59,7 @@ jest.mock('@/components/telegram/useTelegramBottomButton', () => ({
   useTelegramBottomButton: jest.fn(),
 }));
 
-const useIsTelegramMock = require('@/components/useIsTelegram')
-  .default as jest.Mock;
+const useIsTelegramMock = require('@/components/useIsTelegram').default as jest.Mock;
 
 jest.mock('@/hooks/useVigilSupporters', () => ({
   useVigilSupporters: jest.fn(),
@@ -77,6 +69,25 @@ jest.mock('@/hooks/useTempleIdentity', () => ({
   __esModule: true,
   default: jest.fn(),
 }));
+
+/*
+ * TempleClient only needs the single existing Pierrot entry point. Using the
+ * real provider here would boot the whole conversation runtime (network,
+ * onboarding, storage) inside a composition test, so the optional hook is
+ * replaced with a spy while keeping the same public shape.
+ */
+jest.mock('@/components/pierrot/PierrotContext', () => {
+  const openConversation = jest.fn();
+
+  return {
+    usePierrotOptional: () => ({ openConversation }),
+    __mockOpenConversation: openConversation,
+  };
+});
+
+const pierrotModule = require('@/components/pierrot/PierrotContext') as {
+  __mockOpenConversation: jest.Mock;
+};
 
 const vigilSupporters = require('@/hooks/useVigilSupporters') as {
   useVigilSupporters: jest.Mock;
@@ -99,9 +110,7 @@ function templeIdentity(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function vigilSnapshot(
-  overrides: Record<string, unknown> = {}
-) {
+function vigilSnapshot(overrides: Record<string, unknown> = {}) {
   const lastLitAt = new Date().toISOString();
 
   return {
@@ -115,13 +124,9 @@ function vigilSnapshot(
     analyticsSince: '2026-11-16T00:00:00.000Z',
     analyticsAvailable: true,
     lastLitAt,
-    flameExpiresAt: new Date(
-      Date.parse(lastLitAt) + 24 * 60 * 60 * 1000
-    ).toISOString(),
+    flameExpiresAt: new Date(Date.parse(lastLitAt) + 24 * 60 * 60 * 1000).toISOString(),
     flameLit: true,
-    windowStartedAt: new Date(
-      Date.now() - 24 * 60 * 60 * 1000
-    ).toISOString(),
+    windowStartedAt: new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString(),
     updatedAt: new Date().toISOString(),
     status: 'ready',
     error: null,
@@ -205,9 +210,7 @@ const TRACE_DESCRIPTIONS: Record<string, string> = {
 };
 
 function trace(index: number, eventType: string) {
-  const createdAt = new Date(
-    Date.parse('2026-11-24T12:00:00.000Z') - index * 60_000
-  ).toISOString();
+  const createdAt = new Date(Date.parse('2026-11-24T12:00:00.000Z') - index * 60_000).toISOString();
 
   return {
     id: `trace-${index}`,
@@ -338,6 +341,7 @@ beforeEach(() => {
   fetchMock.mockImplementation(defaultFetchMock);
   checkoutClient.createTributeCheckout.mockClear();
   checkoutClient.openSecureCheckout.mockClear();
+  pierrotModule.__mockOpenConversation.mockClear();
   global.fetch = fetchMock as unknown as typeof fetch;
   window.sessionStorage.clear();
   window.localStorage.clear();
@@ -347,14 +351,8 @@ describe('Temple home composition', () => {
   it('renders the supplied triptych with the exact owner URLs', () => {
     render(<TempleClient />);
 
-    expect(screen.getByTestId('temple-heart')).toHaveAttribute(
-      'src',
-      TEMPLE_HOME_ASSETS.heart
-    );
-    expect(screen.getByTestId('temple-left-panel')).toHaveAttribute(
-      'src',
-      TEMPLE_HOME_ASSETS.left
-    );
+    expect(screen.getByTestId('temple-heart')).toHaveAttribute('src', TEMPLE_HOME_ASSETS.heart);
+    expect(screen.getByTestId('temple-left-panel')).toHaveAttribute('src', TEMPLE_HOME_ASSETS.left);
     expect(screen.getByTestId('temple-right-panel')).toHaveAttribute(
       'src',
       TEMPLE_HOME_ASSETS.right
@@ -364,26 +362,83 @@ describe('Temple home composition', () => {
     expect(screen.getByAltText('Shared Temple heart')).toBeInTheDocument();
   });
 
+  it('draws the Vigil ring from the authoritative remaining window', () => {
+    const { unmount } = render(<TempleClient />);
+
+    const ring = screen.getByTestId('temple-vigil-ring');
+    const litProgress = Number(ring.getAttribute('data-vigil-ring-progress'));
+
+    expect(ring).toHaveAttribute('data-vigil-ring-state', 'lit');
+    expect(litProgress).toBeGreaterThan(0.99);
+    expect(litProgress).toBeLessThanOrEqual(1);
+
+    const arc = ring.querySelector('circle:last-of-type');
+
+    expect(arc).not.toBeNull();
+    expect(Number(arc!.getAttribute('stroke-dashoffset'))).toBeCloseTo(1 - litProgress, 3);
+
+    unmount();
+
+    vigilSupporters.useVigilSupporters.mockReturnValue(
+      vigilSnapshot({
+        flameLit: false,
+        lastLitAt: null,
+        flameExpiresAt: null,
+      })
+    );
+
+    render(<TempleClient />);
+
+    expect(screen.getByTestId('temple-vigil-ring')).toHaveAttribute(
+      'data-vigil-ring-state',
+      'extinguished'
+    );
+    expect(screen.getByTestId('temple-vigil-ring')).toHaveAttribute(
+      'data-vigil-ring-progress',
+      '0.0000'
+    );
+  });
+
+  it('shows no active ring while the server state is still unknown', () => {
+    vigilSupporters.useVigilSupporters.mockReturnValue({
+      ...vigilSnapshot(),
+      status: 'loading',
+      flameLit: false,
+      lastLitAt: null,
+      flameExpiresAt: null,
+    });
+
+    render(<TempleClient />);
+
+    expect(screen.getByTestId('temple-vigil-ring')).toHaveAttribute(
+      'data-vigil-ring-state',
+      'unknown'
+    );
+    expect(screen.getByTestId('temple-vigil-ring')).toHaveAttribute(
+      'data-vigil-ring-progress',
+      '0.0000'
+    );
+  });
+
+  it('opens the existing Pierrot conversation from the Sanctuary', () => {
+    render(<TempleClient />);
+
+    fireEvent.click(screen.getByTestId('temple-pierrot-cta'));
+
+    expect(pierrotModule.__mockOpenConversation).toHaveBeenCalledTimes(1);
+  });
+
   it('renders the exact Vigil caption, hierarchy and authoritative count', () => {
     render(<TempleClient />);
 
-    expect(
-      screen.getByText('Vigil · Tap the heart to keep watch')
-    ).toBeInTheDocument();
+    expect(screen.getByText('Vigil · Tap the heart to keep watch')).toBeInTheDocument();
     expect(screen.getByText('THE SANCTUARY')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Digital Temple', level: 1 })).toBeInTheDocument();
     expect(
-      screen.getByRole('heading', { name: 'Digital Temple', level: 1 })
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        'A place to be present, to do something small, and to leave a mark.'
-      )
+      screen.getByText('A place to be present, to do something small, and to leave a mark.')
     ).toBeInTheDocument();
     expect(screen.getByText(/12 supporters/)).toBeInTheDocument();
-    expect(screen.getByText(/12 supporters/)).toHaveAttribute(
-      'data-supporter-count',
-      '12'
-    );
+    expect(screen.getByText(/12 supporters/)).toHaveAttribute('data-supporter-count', '12');
   });
 
   it('renders the same shared flame intensity as the shared calculation', () => {
@@ -415,42 +470,27 @@ describe('Temple home composition', () => {
     const opacity = Number(glow.style.opacity);
 
     expect(opacity).toBeGreaterThan(0);
-    expect(opacity).toBeCloseTo(
-      Math.min(0.95, 0.2 + expected.glowOpacity * 0.75),
-      4
-    );
+    expect(opacity).toBeCloseTo(Math.min(0.95, 0.2 + expected.glowOpacity * 0.75), 4);
     expect(glow.style.filter).toContain('blur(');
   });
 
   it('renders the activity-driven ring and aura on top of the darkened medallion', () => {
-    vigilSupporters.useVigilSupporters.mockReturnValue(
-      vigilSnapshot({ supporterCount: 12 })
-    );
+    vigilSupporters.useVigilSupporters.mockReturnValue(vigilSnapshot({ supporterCount: 12 }));
 
     render(<TempleClient />);
 
     const pulse = screen.getByTestId('temple-heart-pulse');
     const glow = screen.getByTestId('temple-heart-glow');
 
-    expect(Number(pulse.getAttribute('data-vigil-aura-opacity'))).toBeGreaterThan(
-      0.5
-    );
-    expect(Number(pulse.getAttribute('data-vigil-glow-alpha'))).toBeGreaterThan(
-      0.55
-    );
-    expect(Number(pulse.getAttribute('data-vigil-glow-blur'))).toBeGreaterThanOrEqual(
-      130
-    );
-    expect(Number(pulse.getAttribute('data-vigil-glow-spread'))).toBeGreaterThanOrEqual(
-      20
-    );
+    expect(Number(pulse.getAttribute('data-vigil-aura-opacity'))).toBeGreaterThan(0.5);
+    expect(Number(pulse.getAttribute('data-vigil-glow-alpha'))).toBeGreaterThan(0.55);
+    expect(Number(pulse.getAttribute('data-vigil-glow-blur'))).toBeGreaterThanOrEqual(130);
+    expect(Number(pulse.getAttribute('data-vigil-glow-spread'))).toBeGreaterThanOrEqual(20);
     expect(Number(glow.style.opacity)).toBeGreaterThan(0.5);
   });
 
   it('makes a crowded flame glow clearly stronger than a lone spark', () => {
-    vigilSupporters.useVigilSupporters.mockReturnValue(
-      vigilSnapshot({ supporterCount: 1 })
-    );
+    vigilSupporters.useVigilSupporters.mockReturnValue(vigilSnapshot({ supporterCount: 1 }));
 
     const weak = render(<TempleClient />);
     const weakPulse = screen.getByTestId('temple-heart-pulse');
@@ -463,9 +503,7 @@ describe('Temple home composition', () => {
 
     weak.unmount();
 
-    vigilSupporters.useVigilSupporters.mockReturnValue(
-      vigilSnapshot({ supporterCount: 10 })
-    );
+    vigilSupporters.useVigilSupporters.mockReturnValue(vigilSnapshot({ supporterCount: 10 }));
 
     render(<TempleClient />);
     const strongPulse = screen.getByTestId('temple-heart-pulse');
@@ -484,17 +522,13 @@ describe('Temple home composition', () => {
   });
 
   it('turns the activity-driven glow fully off at expiry', () => {
-    const lastLitAt = new Date(
-      Date.now() - 25 * 60 * 60 * 1000
-    ).toISOString();
+    const lastLitAt = new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString();
 
     vigilSupporters.useVigilSupporters.mockReturnValue(
       vigilSnapshot({
         supporterCount: 99,
         lastLitAt,
-        flameExpiresAt: new Date(
-          Date.parse(lastLitAt) + 24 * 60 * 60 * 1000
-        ).toISOString(),
+        flameExpiresAt: new Date(Date.parse(lastLitAt) + 24 * 60 * 60 * 1000).toISOString(),
         flameLit: true,
       })
     );
@@ -511,17 +545,13 @@ describe('Temple home composition', () => {
   });
 
   it('renders the heart fully off at the shared 24h expiry', () => {
-    const lastLitAt = new Date(
-      Date.now() - 25 * 60 * 60 * 1000
-    ).toISOString();
+    const lastLitAt = new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString();
 
     vigilSupporters.useVigilSupporters.mockReturnValue(
       vigilSnapshot({
         supporterCount: 99,
         lastLitAt,
-        flameExpiresAt: new Date(
-          Date.parse(lastLitAt) + 24 * 60 * 60 * 1000
-        ).toISOString(),
+        flameExpiresAt: new Date(Date.parse(lastLitAt) + 24 * 60 * 60 * 1000).toISOString(),
         flameLit: true,
       })
     );
@@ -542,28 +572,22 @@ describe('Temple home composition', () => {
   it('keeps the triptych heart linked to the Vigil', () => {
     render(<TempleClient />);
 
-    expect(
-      screen.getByRole('link', { name: /Vigil/ })
-    ).toHaveAttribute('href', '/vigil');
+    expect(screen.getByTestId('temple-heart-link')).toHaveAttribute('href', '/vigil');
   });
 
   it('lets an anonymous visitor tap the heart without sending a spark', () => {
     render(<TempleClient />);
 
-    const heart = screen.getByRole('link', { name: /Vigil/ });
+    const heart = screen.getByTestId('temple-heart-link');
 
     expect(heart).toHaveAttribute('data-heart-auth', 'anonymous');
-    expect(
-      screen.getByText(/Tap the heart to enter the Vigil/)
-    ).toBeInTheDocument();
+    expect(screen.getByText(/Tap the heart to enter the Vigil/)).toBeInTheDocument();
 
     fireEvent.click(heart);
 
-    expect(
-      fetchMock.mock.calls.some(([input]) =>
-        String(input).includes('/api/vigil/claim')
-      )
-    ).toBe(false);
+    expect(fetchMock.mock.calls.some(([input]) => String(input).includes('/api/vigil/claim'))).toBe(
+      false
+    );
   });
 
   it('sends a spark only after a hold and after the server confirms it', async () => {
@@ -593,7 +617,7 @@ describe('Temple home composition', () => {
 
     render(<TempleClient />);
 
-    const heart = screen.getByRole('link', { name: /Vigil/ });
+    const heart = screen.getByTestId('temple-heart-link');
 
     expect(heart).toHaveAttribute('data-heart-auth', 'authenticated');
     expect(screen.getByText(/Tap to send a spark/)).toBeInTheDocument();
@@ -611,14 +635,10 @@ describe('Temple home composition', () => {
       '/api/vigil/claim',
       expect.objectContaining({ method: 'POST' })
     );
-    expect(
-      screen.getByTestId('temple-heart-spark-status')
-    ).toHaveTextContent(/Spark received/i);
+    expect(screen.getByTestId('temple-heart-spark-status')).toHaveTextContent(/Spark received/i);
 
     // The visual success state is not set before the POST resolves.
-    expect(
-      screen.queryByText(/Sending your spark/i)
-    ).not.toBeInTheDocument();
+    expect(screen.queryByText(/Sending your spark/i)).not.toBeInTheDocument();
 
     jest.useRealTimers();
   });
@@ -632,33 +652,31 @@ describe('Temple home composition', () => {
       })
     );
 
-    fetchMock.mockImplementation(
-      async (input: RequestInfo | URL, init?: RequestInit) => {
-        const url = String(input);
+    fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
 
-        if (url.includes('/api/vigil/claim')) {
-          if (init?.method === 'GET') {
-            return jsonResponse({
-              authenticated: true,
-              canSpark: true,
-              remainingMs: 0,
-            });
-          }
-
+      if (url.includes('/api/vigil/claim')) {
+        if (init?.method === 'GET') {
           return jsonResponse({
-            ok: true,
-            record: { id: 1 },
-            cooldown: { remainingMs: 86_400_000, remainingLabel: '24h' },
+            authenticated: true,
+            canSpark: true,
+            remainingMs: 0,
           });
         }
 
-        return defaultFetchMock(input);
+        return jsonResponse({
+          ok: true,
+          record: { id: 1 },
+          cooldown: { remainingMs: 86_400_000, remainingLabel: '24h' },
+        });
       }
-    );
+
+      return defaultFetchMock(input);
+    });
 
     render(<TempleClient />);
 
-    const heart = screen.getByRole('link', { name: /Vigil/ });
+    const heart = screen.getByTestId('temple-heart-link');
 
     fireEvent.click(heart);
 
@@ -707,10 +725,12 @@ describe('Temple home composition', () => {
     render(<TempleClient />);
 
     await waitFor(() => {
-      expect(screen.getByText(/Spark returns in 2h/i)).toBeInTheDocument();
+      expect(
+        within(screen.getByTestId('temple-heart-link')).getByText(/Spark returns in 2h/i)
+      ).toBeInTheDocument();
     });
 
-    fireEvent.click(screen.getByRole('link', { name: /Vigil/ }));
+    fireEvent.click(screen.getByTestId('temple-heart-link'));
 
     expect(
       fetchMock.mock.calls.some(
@@ -719,25 +739,20 @@ describe('Temple home composition', () => {
           (init as RequestInit | undefined)?.method === 'POST'
       )
     ).toBe(false);
-    expect(
-      screen.getByTestId('temple-heart-spark-status')
-    ).toHaveTextContent(/next spark returns in 2h/i);
+    expect(screen.getByTestId('temple-heart-spark-status')).toHaveTextContent(
+      /next spark returns in 2h/i
+    );
   });
 
   it('shows the lifetime spark total separately from 24h supporters', () => {
     render(<TempleClient />);
 
-    expect(screen.getByTestId('temple-lifetime-total')).toHaveTextContent(
-      '137 sparks offered'
-    );
+    expect(screen.getByTestId('temple-lifetime-total')).toHaveTextContent('137 sparks offered');
     expect(screen.getByTestId('temple-lifetime-total')).toHaveAttribute(
       'data-lifetime-total',
       '137'
     );
-    expect(screen.getByText(/12 supporters/)).toHaveAttribute(
-      'data-supporter-count',
-      '12'
-    );
+    expect(screen.getByText(/12 supporters/)).toHaveAttribute('data-supporter-count', '12');
   });
 
   it('shows no success when the server rejects the held spark', async () => {
@@ -755,10 +770,7 @@ describe('Temple home composition', () => {
       const url = String(input);
 
       if (url.includes('/api/vigil/claim')) {
-        return jsonResponse(
-          { error: 'The spark did not reach the heart.' },
-          503
-        );
+        return jsonResponse({ error: 'The spark did not reach the heart.' }, 503);
       }
 
       return defaultFetchMock(input);
@@ -766,10 +778,7 @@ describe('Temple home composition', () => {
 
     render(<TempleClient />);
 
-    fireEvent.pointerDown(
-      screen.getByRole('link', { name: /Vigil/ }),
-      { button: 0 }
-    );
+    fireEvent.pointerDown(screen.getByTestId('temple-heart-link'), { button: 0 });
 
     await act(async () => {
       jest.advanceTimersByTime(700);
@@ -778,12 +787,8 @@ describe('Temple home composition', () => {
       await Promise.resolve();
     });
 
-    expect(
-      screen.getByTestId('temple-heart-spark-status')
-    ).toHaveTextContent(/could not be sent/i);
-    expect(
-      screen.queryByText(/Spark received/i)
-    ).not.toBeInTheDocument();
+    expect(screen.getByTestId('temple-heart-spark-status')).toHaveTextContent(/could not be sent/i);
+    expect(screen.queryByText(/Spark received/i)).not.toBeInTheDocument();
 
     jest.useRealTimers();
   });
@@ -791,12 +796,8 @@ describe('Temple home composition', () => {
   it('adds a quiet entry cue without replacing the Vigil caption', () => {
     render(<TempleClient />);
 
-    expect(
-      screen.getByText('Vigil · Tap the heart to keep watch')
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(/Tap the heart to enter the Vigil/)
-    ).toBeInTheDocument();
+    expect(screen.getByText('Vigil · Tap the heart to keep watch')).toBeInTheDocument();
+    expect(screen.getByText(/Tap the heart to enter the Vigil/)).toBeInTheDocument();
   });
 
   it('keeps Tribute as its own group with the existing payment destinations', () => {
@@ -804,9 +805,10 @@ describe('Temple home composition', () => {
 
     const tribute = screen.getByRole('region', { name: 'Tribute' });
 
-    expect(
-      within(tribute).getByRole('link', { name: /support the temple/i })
-    ).toHaveAttribute('href', '/temple/support');
+    expect(within(tribute).getByRole('link', { name: /support the temple/i })).toHaveAttribute(
+      'href',
+      '/temple/support'
+    );
     expect(
       within(tribute).getByRole('button', { name: /Support the Temple with \$5/ })
     ).toBeInTheDocument();
@@ -822,25 +824,22 @@ describe('Temple home composition', () => {
   it('renders exactly four canonical ritual links', () => {
     render(<TempleClient />);
 
-    const rituals = screen
-      .getByRole('heading', { name: 'Rituals' })
-      .closest('section') as HTMLElement;
+    const rituals = screen.getByRole('region', { name: 'Rituals' });
 
     expect(within(rituals).getAllByRole('link')).toHaveLength(4);
     expect(within(rituals).getByRole('link', { name: /Calm/ })).toHaveAttribute(
       'href',
       '/heartandangel/calm'
     );
-    expect(
-      within(rituals).getByRole('link', { name: /Let It Go/ })
-    ).toHaveAttribute('href', '/heartandangel/letitgo');
-    expect(
-      within(rituals).getByRole('link', { name: /Absolution/ })
-    ).toHaveAttribute('href', '/absolution');
-    expect(within(rituals).getByRole('link', { name: /Cast/ })).toHaveAttribute(
+    expect(within(rituals).getByRole('link', { name: /Let It Go/ })).toHaveAttribute(
       'href',
-      '/cast'
+      '/heartandangel/letitgo'
     );
+    expect(within(rituals).getByRole('link', { name: /Absolution/ })).toHaveAttribute(
+      'href',
+      '/absolution'
+    );
+    expect(within(rituals).getByRole('link', { name: /Cast/ })).toHaveAttribute('href', '/cast');
 
     expect(within(rituals).queryByRole('link', { name: /Vigil/ })).toBeNull();
     expect(within(rituals).queryByRole('link', { name: /Tribute/ })).toBeNull();
@@ -849,37 +848,43 @@ describe('Temple home composition', () => {
   it('keeps the canonical ritual order and descriptors on every card', () => {
     render(<TempleClient />);
 
-    const rituals = screen
-      .getByRole('heading', { name: 'Rituals' })
-      .closest('section') as HTMLElement;
+    const rituals = screen.getByRole('region', { name: 'Rituals' });
     const links = within(rituals).getAllByRole('link');
 
-    expect(links.map(link => link.getAttribute('href'))).toEqual([
+    expect(links.map((link) => link.getAttribute('href'))).toEqual([
       '/heartandangel/calm',
       '/heartandangel/letitgo',
       '/absolution',
       '/cast',
     ]);
-    expect(links.map(link => link.textContent)).toEqual([
-      'CalmStillness · Breathe',
-      'Let It GoRelease · Ash',
-      'AbsolutionConfession · Lightness',
-      'CastA question · Fate',
-    ]);
-    expect(links).toHaveLength(4);
-    links.forEach(link => {
+    const expected = [
+      ['I', 'Calm', 'Hold the heart gently and breathe.'],
+      ['II', 'Let It Go', 'Release your burdens into the digital sky.'],
+      ['III', 'Absolution', 'Confess your digital sins and receive absolution from Pierrot.'],
+      ['IV', 'Cast', 'Ten questions. Are you Noise, Stone, or Void?'],
+    ];
+
+    expected.forEach(([numeral, name, description], index) => {
+      const link = links[index];
+
+      expect(link).toHaveTextContent(numeral);
+      expect(link).toHaveTextContent(name);
+      expect(link).toHaveTextContent(description);
+      expect(link).toHaveTextContent('Enter');
       expect(link.querySelector('svg')).not.toBeNull();
       expect(link).toHaveAttribute('aria-label');
     });
+    expect(links).toHaveLength(4);
   });
 
   it('sends the generic Support CTA to the non-modal payment step', () => {
     render(<TempleClient />);
 
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(
-      screen.getByRole('link', { name: /support the temple/i })
-    ).toHaveAttribute('href', '/temple/support');
+    expect(screen.getByRole('link', { name: /support the temple/i })).toHaveAttribute(
+      'href',
+      '/temple/support'
+    );
     expect(checkoutClient.createTributeCheckout).not.toHaveBeenCalled();
   });
 
@@ -922,9 +927,7 @@ describe('Temple home composition', () => {
     const traces = screen.getByRole('region', { name: 'Traces' });
 
     await waitFor(() => {
-      expect(
-        within(traces).getByText('Released a burden and let it go.')
-      ).toBeInTheDocument();
+      expect(within(traces).getByText('Released a burden and let it go.')).toBeInTheDocument();
     });
 
     expect(within(traces).getAllByRole('listitem')).toHaveLength(7);
@@ -943,32 +946,24 @@ describe('Temple home composition', () => {
   });
 
   it('shows the server-rendered traces before the client fetch resolves', () => {
-    global.fetch = jest.fn(
-      () => new Promise<Response>(() => undefined)
-    ) as unknown as typeof fetch;
+    global.fetch = jest.fn(() => new Promise<Response>(() => undefined)) as unknown as typeof fetch;
 
     render(
       <TempleClient
-        initialFeed={
-          feedPayload() as unknown as Parameters<
-            typeof TempleClient
-          >[0]['initialFeed']
-        }
+        initialFeed={feedPayload() as unknown as Parameters<typeof TempleClient>[0]['initialFeed']}
       />
     );
 
     const traces = screen.getByRole('region', { name: 'Traces' });
 
-    expect(
-      within(traces).getByText('Released a burden and let it go.')
-    ).toBeInTheDocument();
+    expect(within(traces).getByText('Released a burden and let it go.')).toBeInTheDocument();
     expect(within(traces).getAllByRole('listitem')).toHaveLength(7);
   });
 
   it('renders Chronicles as a readable public timeline without cache details', async () => {
     render(<TempleClient />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Chronicles' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open full Chronicles' }));
 
     const dialog = await screen.findByRole('dialog', { name: 'Chronicles' });
 
@@ -979,12 +974,8 @@ describe('Temple home composition', () => {
       expect(within(dialog).getByText('42')).toBeInTheDocument();
     });
     expect(within(dialog).getByText('9')).toBeInTheDocument();
-    expect(
-      within(dialog).getByText(/Only visitors who chose to be named/i)
-    ).toBeInTheDocument();
-    expect(
-      within(dialog).getByText('Released a burden and let it go.')
-    ).toBeInTheDocument();
+    expect(within(dialog).getByText(/Only visitors who chose to be named/i)).toBeInTheDocument();
+    expect(within(dialog).getByText('Released a burden and let it go.')).toBeInTheDocument();
     expect(within(dialog).getByText(/Alice/)).toBeInTheDocument();
     expect(within(dialog).queryByText(/cached for/i)).toBeNull();
     expect(within(dialog).queryByText(/entry\/navigation/i)).toBeNull();
@@ -1002,43 +993,28 @@ describe('Temple home composition', () => {
       })
     ).toBeInTheDocument();
 
-    fireEvent.click(
-      within(traces).getByRole('button', { name: 'Open full Chronicles' })
-    );
+    fireEvent.click(within(traces).getByRole('button', { name: 'Open full Chronicles' }));
 
-    expect(
-      await screen.findByRole('dialog', { name: 'Chronicles' })
-    ).toBeInTheDocument();
+    expect(await screen.findByRole('dialog', { name: 'Chronicles' })).toBeInTheDocument();
   });
 
-  it('keeps all seven chamber destinations in a library index', () => {
+  it('removes the Chambers catalogue from the Sanctuary', () => {
     render(<TempleClient />);
 
-    const chambers = screen.getByRole('region', { name: 'Chambers' });
-
-    expect(within(chambers).getByRole('list')).toBeInTheDocument();
-    expect(
-      within(chambers)
-        .getAllByRole('link')
-        .map(link => [
-          link.textContent?.replace(/→$/, '').trim(),
-          link.getAttribute('href'),
-        ])
-    ).toEqual([
-      ['01Heritage', '/heritage'],
-      ['02Media Archive', '/media'],
-      ['03Unframed', '/unframed'],
-      ['04Flow', '/flow'],
-      ['05Flow Issues', '/flow-issues'],
-      ['06Selection', '/selection'],
-      ['07Journal', '/journal'],
-    ]);
+    expect(screen.queryByRole('region', { name: 'Chambers' })).toBeNull();
+    expect(screen.queryByText('Heritage')).toBeNull();
+    expect(screen.queryByText('Media Archive')).toBeNull();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Digital Temple');
+    expect(screen.getByRole('heading', { name: 'Light a candle' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'The last seven traces' })).toBeInTheDocument();
   });
 
   it('moves focus into the Chronicles dialog and restores it on Escape', async () => {
     render(<TempleClient />);
 
-    const trigger = screen.getByRole('button', { name: 'Chronicles' });
+    const trigger = screen.getByRole('button', {
+      name: 'Open full Chronicles',
+    });
 
     trigger.focus();
     fireEvent.click(trigger);
@@ -1055,11 +1031,7 @@ describe('Temple home composition', () => {
 
     fireEvent.keyDown(document, { key: 'Escape' });
 
-    await waitFor(() =>
-      expect(
-        screen.queryByRole('dialog', { name: 'Chronicles' })
-      ).toBeNull()
-    );
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Chronicles' })).toBeNull());
     await waitFor(() => expect(trigger).toHaveFocus());
   });
 
@@ -1070,14 +1042,13 @@ describe('Temple home composition', () => {
       </TempleLocaleProvider>
     );
 
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
-      'Цифровой храм'
-    );
-    expect(screen.getByRole('heading', { name: 'Ритуалы' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Цифровой храм');
+    expect(screen.getByRole('region', { name: 'Ритуалы' })).toBeInTheDocument();
+    expect(screen.getByText('Четыре жеста для того, что не выразить словами')).toBeInTheDocument();
 
-    const ritualLinks = Array.from(
-      document.querySelectorAll('a[data-ritual]')
-    ).map((link) => link.getAttribute('href'));
+    const ritualLinks = Array.from(document.querySelectorAll('a[data-ritual]')).map((link) =>
+      link.getAttribute('href')
+    );
 
     expect(ritualLinks).toEqual([
       '/ru/heartandangel/calm',
@@ -1086,9 +1057,8 @@ describe('Temple home composition', () => {
       '/ru/cast',
     ]);
 
-    const chambers = screen.getByRole('region', { name: 'Залы' });
-    expect(within(chambers).getByText('Наследие')).toBeInTheDocument();
-    expect(within(chambers).getByText('Медиаархив')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Залы' })).toBeNull();
+    expect(screen.getByTestId('temple-pierrot-cta')).toHaveTextContent('Поговорить с Пьеро');
   });
 
   it('translates public Chronicles wording without touching visitor names', async () => {
@@ -1098,14 +1068,12 @@ describe('Temple home composition', () => {
       </TempleLocaleProvider>
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Хроники' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Открыть полные Хроники' }));
 
     const dialog = await screen.findByRole('dialog', { name: 'Хроники' });
 
     expect(within(dialog).getByText('Отпустил бремя')).toBeInTheDocument();
-    expect(
-      within(dialog).queryByText('Released a burden and let it go.')
-    ).toBeNull();
+    expect(within(dialog).queryByText('Released a burden and let it go.')).toBeNull();
     expect(within(dialog).getByText(/Alice/)).toBeInTheDocument();
   });
 
@@ -1116,21 +1084,17 @@ describe('Temple home composition', () => {
       </TempleLocaleProvider>
     );
 
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
-      'Digitaler Tempel'
-    );
-    expect(screen.getByRole('heading', { name: 'Rituale' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Digitaler Tempel');
+    expect(screen.getByRole('region', { name: 'Rituale' })).toBeInTheDocument();
+    expect(screen.getByText('Vier Gesten für das, was Worte nicht halten')).toBeInTheDocument();
     expect(screen.getByText('Das Heiligtum · Digitaler Tempel')).toBeInTheDocument();
+    expect(screen.getByTestId('temple-pierrot-cta')).toHaveTextContent('Mit Pierrot sprechen');
   });
 
   it('translates the server trace wording for RU and DE', () => {
-    global.fetch = jest.fn(
-      () => new Promise<Response>(() => undefined)
-    ) as unknown as typeof fetch;
+    global.fetch = jest.fn(() => new Promise<Response>(() => undefined)) as unknown as typeof fetch;
 
-    const feed = feedPayload() as unknown as Parameters<
-      typeof TempleClient
-    >[0]['initialFeed'];
+    const feed = feedPayload() as unknown as Parameters<typeof TempleClient>[0]['initialFeed'];
 
     const ru = render(
       <TempleLocaleProvider language="ru">
@@ -1139,12 +1103,8 @@ describe('Temple home composition', () => {
     );
 
     const ruTraces = screen.getByRole('region', { name: 'Следы' });
-    expect(
-      within(ruTraces).getByText('Отпустил бремя')
-    ).toBeInTheDocument();
-    expect(
-      within(ruTraces).queryByText('Released a burden and let it go.')
-    ).toBeNull();
+    expect(within(ruTraces).getByText('Отпустил бремя')).toBeInTheDocument();
+    expect(within(ruTraces).queryByText('Released a burden and let it go.')).toBeNull();
     ru.unmount();
 
     render(
@@ -1154,12 +1114,8 @@ describe('Temple home composition', () => {
     );
 
     const deTraces = screen.getByRole('region', { name: 'Spuren' });
-    expect(
-      within(deTraces).getByText('Ließ eine Last los')
-    ).toBeInTheDocument();
-    expect(
-      within(deTraces).queryByText('Released a burden and let it go.')
-    ).toBeNull();
+    expect(within(deTraces).getByText('Ließ eine Last los')).toBeInTheDocument();
+    expect(within(deTraces).queryByText('Released a burden and let it go.')).toBeNull();
   });
 });
 
@@ -1199,9 +1155,7 @@ describe('Sanctuary header language control', () => {
       'href',
       '/de/temple'
     );
-    expect(
-      within(header).getByRole('link', { name: 'Back to World' })
-    ).toBeInTheDocument();
+    expect(within(header).getByRole('link', { name: 'Back to World' })).toBeInTheDocument();
   });
 
   it('keeps EN/RU/DE in the Telegram Mini App header', () => {
@@ -1227,9 +1181,7 @@ describe('Sanctuary header language control', () => {
 
     // The Telegram branch still omits the browser-only World link, and must
     // not gain a second navigation row just to expose the language control.
-    expect(
-      within(header).queryByRole('link', { name: 'Назад в Мир' })
-    ).toBeNull();
+    expect(within(header).queryByRole('link', { name: 'Назад в Мир' })).toBeNull();
   });
 
   it('keeps the language control beside the Telegram identity badge', async () => {

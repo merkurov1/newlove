@@ -2,13 +2,7 @@
 
 'use client';
 
-import React, {
-  useCallback,
-  useMemo,
-  useState,
-  useEffect,
-  useRef,
-} from 'react';
+import React, { useCallback, useMemo, useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import Image from 'next/image';
 import SoundToggle from '@/components/SoundToggle';
@@ -42,35 +36,100 @@ import { consumeLeftWithoutTrace } from '@/lib/temple/visitTrace';
 import { TEMPLE_RITUAL_LINKS } from '@/lib/temple/ritualMenu';
 import { TEMPLE_HOME_ASSETS } from '@/lib/temple/homeAssets';
 import { resolveTempleHeartGlow } from './heartGlow';
+import { vigilRingProgress } from './vigilRing';
 import { VIGIL_COOLDOWN_MS } from '@/lib/vigil/cooldown';
-import { resolveVigilFlame } from '@/lib/vigil/flame';
+import { resolveVigilFlame, VIGIL_FLAME_WINDOW_MS } from '@/lib/vigil/flame';
 import { VIGIL_CANONICAL_HEART_ID } from '@/lib/vigil/heart';
 import { useVigilSupporters } from '@/hooks/useVigilSupporters';
 import useTempleIdentity from '@/hooks/useTempleIdentity';
 import { useTempleFeed } from '@/hooks/useTempleFeed';
 import { supabase } from '@/lib/supabase-browser';
-import {
-  TEMPLE_TRACE_LIMIT,
-  type TempleFeedPayload,
-} from '@/lib/temple/feed';
-import {
-  trackTributeCheckoutCreated,
-  trackTributeSupportView,
-} from '@/lib/tributes/analytics';
-import {
-  createTributeCheckout,
-  openSecureCheckout,
-} from '@/lib/tributes/checkoutClient';
+import { TEMPLE_TRACE_LIMIT, type TempleFeedPayload } from '@/lib/temple/feed';
+import { trackTributeCheckoutCreated, trackTributeSupportView } from '@/lib/tributes/analytics';
+import { createTributeCheckout, openSecureCheckout } from '@/lib/tributes/checkoutClient';
 import { useTempleLocale } from '@/components/temple/TempleLocaleProvider';
+import { usePierrotOptional } from '@/components/pierrot/PierrotContext';
 import TempleLanguageSwitcher from '@/components/i18n/TempleLanguageSwitcher';
 import type { TempleCopy } from '@/lib/i18n/temple';
-import { templeRouteFromPath } from '@/lib/i18n/config';
+import { templeRouteFromPath, type TempleLanguage } from '@/lib/i18n/config';
 import styles from './temple.module.css';
 
 type RitualIcon = React.ComponentType<{ size?: number; className?: string }>;
 
+/**
+ * Display copy introduced by the night-chapel altar. It is intentionally kept
+ * beside the composition instead of widening the shared dictionary during a
+ * visual-only change; every business label still comes from `TempleCopy`.
+ */
+type TempleHomeCopy = {
+  primaryGuest: string;
+  primaryVerified: string;
+  tributeHeading: string;
+  chronicleHeading: string;
+  pierrotQuestion: string;
+  pierrotCta: string;
+  footerNote: string;
+  enter: string;
+  soundTrack: string;
+  ritualDescriptions: Record<'calm' | 'letitgo' | 'absolution' | 'cast', string>;
+};
+
+const TEMPLE_HOME_COPY: Record<TempleLanguage, TempleHomeCopy> = {
+  en: {
+    primaryGuest: 'Enter the Vigil',
+    primaryVerified: 'Hold the heart to send a spark',
+    tributeHeading: 'Light a candle',
+    chronicleHeading: 'The last seven traces',
+    pierrotQuestion: 'Carrying something? Say it to Pierrot.',
+    pierrotCta: 'Talk to Pierrot',
+    footerNote: 'Made with AI. Potential hallucinations apply.',
+    enter: 'Enter',
+    soundTrack: 'Drift of Glass',
+    ritualDescriptions: {
+      calm: 'Hold the heart gently and breathe.',
+      letitgo: 'Release your burdens into the digital sky.',
+      absolution: 'Confess your digital sins and receive absolution from Pierrot.',
+      cast: 'Ten questions. Are you Noise, Stone, or Void?',
+    },
+  },
+  ru: {
+    primaryGuest: 'Войти в Бдение',
+    primaryVerified: 'Удерживайте сердце, чтобы послать искру',
+    tributeHeading: 'Зажечь свечу',
+    chronicleHeading: 'Последние семь следов',
+    pierrotQuestion: 'Что-то несёте с собой? Скажите об этом Пьеро.',
+    pierrotCta: 'Поговорить с Пьеро',
+    footerNote: 'Создано с помощью ИИ. Возможны галлюцинации.',
+    enter: 'Войти',
+    soundTrack: 'Drift of Glass',
+    ritualDescriptions: {
+      calm: 'Держите сердце бережно и дышите.',
+      letitgo: 'Отпустите свои тяготы в цифровое небо.',
+      absolution: 'Исповедуйте свои цифровые грехи и получите отпущение от Пьеро.',
+      cast: 'Десять вопросов. Вы — Шум, Камень или Пустота?',
+    },
+  },
+  de: {
+    primaryGuest: 'Vigil betreten',
+    primaryVerified: 'Halten Sie das Herz, um einen Funken zu senden',
+    tributeHeading: 'Eine Kerze entzünden',
+    chronicleHeading: 'Die letzten sieben Spuren',
+    pierrotQuestion: 'Tragen Sie etwas mit sich? Sagen Sie es Pierrot.',
+    pierrotCta: 'Mit Pierrot sprechen',
+    footerNote: 'Mit KI gemacht. Halluzinationen sind möglich.',
+    enter: 'Eintreten',
+    soundTrack: 'Drift of Glass',
+    ritualDescriptions: {
+      calm: 'Halten Sie das Herz sanft und atmen Sie.',
+      letitgo: 'Lassen Sie Ihre Lasten in den digitalen Himmel los.',
+      absolution: 'Bekennen Sie Ihre digitalen Sünden und empfangen Sie Absolution von Pierrot.',
+      cast: 'Zehn Fragen. Sind Sie Rauschen, Stein oder Leere?',
+    },
+  },
+};
+
 /*
- * Chamber sigils are drawn here rather than imported as generic UI icons. They
+ * Ritual sigils are drawn here rather than imported as generic UI icons. They
  * are abstract engravings — an opening crescent, a falling curl, a sealed
  * circle and a cast star — so the four entrances belong to the Temple's own
  * symbolic language instead of a dashboard icon set. No new figure is drawn.
@@ -132,50 +191,46 @@ const RITUAL_META: Record<
     descriptor: string;
     /** Used for the ritual-specific reveal and focus state. */
     accent: string;
-    /** Only ever a low-opacity chamber light, never a category colour. */
+    /** Only ever a low-opacity ritual light, never a category colour. */
     atmosphere: string;
+    /** Each door keeps its own arch silhouette. */
+    radius: string;
     icon: RitualIcon;
   }
 > = {
   '/heartandangel/calm': {
     key: 'calm',
-    descriptor: 'Stillness · Breathe',
-    accent: '#5d7f9b',
-    atmosphere: '#9db4c6',
+    descriptor: 'Hold the heart gently and breathe.',
+    accent: '#8fa9d8',
+    atmosphere: '#b7c8ea',
+    radius: '50% 50% 16px 16px / 34% 34% 16px 16px',
     icon: CalmSigil,
   },
   '/heartandangel/letitgo': {
     key: 'letitgo',
-    descriptor: 'Release · Ash',
-    accent: '#9b6761',
-    atmosphere: '#c4a08c',
+    descriptor: 'Release your burdens into the digital sky.',
+    accent: '#d19a86',
+    atmosphere: '#e8c2ad',
+    radius: '46% 54% 16px 16px / 32% 37% 16px 16px',
     icon: LetItGoSigil,
   },
   '/absolution': {
     key: 'absolution',
-    descriptor: 'Confession · Lightness',
-    accent: '#67836b',
-    atmosphere: '#a9b79b',
+    descriptor: 'Confess your digital sins and receive absolution from Pierrot.',
+    accent: '#9dbf9f',
+    atmosphere: '#c8ddc4',
+    radius: '54% 46% 16px 16px / 37% 32% 16px 16px',
     icon: AbsolutionSigil,
   },
   '/cast': {
     key: 'cast',
-    descriptor: 'A question · Fate',
-    accent: '#796fa0',
-    atmosphere: '#b3a9c8',
+    descriptor: 'Ten questions. Are you Noise, Stone, or Void?',
+    accent: '#b7a8df',
+    atmosphere: '#d7cdef',
+    radius: '50% 50% 16px 16px / 40% 40% 16px 16px',
     icon: CastSigil,
   },
 };
-
-const CHAMBERS = [
-  { key: 'heritage', href: '/heritage' },
-  { key: 'media', href: '/media' },
-  { key: 'unframed', href: '/unframed' },
-  { key: 'flow', href: '/flow' },
-  { key: 'flowIssues', href: '/flow-issues' },
-  { key: 'selection', href: '/selection' },
-  { key: 'journal', href: '/journal' },
-] as const;
 
 const RITUAL_ROUTE_BY_HREF = {
   '/heartandangel/calm': 'calm',
@@ -262,10 +317,7 @@ function getEventVisuals(eventType: string, copy: TempleCopy) {
 }
 
 function getTraceAction(type: string, copy: TempleCopy) {
-  return (
-    copy.sanctuary.traceActions[type.toUpperCase()] ??
-    copy.sanctuary.traceDefault
-  );
+  return copy.sanctuary.traceActions[type.toUpperCase()] ?? copy.sanctuary.traceDefault;
 }
 
 function formatTime(iso: string | undefined, locale: string) {
@@ -322,12 +374,13 @@ export default function TempleClient({
   const router = useRouter();
   const { language, copy, path } = useTempleLocale();
   const t = copy.sanctuary;
-  const dateLocale =
-    language === 'ru' ? 'ru-RU' : language === 'de' ? 'de-DE' : 'en-GB';
+  const homeCopy = TEMPLE_HOME_COPY[language];
+  const dateLocale = language === 'ru' ? 'ru-RU' : language === 'de' ? 'de-DE' : 'en-GB';
   const [isChroniclesOpen, setIsChroniclesOpen] = useState(false);
   const chroniclesDialogRef = useRef<HTMLDivElement>(null);
   const chroniclesCloseRef = useRef<HTMLButtonElement>(null);
   const closeChronicles = useCallback(() => setIsChroniclesOpen(false), []);
+  const pierrot = usePierrotOptional();
   const [tgUser, setTgUser] = useState<any>(null);
   const [pendingAmount, setPendingAmount] = useState<number | null>(null);
   const [paymentError, setPaymentError] = useState<string | null>(null);
@@ -355,8 +408,7 @@ export default function TempleClient({
   } = useVigilSupporters();
 
   const identity = useTempleIdentity();
-  const isAuthenticated =
-    identity.status === 'verified' && Boolean(identity.displayName);
+  const isAuthenticated = identity.status === 'verified' && Boolean(identity.displayName);
   const [sparkStatus, setSparkStatus] = useState<
     'idle' | 'holding' | 'sending' | 'sent' | 'cooldown' | 'error'
   >('idle');
@@ -370,19 +422,14 @@ export default function TempleClient({
     const traces = templeFeed?.data ?? [];
 
     return traces.map((item, index) => {
-      const type = (
-        item.canonical_type ||
-        item.event_type ||
-        'WHISPER'
-      ).toUpperCase();
+      const type = (item.canonical_type || item.event_type || 'WHISPER').toUpperCase();
 
       const visuals = getEventVisuals(type, copy);
 
       // The public API already projects an allowlisted description. Keep a
       // local guard for older cached payloads: Absolution never exposes
       // confession text or a name.
-      const isPublicIdentity =
-        item.public_identity === true && type !== 'ABSOLUTION';
+      const isPublicIdentity = item.public_identity === true && type !== 'ABSOLUTION';
       // `item.description` is an English allowlisted projection produced by
       // the server. English keeps that canonical wording; RU and DE use the
       // localized ritual wording instead. It is never user content.
@@ -425,13 +472,11 @@ export default function TempleClient({
         setTgUser(user);
         localStorage.setItem('tg_user', JSON.stringify(user));
 
-        const displayName =
-          user.username || user.first_name || 'Pilgrim';
+        const displayName = user.username || user.first_name || 'Pilgrim';
 
         localStorage.setItem('temple_user', displayName);
       }
     }
-
   }, [isTelegramApp]);
 
   useDialogFocus({
@@ -508,19 +553,17 @@ export default function TempleClient({
 
         if (!response.ok) return;
 
-        const payload = (await response.json().catch(() => null)) as
-          | { authenticated?: boolean; remainingMs?: number }
-          | null;
+        const payload = (await response.json().catch(() => null)) as {
+          authenticated?: boolean;
+          remainingMs?: number;
+        } | null;
 
         if (cancelled || payload?.authenticated !== true) return;
 
-        const remaining =
-          typeof payload.remainingMs === 'number' ? payload.remainingMs : 0;
+        const remaining = typeof payload.remainingMs === 'number' ? payload.remainingMs : 0;
 
         setCooldownEndsAt(
-          remaining > 0
-            ? Date.now() + Math.min(remaining, VIGIL_COOLDOWN_MS)
-            : null
+          remaining > 0 ? Date.now() + Math.min(remaining, VIGIL_COOLDOWN_MS) : null
         );
       } catch {
         // A status read never blocks the ritual; the claim route still owns
@@ -547,8 +590,7 @@ export default function TempleClient({
     return () => window.clearTimeout(timer);
   }, [pathname]);
 
-  const hasVigilState =
-    vigilStatus === 'ready' || vigilStatus === 'stale';
+  const hasVigilState = vigilStatus === 'ready' || vigilStatus === 'stale';
   // One authoritative snapshot + one shared calculation. Client time only
   // interpolates between the server timestamps, so the heart fades to exactly
   // zero at the shared expiry even if a refresh is briefly delayed.
@@ -563,18 +605,13 @@ export default function TempleClient({
         },
         vigilNow
       ),
-    [
-      flameExpiresAt,
-      hasVigilState,
-      lastLitAt,
-      serverFlameLit,
-      supporterCount,
-      vigilNow,
-    ]
+    [flameExpiresAt, hasVigilState, lastLitAt, serverFlameLit, supporterCount, vigilNow]
   );
   const flameActive = hasVigilState && heartVisuals.active;
   const heartGlow = resolveTempleHeartGlow(heartVisuals);
   const vigilRemaining = heartVisuals.remainingMs;
+  const vigilRing = hasVigilState ? vigilRingProgress(vigilRemaining, VIGIL_FLAME_WINDOW_MS) : 0;
+  const vigilRingState = !hasVigilState ? 'unknown' : flameActive ? 'lit' : 'extinguished';
   const vigilLabel = !hasVigilState
     ? vigilStatus === 'error'
       ? t.vigils.resting
@@ -590,23 +627,40 @@ export default function TempleClient({
       ? t.vigils.lifetimeOffered(lifetimeTotal)
       : '';
   const vigilStateProblem =
-    vigilStatus === 'stale' || vigilStatus === 'error'
-      ? t.vigils.catchingUp
-      : null;
+    vigilStatus === 'stale' || vigilStatus === 'error' ? t.vigils.catchingUp : null;
 
   const cooldownRemainingMs = cooldownEndsAt
     ? Math.max(0, Math.min(VIGIL_COOLDOWN_MS, cooldownEndsAt - vigilNow))
     : 0;
   const isOnCooldown = isAuthenticated && cooldownRemainingMs > 0;
-  const cooldownLabel = isOnCooldown
-    ? t.vigils.duration(cooldownRemainingMs)
-    : '';
+  const cooldownLabel = isOnCooldown ? t.vigils.duration(cooldownRemainingMs) : '';
 
   const heartInstruction = isAuthenticated
     ? isOnCooldown
       ? t.vigils.sparkReturns(cooldownLabel)
       : t.vigils.tapToSend
     : t.vigils.tapHeart;
+
+  const primaryLabel = !isAuthenticated
+    ? homeCopy.primaryGuest
+    : isOnCooldown
+      ? t.vigils.sparkReturns(cooldownLabel)
+      : homeCopy.primaryVerified;
+
+  // Keep the localized title intact for assistive technology while letting the
+  // final word carry the coral italic accent from the altar mockup.
+  const titleParts = useMemo(() => {
+    const splitAt = t.title.lastIndexOf(' ');
+
+    if (splitAt < 0) {
+      return { prefix: '', accent: t.title };
+    }
+
+    return {
+      prefix: t.title.slice(0, splitAt + 1),
+      accent: t.title.slice(splitAt + 1),
+    };
+  }, [t.title]);
 
   /**
    * A clicked amount is a complete instruction. It starts the existing secure
@@ -633,10 +687,7 @@ export default function TempleClient({
           message: t.tributeCopy,
           locale: language,
           publicIdentity: readPublicIdentityPreference(),
-          search:
-            typeof window !== 'undefined'
-              ? window.location.search
-              : null,
+          search: typeof window !== 'undefined' ? window.location.search : null,
         });
 
         trackTributeCheckoutCreated(amount);
@@ -649,11 +700,7 @@ export default function TempleClient({
       } catch (error) {
         console.error('Temple tribute checkout error:', error);
         setPendingAmount(null);
-        setPaymentError(
-          error instanceof Error
-            ? error.message
-            : copy.support.checkoutError
-        );
+        setPaymentError(error instanceof Error ? error.message : copy.support.checkoutError);
       }
     },
     [copy.support.checkoutError, language, pendingAmount, t.tributeCopy]
@@ -666,9 +713,7 @@ export default function TempleClient({
     }
 
     setSparkStatus((current) => (current === 'holding' ? 'idle' : current));
-    setSparkMessage((current) =>
-      current === t.vigils.holding ? '' : current
-    );
+    setSparkMessage((current) => (current === t.vigils.holding ? '' : current));
   }, [t.vigils.holding]);
 
   const sendHeartSpark = useCallback(async () => {
@@ -676,11 +721,7 @@ export default function TempleClient({
 
     if (isOnCooldown) {
       setSparkStatus('cooldown');
-      setSparkMessage(
-        cooldownLabel
-          ? t.vigils.cooldown(cooldownLabel)
-          : t.vigils.notReady
-      );
+      setSparkMessage(cooldownLabel ? t.vigils.cooldown(cooldownLabel) : t.vigils.notReady);
       return;
     }
 
@@ -699,9 +740,7 @@ export default function TempleClient({
         cache: 'no-store',
         headers: {
           'Content-Type': 'application/json',
-          ...(session?.access_token
-            ? { Authorization: `Bearer ${session.access_token}` }
-            : {}),
+          ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
         },
         body: JSON.stringify({
           id: VIGIL_CANONICAL_HEART_ID,
@@ -718,9 +757,7 @@ export default function TempleClient({
           typeof payload?.remainingMs === 'number'
             ? t.vigils.duration(payload.remainingMs)
             : cooldownLabel;
-        const message = remainingLabel
-          ? t.vigils.sparkReturns(remainingLabel)
-          : t.vigils.notReady;
+        const message = remainingLabel ? t.vigils.sparkReturns(remainingLabel) : t.vigils.notReady;
 
         setSparkStatus('cooldown');
         setSparkMessage(message);
@@ -728,11 +765,7 @@ export default function TempleClient({
       }
 
       if (!response.ok) {
-        throw new Error(
-          typeof payload?.error === 'string'
-            ? payload.error
-            : t.vigils.didNotReach
-        );
+        throw new Error(typeof payload?.error === 'string' ? payload.error : t.vigils.didNotReach);
       }
 
       // Only a confirmed server response may change the success state or
@@ -742,28 +775,15 @@ export default function TempleClient({
       setSparkMessage(t.vigils.sent);
       setCooldownEndsAt(Date.now() + VIGIL_COOLDOWN_MS);
 
-      await Promise.allSettled([
-        refreshSupporters(),
-        refreshFeed({ force: true }),
-      ]);
+      await Promise.allSettled([refreshSupporters(), refreshFeed({ force: true })]);
     } catch (error) {
-      console.error(
-        'Temple heart spark error:',
-        error instanceof Error ? error.message : error
-      );
+      console.error('Temple heart spark error:', error instanceof Error ? error.message : error);
       setSparkStatus('error');
       setSparkMessage(t.vigils.couldNotSend);
     } finally {
       sendingRef.current = false;
     }
-  }, [
-    cooldownLabel,
-    isAuthenticated,
-    isOnCooldown,
-    refreshFeed,
-    refreshSupporters,
-    t.vigils,
-  ]);
+  }, [cooldownLabel, isAuthenticated, isOnCooldown, refreshFeed, refreshSupporters, t.vigils]);
 
   const startHeartHold = useCallback(() => {
     if (!isAuthenticated || sendingRef.current) return;
@@ -848,8 +868,7 @@ export default function TempleClient({
   // Temple — so the ritual's own Send Spark button can own the native action
   // instead of leaving a stale "ENTER THE VIGIL" label on screen.
   const modalOpen = isChroniclesOpen;
-  const templeActionOwnsRoute =
-    templeRouteFromPath(pathname)?.route === 'sanctuary' && !modalOpen;
+  const templeActionOwnsRoute = templeRouteFromPath(pathname)?.route === 'sanctuary' && !modalOpen;
 
   useTelegramBottomButton({
     text: t.enterVigil,
@@ -862,10 +881,7 @@ export default function TempleClient({
   });
 
   return (
-    <div
-      className={`${styles.stage} temple-screen telegram-viewport-min`}
-      data-temple-theme="light"
-    >
+    <div className={`${styles.stage} temple-screen telegram-viewport-min`} data-temple-theme="dark">
       {/*
        * The supplied stained-glass photographs include a strip of studio wall
        * around the glass. The clip follows the arch of the artwork itself so
@@ -874,614 +890,593 @@ export default function TempleClient({
        */}
       <svg aria-hidden="true" focusable="false" className={styles.archDefs}>
         <defs>
-          <clipPath
-            id="temple-window-arch-left"
-            clipPathUnits="objectBoundingBox"
-          >
+          <clipPath id="temple-window-arch-left" clipPathUnits="objectBoundingBox">
             <path d="M0.5 0.012 L0.47 0.014 L0.381 0.052 L0.318 0.082 L0.285 0.102 L0.217 0.152 L0.167 0.202 L0.131 0.252 L0.104 0.302 L0.093 0.332 L0.077 0.402 L0.075 0.5 L0.075 0.972 L0.925 0.972 L0.925 0.5 L0.923 0.402 L0.907 0.332 L0.896 0.302 L0.869 0.252 L0.833 0.202 L0.783 0.152 L0.715 0.102 L0.682 0.082 L0.619 0.052 L0.53 0.014 Z" />
           </clipPath>
-          <clipPath
-            id="temple-window-arch-right"
-            clipPathUnits="objectBoundingBox"
-          >
+          <clipPath id="temple-window-arch-right" clipPathUnits="objectBoundingBox">
             <path d="M0.5 0.016 L0.474 0.018 L0.374 0.052 L0.306 0.082 L0.269 0.102 L0.199 0.152 L0.148 0.202 L0.113 0.252 L0.088 0.302 L0.078 0.332 L0.066 0.402 L0.065 0.5 L0.065 0.997 L0.935 0.997 L0.935 0.5 L0.934 0.402 L0.921 0.332 L0.911 0.302 L0.886 0.252 L0.852 0.202 L0.801 0.152 L0.731 0.102 L0.695 0.082 L0.626 0.052 L0.526 0.018 Z" />
           </clipPath>
         </defs>
       </svg>
 
-      <div className={styles.layout}>
-        <aside
-          className={`${styles.rail} ${styles.railLeft}`}
-          data-testid="temple-left-rail"
-          aria-label={t.angel}
-        >
-          <figure className={`${styles.panel} ${styles.panelLeft}`}>
-            <Image
-              data-testid="temple-left-panel"
-              src={TEMPLE_HOME_ASSETS.left}
-              alt={t.angel}
-              width={896}
-              height={1200}
-              sizes="(min-width: 1024px) 16rem, 32vw"
-              className={styles.panelImage}
-              priority
-            />
-            <figcaption className={styles.panelCaption}>
-              {language === 'ru' ? 'Ангел' : language === 'de' ? 'Engel' : 'Angel'}
-            </figcaption>
-          </figure>
-        </aside>
-
-        <div
-          className={styles.center}
-          data-testid="temple-center-scroll"
-        >
-          <header className={styles.topbar} data-testid="temple-topbar">
-            {!isTelegramApp ? (
-              <Link
-                href="/heartandangel/world"
-                className={styles.navLink}
-                aria-label={copy.nav.backToWorld}
-              >
-                <span aria-hidden="true">←</span>
-                <span>{copy.nav.world}</span>
-              </Link>
-            ) : (
-              <span />
-            )}
-
-            {isTelegramApp && tgUser ? (
-              <div className={styles.identityBadge}>
-                <Send size={12} className="text-emerald-500" aria-hidden="true" />
-                <span>@{tgUser.username || tgUser.first_name}</span>
-              </div>
-            ) : (
-              <span className={styles.navMark}>Heart &amp; Angel</span>
-            )}
-
-            {/*
-             * The language control belongs to the shared header, not to the
-             * browser-only branch: the Telegram Mini App must be able to switch
-             * EN/RU/DE without leaving the Sanctuary or adding a second
-             * navigation row. Sound stays browser-only so the compact Mini App
-             * header keeps its existing composition.
-             */}
-            <div className="flex items-center gap-2">
-              <TempleLanguageSwitcher />
-              {!isTelegramApp && <SoundToggle className={styles.ghostButton} />}
-            </div>
-          </header>
-
-          <main className={styles.main}>
-            <section className={styles.hero} aria-label={t.livingHeart}>
-              {/*
-               * The heart is set into an architectural niche rather than
-               * placed on a card: an arched stone reveal, shallow fluting, a
-               * warm lamp and a stepped altar shelf. Everything here is
-               * decorative and never intercepts the heart's own gesture.
-               */}
-              <div
-                className={styles.altarNiche}
-                data-testid="temple-altar"
-                aria-hidden="true"
-              >
-                <span className={styles.altarHalo} />
-                <span className={styles.altarArch} />
-                <span className={styles.altarFlutes} />
-                <span className={styles.altarShelf} />
-              </div>
-
-              <RitualLink
-                href={path('vigil')}
-                onClick={(event) => {
-                  handleHeartClick(event);
-                  hapticImpact('vigil');
-                }}
-                onPointerDown={(event) => {
-                  if (typeof event.button === 'number' && event.button !== 0) {
-                    return;
-                  }
-                  lastHoldAtRef.current = 0;
-                  startHeartHold();
-                }}
-                onPointerUp={clearHeartHold}
-                onPointerLeave={clearHeartHold}
-                onPointerCancel={clearHeartHold}
-                onKeyDown={handleHeartKeyDown}
-                onKeyUp={handleHeartKeyUp}
-                onContextMenu={(event) => {
-                  if (isAuthenticated) event.preventDefault();
-                }}
-                aria-label={`${copy.vigil.title}. ${t.vigils.heartAria({
-                  lifetime: lifetimeLabel,
-                  supporters: supporterLabel,
-                  vigil: vigilLabel,
-                  instruction: heartInstruction,
-                })}`}
-                data-heart-auth={isAuthenticated ? 'authenticated' : 'anonymous'}
-                data-spark-status={sparkStatus}
-                className={styles.heartLink}
-                style={{ '--c': '#c8202b' } as React.CSSProperties}
-              >
-                <span className={styles.heartStage}>
-                  <span
-                    aria-hidden="true"
-                    className={styles.heartRedGlow}
-                    data-testid="temple-heart-glow"
-                    style={{
-                      opacity: heartGlow.auraOpacity,
-                      filter:
-                        heartGlow.active && heartGlow.auraBlurPx > 0
-                          ? `blur(${heartGlow.auraBlurPx}px)`
-                          : undefined,
-                    }}
-                  />
-                  <span
-                    className={styles.heartPulse}
-                    data-testid="temple-heart-pulse"
-                    data-vigil-flame-state={
-                      hasVigilState
-                        ? flameActive
-                          ? 'lit'
-                          : 'extinguished'
-                        : 'unknown'
-                    }
-                    data-vigil-intensity={heartVisuals.intensity.toFixed(4)}
-                    data-vigil-aura-opacity={heartGlow.auraOpacity.toFixed(3)}
-                    data-vigil-glow-alpha={heartGlow.shadowAlpha.toFixed(3)}
-                    data-vigil-glow-blur={heartGlow.shadowBlurPx}
-                    data-vigil-glow-spread={heartGlow.shadowSpreadPx}
-                    data-vigil-remaining-ms={Math.floor(
-                      heartVisuals.remainingMs
-                    )}
-                    style={
-                      {
-                        '--vigil-glow-alpha':
-                          heartGlow.shadowAlpha.toFixed(3),
-                        '--vigil-glow-blur': `${heartGlow.shadowBlurPx}px`,
-                        '--vigil-glow-spread': `${heartGlow.shadowSpreadPx}px`,
-                      } as React.CSSProperties
-                    }
-                  >
-                    <Image
-                      data-testid="temple-heart"
-                      src={TEMPLE_HOME_ASSETS.heart}
-                      alt={t.heartAlt}
-                      width={672}
-                      height={672}
-                      sizes="(min-width: 1024px) 13.5rem, 40vw"
-                      className={styles.heartImage}
-                      style={{
-                        filter: `brightness(${heartVisuals.brightness.toFixed(
-                          3
-                        )}) saturate(${heartVisuals.saturate.toFixed(
-                          3
-                        )}) grayscale(${heartVisuals.grayscale.toFixed(3)})`,
-                        transform: `scale(${heartVisuals.scale.toFixed(3)})`,
-                      }}
-                      priority
-                    />
-                  </span>
-                </span>
-
-                <span className={styles.vigilCaption}>
-                  {t.heartCaption}
-                </span>
-
-                <span className={styles.vigilMeta}>
-                  {lifetimeLabel && (
-                    <>
-                      <span
-                        className={styles.vigilCount}
-                        data-testid="temple-lifetime-total"
-                        data-lifetime-total={String(lifetimeTotal)}
-                      >
-                        {lifetimeLabel}
-                      </span>
-                      <span aria-hidden="true">·</span>
-                    </>
-                  )}
-                  <span
-                    className={styles.vigilCount}
-                    data-supporter-count={
-                      hasVigilState ? supporterCount : undefined
-                    }
-                  >
-                    {supporterLabel}
-                  </span>
-                  <span aria-hidden="true">·</span>
-                  <span>{vigilLabel}</span>
-                </span>
-
-                <span
-                  id="temple-heart-instruction"
-                  className={styles.vigilEntry}
-                  aria-hidden="true"
-                >
-                  {heartInstruction}
-                  <span className={styles.vigilEntryArrow}>→</span>
-                </span>
-
-                {sparkMessage && (
-                  <span
-                    data-testid="temple-heart-spark-status"
-                    className={styles.vigilProblem}
-                    role="status"
-                    aria-live="polite"
-                  >
-                    {sparkMessage}
-                  </span>
-                )}
-
-                {vigilStateProblem && (
-                  <span
-                    className={styles.vigilProblem}
-                    role="status"
-                    aria-live="polite"
-                  >
-                    {vigilStateProblem}
-                  </span>
-                )}
-              </RitualLink>
-
-              <div className={styles.altarInscription}>
-                <p className={styles.eyebrow}>{t.sanctuaryEyebrow}</p>
-                <h1 className={styles.title}>{t.title}</h1>
-                <p className={styles.lede}>{t.lede}</p>
-              </div>
-            </section>
-
-            <section
-              className={`${styles.section} ${styles.ritualsSection}`}
-              aria-labelledby="rituals-title"
+      {/*
+       * The page is the document column now, not a nested scroll pane. The
+       * historic test id is kept so existing selectors keep resolving while
+       * the layout itself stays a normal page scroll.
+       */}
+      <div className={styles.page} data-testid="temple-center-scroll">
+        <header className={styles.header} data-testid="temple-topbar">
+          {!isTelegramApp ? (
+            <Link
+              href="/heartandangel/world"
+              className={styles.navGhost}
+              aria-label={copy.nav.backToWorld}
             >
-              <div className={styles.sectionHeading}>
-                <h2 id="rituals-title" className={styles.sectionTitle}>
-                  {t.ritualsTitle}
-                </h2>
-                <p className={styles.sectionNote}>{t.ritualsNote}</p>
+              <span aria-hidden="true">←</span>
+              <span>{copy.nav.world}</span>
+            </Link>
+          ) : (
+            <span />
+          )}
+
+          {isTelegramApp && tgUser ? (
+            <div className={styles.identityBadge}>
+              <Send size={12} className="text-emerald-500" aria-hidden="true" />
+              <span>@{tgUser.username || tgUser.first_name}</span>
+            </div>
+          ) : (
+            <span className={styles.brandMark}>Heart &amp; Angel</span>
+          )}
+
+          <div className={styles.headerTools}>
+            <TempleLanguageSwitcher />
+            {!isTelegramApp && (
+              <div className={styles.soundWrap}>
+                <SoundToggle
+                  className={styles.soundButton}
+                  iconClassName={styles.soundIcon}
+                  showTextOnMobile
+                />
+                <span className={styles.soundTrack} aria-hidden="true">
+                  · {homeCopy.soundTrack}
+                </span>
               </div>
+            )}
+          </div>
+        </header>
 
-              <div className={styles.ritualGrid}>
-                {TEMPLE_RITUAL_LINKS.map((ritual) => {
-                  const routeKey = RITUAL_ROUTE_BY_HREF[ritual.href];
-                  const href = path(routeKey);
-                  const meta = RITUAL_META[ritual.href] ?? {
-                    key: 'ritual' as const,
-                    descriptor: 'Ritual',
-                    accent: '#9a7437',
-                    atmosphere: '#b39a74',
-                    icon: Sparkles,
-                  };
-                  const label =
-                    meta.key === 'ritual'
-                      ? ritual.label
-                      : t.ritualNames[meta.key];
-                  const descriptor =
-                    meta.key === 'ritual'
-                      ? meta.descriptor
-                      : t.ritualDescriptors[meta.key];
-                  const Icon = meta.icon;
+        <main className={styles.main}>
+          <section className={styles.hero} aria-label={t.livingHeart}>
+            <div className={styles.triptych}>
+              <figure
+                className={`${styles.window} ${styles.windowLeft}`}
+                data-testid="temple-left-rail"
+                aria-label={t.angel}
+              >
+                <div className={`${styles.windowFrame} ${styles.windowFrameLeft}`}>
+                  <Image
+                    data-testid="temple-left-panel"
+                    src={TEMPLE_HOME_ASSETS.left}
+                    alt={t.angel}
+                    width={896}
+                    height={1200}
+                    sizes="(min-width: 1024px) 418px, 168px"
+                    className={styles.windowImage}
+                    priority
+                  />
+                </div>
+                <figcaption className={styles.windowCaption}>
+                  {language === 'ru' ? 'Ангел' : language === 'de' ? 'Engel' : 'Angel'}
+                </figcaption>
+              </figure>
 
-                  return (
-                    <RitualLink
-                      key={ritual.href}
-                      href={href}
-                      onClick={() => {
-                        hapticImpact('ritual-select');
-                        void sendTempleAnalyticsEvent({
-                          event: 'ritual_nav',
-                          ritual: meta.key,
-                          path: href,
-                        });
+              <div className={styles.altar} data-testid="temple-altar">
+                {flameActive && (
+                  <div
+                    className={styles.ripples}
+                    aria-hidden="true"
+                    style={{ opacity: 0.3 + heartVisuals.intensity * 0.7 }}
+                  >
+                    {[0, 1, 2].map((ripple) => (
+                      <svg
+                        key={ripple}
+                        className={styles.ripple}
+                        viewBox="0 0 100 100"
+                        focusable="false"
+                        style={{
+                          animationDelay: ripple === 0 ? '0s' : ripple === 1 ? '-2.7s' : '-5.4s',
+                        }}
+                      >
+                        <path d="M50 84C20 62 10 44 10 30C10 16 22 8 34 8C42 8 48 13 50 19C52 13 58 8 66 8C78 8 90 16 90 30C90 44 80 62 50 84Z" />
+                      </svg>
+                    ))}
+                  </div>
+                )}
+
+                <RitualLink
+                  href={path('vigil')}
+                  onClick={(event) => {
+                    handleHeartClick(event);
+                    hapticImpact('vigil');
+                  }}
+                  onPointerDown={(event) => {
+                    if (typeof event.button === 'number' && event.button !== 0) {
+                      return;
+                    }
+                    lastHoldAtRef.current = 0;
+                    startHeartHold();
+                  }}
+                  onPointerUp={clearHeartHold}
+                  onPointerLeave={clearHeartHold}
+                  onPointerCancel={clearHeartHold}
+                  onKeyDown={handleHeartKeyDown}
+                  onKeyUp={handleHeartKeyUp}
+                  onContextMenu={(event) => {
+                    if (isAuthenticated) event.preventDefault();
+                  }}
+                  aria-label={`${copy.vigil.title}. ${t.vigils.heartAria({
+                    lifetime: lifetimeLabel,
+                    supporters: supporterLabel,
+                    vigil: vigilLabel,
+                    instruction: heartInstruction,
+                  })}`}
+                  data-testid="temple-heart-link"
+                  data-heart-auth={isAuthenticated ? 'authenticated' : 'anonymous'}
+                  data-spark-status={sparkStatus}
+                  className={styles.heartLink}
+                  style={{ '--c': '#ff6b6b' } as React.CSSProperties}
+                >
+                  <span className={styles.heartStage}>
+                    <span
+                      aria-hidden="true"
+                      className={styles.heartRedGlow}
+                      data-testid="temple-heart-glow"
+                      style={{
+                        opacity: heartGlow.auraOpacity,
+                        filter:
+                          heartGlow.active && heartGlow.auraBlurPx > 0
+                            ? `blur(${heartGlow.auraBlurPx}px)`
+                            : undefined,
                       }}
-                      className={styles.ritualCard}
-                      data-ritual={meta.key}
-                      aria-label={label}
+                    />
+                    <span
+                      className={styles.heartPulse}
+                      data-testid="temple-heart-pulse"
+                      data-vigil-flame-state={
+                        hasVigilState ? (flameActive ? 'lit' : 'extinguished') : 'unknown'
+                      }
+                      data-vigil-intensity={heartVisuals.intensity.toFixed(4)}
+                      data-vigil-aura-opacity={heartGlow.auraOpacity.toFixed(3)}
+                      data-vigil-glow-alpha={heartGlow.shadowAlpha.toFixed(3)}
+                      data-vigil-glow-blur={heartGlow.shadowBlurPx}
+                      data-vigil-glow-spread={heartGlow.shadowSpreadPx}
+                      data-vigil-remaining-ms={Math.floor(heartVisuals.remainingMs)}
                       style={
                         {
-                          '--accent': meta.accent,
-                          '--c': meta.accent,
-                          '--atmosphere': meta.atmosphere,
+                          '--vigil-glow-alpha': heartGlow.shadowAlpha.toFixed(3),
+                          '--vigil-glow-blur': `${heartGlow.shadowBlurPx}px`,
+                          '--vigil-glow-spread': `${heartGlow.shadowSpreadPx}px`,
                         } as React.CSSProperties
                       }
                     >
-                      <span className={styles.ritualIcon} aria-hidden="true">
-                        <Icon size={18} />
-                      </span>
-                      <span className={styles.ritualBody}>
-                        <span className={styles.ritualLabel}>{label}</span>
-                        <span className={styles.ritualHint}>{descriptor}</span>
-                      </span>
-                      {/* Empty, aria-hidden architecture: the chamber vault
-                          and its votive light. */}
-                      <span
-                        className={styles.ritualVault}
-                        aria-hidden="true"
+                      <Image
+                        data-testid="temple-heart"
+                        src={TEMPLE_HOME_ASSETS.heart}
+                        alt={t.heartAlt}
+                        width={672}
+                        height={672}
+                        sizes="(min-width: 1024px) 340px, 230px"
+                        className={styles.heartImage}
+                        style={{
+                          filter: `brightness(${heartVisuals.brightness.toFixed(
+                            3
+                          )}) saturate(${heartVisuals.saturate.toFixed(
+                            3
+                          )}) grayscale(${heartVisuals.grayscale.toFixed(3)})`,
+                          transform: `scale(${heartVisuals.scale.toFixed(3)})`,
+                        }}
+                        priority
                       />
-                      <span
-                        className={styles.ritualLight}
-                        aria-hidden="true"
-                      />
-                    </RitualLink>
-                  );
-                })}
-              </div>
-            </section>
+                    </span>
 
-            <section
-              className={`${styles.section} ${styles.supportSection}`}
-              aria-labelledby="support-title"
-            >
-              <div className={styles.sectionHeading}>
-                <div>
-                  <h2 id="support-title" className={styles.sectionTitle}>
-                    {t.tributeTitle}
-                  </h2>
-                  <p className={styles.sectionNote}>{t.tributeNote}</p>
-                </div>
-                <Heart
-                  size={15}
-                  className={styles.sectionMark}
-                  aria-hidden="true"
-                />
-              </div>
-
-              <div className={styles.supportCard}>
-                <p className={styles.supportCopy}>{t.tributeCopy}</p>
-
-                <Link
-                  href={path('support')}
-                  onClick={() => hapticSelection()}
-                  className={styles.supportPrimary}
-                  data-testid="support-temple-generic"
-                >
-                  {t.supportTemple} →
-                </Link>
-
-                <div
-                  className={styles.amountRow}
-                  aria-label={t.supportAmountGroup}
-                >
-                  {[5, 20, 100].map(amount => (
-                    <button
-                      key={amount}
-                      type="button"
-                      onClick={() => {
-                        hapticSelection();
-                        void startAmountCheckout(amount);
-                      }}
-                      disabled={pendingAmount !== null}
-                      className={styles.amountButton}
-                      aria-label={t.supportAmount(amount)}
-                      title={t.supportAmountTitle(amount)}
+                    {/*
+                     * The arc is a projection of the authoritative shared
+                     * flame, not an independent countdown. `pathLength=1` lets
+                     * the server-derived remaining fraction drive the gold
+                     * stroke directly, so the arc and the heart's glow agree.
+                     */}
+                    <svg
+                      aria-hidden="true"
+                      focusable="false"
+                      viewBox="0 0 100 100"
+                      className={styles.vigilRing}
+                      data-testid="temple-vigil-ring"
+                      data-vigil-ring-state={vigilRingState}
+                      data-vigil-ring-progress={vigilRing.toFixed(4)}
+                      data-vigil-ring-remaining-ms={Math.floor(vigilRemaining)}
                     >
-                      {pendingAmount === amount ? t.opening : `$${amount}`}
-                    </button>
-                  ))}
+                      <circle className={styles.vigilRingTrack} cx="50" cy="50" r="47" />
+                      <circle
+                        className={styles.vigilRingArc}
+                        cx="50"
+                        cy="50"
+                        r="47"
+                        pathLength={1}
+                        strokeDasharray="1 1"
+                        strokeDashoffset={1 - vigilRing}
+                        transform="rotate(-90 50 50)"
+                      />
+                    </svg>
+                  </span>
+
+                  <span className={styles.heartCaption}>{t.heartCaption}</span>
+
+                  <span className={styles.heartInstruction}>
+                    {heartInstruction}
+                    <span aria-hidden="true"> →</span>
+                  </span>
+
+                  {sparkMessage && (
+                    <span
+                      data-testid="temple-heart-spark-status"
+                      className={styles.vigilProblem}
+                      role="status"
+                      aria-live="polite"
+                    >
+                      {sparkMessage}
+                    </span>
+                  )}
+
+                  {vigilStateProblem && (
+                    <span className={styles.vigilProblem} role="status" aria-live="polite">
+                      {vigilStateProblem}
+                    </span>
+                  )}
+                </RitualLink>
+
+                <div className={styles.heroCopy}>
+                  <p className={styles.eyebrow}>{t.sanctuaryEyebrow}</p>
+                  <h1 className={styles.title}>
+                    {titleParts.prefix}
+                    <span className={styles.titleAccent}>{titleParts.accent}</span>
+                  </h1>
+                  <p className={styles.lede}>{t.lede}</p>
+
+                  <Link
+                    href={path('vigil')}
+                    onClick={() => hapticImpact('vigil')}
+                    className={styles.primaryCta}
+                  >
+                    {primaryLabel}
+                  </Link>
+
+                  <div className={styles.heroStatus}>
+                    <p className={styles.statusLine}>{vigilLabel}</p>
+                    <p
+                      className={styles.statusLine}
+                      data-supporter-count={hasVigilState ? supporterCount : undefined}
+                    >
+                      {supporterLabel}
+                      {lifetimeLabel && (
+                        <>
+                          <span aria-hidden="true"> · </span>
+                          <span
+                            data-testid="temple-lifetime-total"
+                            data-lifetime-total={String(lifetimeTotal)}
+                          >
+                            {lifetimeLabel}
+                          </span>
+                        </>
+                      )}
+                    </p>
+                  </div>
                 </div>
-
-                {paymentError && (
-                  <p className={styles.supportError} role="alert">
-                    {paymentError}
-                  </p>
-                )}
-
-                <p className={styles.supportStatus} aria-live="polite">
-                  {pendingAmount !== null
-                    ? t.openingCheckout
-                    : t.checkoutNote}
-                </p>
               </div>
 
-              {leftWithoutTrace && (
-                <p className={styles.leftWithoutTrace} role="status">
-                  {t.leftWithoutTrace}
+              <figure
+                className={`${styles.window} ${styles.windowRight}`}
+                data-testid="temple-right-rail"
+                aria-label={t.demon}
+              >
+                <div className={`${styles.windowFrame} ${styles.windowFrameRight}`}>
+                  <Image
+                    data-testid="temple-right-panel"
+                    src={TEMPLE_HOME_ASSETS.right}
+                    alt={t.demon}
+                    width={896}
+                    height={1200}
+                    sizes="(min-width: 1024px) 418px, 168px"
+                    className={styles.windowImage}
+                    priority
+                  />
+                </div>
+                <figcaption className={styles.windowCaption}>
+                  {language === 'ru' ? 'Демон' : language === 'de' ? 'Dämon' : 'Demon'}
+                </figcaption>
+              </figure>
+            </div>
+          </section>
+
+          <section className={styles.section} aria-label={t.ritualsTitle}>
+            <div className={styles.sectionHead}>
+              <div>
+                <p className={styles.sectionEyebrow}>{t.ritualsTitle}</p>
+                <h2 id="rituals-title" className={styles.sectionTitle}>
+                  {t.ritualsNote}
+                </h2>
+              </div>
+            </div>
+
+            <div className={styles.ritualGrid}>
+              {TEMPLE_RITUAL_LINKS.map((ritual, index) => {
+                const routeKey = RITUAL_ROUTE_BY_HREF[ritual.href];
+                const href = path(routeKey);
+                const meta = RITUAL_META[ritual.href] ?? {
+                  key: 'ritual' as const,
+                  descriptor: 'Ritual',
+                  accent: '#9a7437',
+                  atmosphere: '#b39a74',
+                  radius: '50% 50% 16px 16px / 34% 34% 16px 16px',
+                  icon: Sparkles,
+                };
+                const label = meta.key === 'ritual' ? ritual.label : t.ritualNames[meta.key];
+                const description =
+                  meta.key === 'ritual' ? meta.descriptor : homeCopy.ritualDescriptions[meta.key];
+                const Icon = meta.icon;
+
+                return (
+                  <RitualLink
+                    key={ritual.href}
+                    href={href}
+                    onClick={() => {
+                      hapticImpact('ritual-select');
+                      void sendTempleAnalyticsEvent({
+                        event: 'ritual_nav',
+                        ritual: meta.key,
+                        path: href,
+                      });
+                    }}
+                    className={styles.ritualCard}
+                    data-ritual={meta.key}
+                    aria-label={`${label}. ${description}`}
+                    style={
+                      {
+                        '--accent': meta.accent,
+                        '--c': meta.accent,
+                        '--atmosphere': meta.atmosphere,
+                        '--door-radius': meta.radius,
+                      } as React.CSSProperties
+                    }
+                  >
+                    <span className={styles.ritualNumeral} aria-hidden="true">
+                      {['I', 'II', 'III', 'IV'][index]}
+                    </span>
+                    <span className={styles.ritualIcon} aria-hidden="true">
+                      <Icon size={30} />
+                    </span>
+                    <span className={styles.ritualName}>{label}</span>
+                    <span className={styles.ritualDesc}>{description}</span>
+                    <span className={styles.ritualEnter}>
+                      {homeCopy.enter} <span aria-hidden="true">→</span>
+                    </span>
+                  </RitualLink>
+                );
+              })}
+            </div>
+          </section>
+
+          <section
+            className={`${styles.section} ${styles.candlesSection}`}
+            aria-label={t.tributeTitle}
+          >
+            <div className={styles.sectionHead}>
+              <div>
+                <p className={styles.sectionEyebrow}>{t.tributeTitle}</p>
+                <h2 id="support-title" className={styles.sectionTitle}>
+                  {homeCopy.tributeHeading}
+                </h2>
+                <p className={styles.sectionNote}>{t.tributeCopy}</p>
+              </div>
+              <Link
+                href={path('support')}
+                onClick={() => hapticSelection()}
+                className={styles.candleSupport}
+                data-testid="support-temple-generic"
+              >
+                {t.supportTemple} <span aria-hidden="true">→</span>
+              </Link>
+            </div>
+
+            <div className={styles.candleRow} role="group" aria-label={t.supportAmountGroup}>
+              {[5, 20, 100].map((amount) => (
+                <div key={amount} className={styles.candle}>
+                  <div className={styles.candleAltar} aria-hidden="true">
+                    <span className={styles.candleFlame} />
+                    <span className={styles.candleBody} />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      hapticSelection();
+                      void startAmountCheckout(amount);
+                    }}
+                    disabled={pendingAmount !== null}
+                    className={styles.candleAmount}
+                    aria-label={t.supportAmount(amount)}
+                    title={t.supportAmountTitle(amount)}
+                  >
+                    {pendingAmount === amount ? t.opening : `$${amount}`}
+                  </button>
+                </div>
+              ))}
+            </div>
+
+            {paymentError && (
+              <p className={styles.candleError} role="alert">
+                {paymentError}
+              </p>
+            )}
+
+            <p className={styles.checkoutNote} aria-live="polite">
+              {pendingAmount !== null ? t.openingCheckout : t.checkoutNote}
+            </p>
+
+            {leftWithoutTrace && (
+              <p className={styles.leftWithoutTrace} role="status">
+                {t.leftWithoutTrace}
+              </p>
+            )}
+          </section>
+
+          <AddToHomePrompt className={styles.homeHintSection} />
+
+          <section className={styles.section} aria-label={t.tracesTitle}>
+            <div className={styles.sectionHead}>
+              <div>
+                <p className={styles.sectionEyebrow}>{t.tracesTitle}</p>
+                <h2 id="traces-title" className={styles.sectionTitle}>
+                  {homeCopy.chronicleHeading}
+                </h2>
+                <p className={styles.sectionNote}>{t.tracesNote(TEMPLE_TRACE_LIMIT)}</p>
+              </div>
+
+              <div className={styles.tracesActions}>
+                <button
+                  type="button"
+                  onClick={() => void refreshFeed({ force: true })}
+                  className={styles.ghostButton}
+                  aria-label={t.refreshAria}
+                >
+                  {t.refresh}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsChroniclesOpen(true)}
+                  className={`${styles.ghostButton} ${styles.chroniclesLink}`}
+                  aria-label={t.chroniclesAria}
+                  data-testid="traces-chronicles"
+                >
+                  <Activity size={14} aria-hidden="true" />
+                  {t.chronicles}
+                  <span className={styles.chroniclesArrow} aria-hidden="true">
+                    →
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            <svg
+              className={styles.heartbeat}
+              viewBox="0 0 1200 28"
+              preserveAspectRatio="none"
+              aria-hidden="true"
+              focusable="false"
+            >
+              <path d="M0 15H320L338 15L350 5L366 24L382 10L396 15H590L604 15L616 7L630 21L644 15H900L912 15L924 9L936 19L948 15H1200" />
+            </svg>
+
+            <div className={styles.tracePanel}>
+              {feedError && (
+                <p role="status" aria-live="polite" className={styles.traceNotice}>
+                  {feedStatus === 'stale' ? t.tracesStale : ''}
+                  {t.tracesCatchUp}
                 </p>
               )}
-            </section>
 
-            <AddToHomePrompt className={styles.homeHintSection} />
+              {!loaded ? (
+                <p className={styles.traceEmpty}>{t.tracesOpening}</p>
+              ) : feedStatus === 'error' && posts.length === 0 ? (
+                <p className={styles.traceEmpty}>{t.tracesResting}</p>
+              ) : posts.length === 0 ? (
+                <p className={styles.traceEmpty}>{t.tracesEmpty}</p>
+              ) : (
+                <ol className={styles.traceFeed} aria-label={t.latestTraces}>
+                  {posts.map((post) => {
+                    const IconComponent = post.icon || Radio;
+                    const fullText = [
+                      post.label,
+                      post.content || getTraceAction(post.type, copy),
+                      post.author || null,
+                    ]
+                      .filter(Boolean)
+                      .join(' — ');
 
-            <section
-              className={`${styles.section} ${styles.tracesSection}`}
-              aria-labelledby="traces-title"
-            >
-              <div className={styles.sectionHeading}>
-                <div>
-                  <h2 id="traces-title" className={styles.sectionTitle}>
-                    {t.tracesTitle}
-                  </h2>
-                  <p className={styles.sectionNote}>
-                    {t.tracesNote(TEMPLE_TRACE_LIMIT)}
-                  </p>
-                </div>
-
-                <div className={styles.tracesActions}>
-                  <button
-                    type="button"
-                    onClick={() => void refreshFeed({ force: true })}
-                    className={styles.ghostButton}
-                    aria-label={t.refreshAria}
-                  >
-                    {t.refresh}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setIsChroniclesOpen(true)}
-                    className={`${styles.ghostButton} ${styles.chroniclesLink}`}
-                    aria-label={t.chroniclesAria}
-                    data-testid="traces-chronicles"
-                  >
-                    <Activity size={12} aria-hidden="true" />
-                    {t.chronicles}
-                    <span className={styles.chroniclesArrow} aria-hidden="true">
-                      →
-                    </span>
-                  </button>
-                </div>
-              </div>
-
-              <div className={styles.tracesPanel}>
-                {feedError && (
-                  <p
-                    role="status"
-                    aria-live="polite"
-                    className={styles.traceNotice}
-                  >
-                    {feedStatus === 'stale' ? t.tracesStale : ''}
-                    {t.tracesCatchUp}
-                  </p>
-                )}
-
-                {!loaded ? (
-                  <p className={styles.traceEmpty}>{t.tracesOpening}</p>
-                ) : feedStatus === 'error' && posts.length === 0 ? (
-                  <p className={styles.traceEmpty}>{t.tracesResting}</p>
-                ) : posts.length === 0 ? (
-                  <p className={styles.traceEmpty}>{t.tracesEmpty}</p>
-                ) : (
-                  <ol
-                    className={styles.traceList}
-                    aria-label={t.latestTraces}
-                  >
-                    {posts.map(post => {
-                      const IconComponent = post.icon || Radio;
-                      const fullText = [
-                        post.label,
-                        post.content || getTraceAction(post.type, copy),
-                        post.author || null,
-                      ]
-                        .filter(Boolean)
-                        .join(' — ');
-
-                      return (
-                        <li
-                          key={post.id}
-                          className={styles.traceRow}
-                          title={fullText}
-                          aria-label={fullText}
-                        >
-                          <span className={styles.traceIdentity}>
-                            <span
-                              className={styles.traceIcon}
-                              aria-hidden="true"
-                              style={{ color: post.accent }}
-                            >
-                              <IconComponent size={14} />
-                            </span>
-                            <span className={styles.traceLabel}>
-                              {post.label}
-                            </span>
-                          </span>
-
-                          <span className={styles.traceBody}>
-                            <span className={styles.traceText}>
-                              {post.content ||
-                                getTraceAction(post.type, copy)}
-                            </span>
-                            {post.author && (
-                              <span className={styles.traceAuthor}>
-                                · {post.author}
-                              </span>
-                            )}
-                          </span>
-
-                          <time
-                            dateTime={post.createdAt}
-                            className={styles.traceTime}
-                          >
-                            {post.time}
-                          </time>
-                        </li>
-                      );
-                    })}
-                  </ol>
-                )}
-              </div>
-            </section>
-
-            <section
-              className={`${styles.section} ${styles.chambersSection}`}
-              aria-labelledby="chambers-title"
-            >
-              <div className={styles.sectionHeading}>
-                <div>
-                  <h2 id="chambers-title" className={styles.sectionTitle}>
-                    {t.chambersTitle}
-                  </h2>
-                  <p className={styles.sectionNote}>{t.chambersNote}</p>
-                </div>
-              </div>
-
-              <ul className={styles.chamberGrid}>
-                {CHAMBERS.map(({ key, href: baseHref }, index) => {
-                  // Only these two chambers have a real RU page today. Every
-                  // other destination keeps its existing English URL.
-                  const href =
-                    language === 'ru' && key === 'heritage'
-                      ? '/ru/heritage'
-                      : language === 'ru' && key === 'journal'
-                        ? '/ru/journal'
-                        : baseHref;
-
-                  return (
-                    <li key={key} className={styles.chamberItem}>
-                      <Link href={href} className={styles.chamberLink}>
-                        <span className={styles.chamberIndex} aria-hidden="true">
-                          {String(index + 1).padStart(2, '0')}
+                    return (
+                      <li
+                        key={post.id}
+                        className={styles.traceItem}
+                        title={fullText}
+                        aria-label={fullText}
+                        style={
+                          {
+                            '--accent': post.accent,
+                          } as React.CSSProperties
+                        }
+                      >
+                        <span className={styles.traceDot} aria-hidden="true" />
+                        <span className={styles.traceType}>
+                          <IconComponent
+                            size={15}
+                            aria-hidden="true"
+                            className={styles.traceIcon}
+                          />
+                          {post.label}
                         </span>
-                        <span className={styles.chamberLabel}>
-                          {t.chambers[key]}
+                        <span className={styles.traceText}>
+                          {post.content || getTraceAction(post.type, copy)}
+                          {post.author && (
+                            <span className={styles.traceAuthor}> · {post.author}</span>
+                          )}
                         </span>
-                        <span className={styles.chamberArrow} aria-hidden="true">
-                          →
-                        </span>
-                      </Link>
-                    </li>
-                  );
-                })}
-              </ul>
-            </section>
-          </main>
+                        <time dateTime={post.createdAt} className={styles.traceTime}>
+                          {post.time}
+                        </time>
+                      </li>
+                    );
+                  })}
+                </ol>
+              )}
+            </div>
+          </section>
+
+          <section className={styles.pierrotBand} aria-labelledby="temple-pierrot-title">
+            <p id="temple-pierrot-title" className={styles.pierrotQuestion}>
+              {homeCopy.pierrotQuestion}
+            </p>
+
+            {pierrot ? (
+              <button
+                type="button"
+                onClick={() => {
+                  hapticSelection();
+                  pierrot.openConversation();
+                }}
+                className={styles.pierrotCta}
+                data-testid="temple-pierrot-cta"
+                aria-haspopup="dialog"
+              >
+                <span className={styles.pierrotMark} aria-hidden="true" />
+                <span>{homeCopy.pierrotCta}</span>
+                <span className={styles.pierrotArrow} aria-hidden="true">
+                  →
+                </span>
+              </button>
+            ) : (
+              <Link href="/question" className={styles.pierrotCta} data-testid="temple-pierrot-cta">
+                <span className={styles.pierrotMark} aria-hidden="true" />
+                <span>{homeCopy.pierrotCta}</span>
+                <span className={styles.pierrotArrow} aria-hidden="true">
+                  →
+                </span>
+              </Link>
+            )}
+          </section>
 
           <footer className={styles.footer}>
             <p className={styles.footerMark}>{t.footerMark}</p>
-
-            <div className={styles.footerActions}>
-              <button
-                type="button"
-                onClick={() => setIsChroniclesOpen(true)}
-                className={styles.ghostButton}
-              >
-                <Activity size={12} className="mr-1.5" aria-hidden="true" />
-                {t.chronicles}
-              </button>
-            </div>
+            <p className={styles.footerNote}>{homeCopy.footerNote}</p>
           </footer>
-        </div>
-
-        <aside
-          className={`${styles.rail} ${styles.railRight}`}
-          data-testid="temple-right-rail"
-          aria-label={t.demon}
-        >
-          <figure className={`${styles.panel} ${styles.panelRight}`}>
-            <Image
-              data-testid="temple-right-panel"
-              src={TEMPLE_HOME_ASSETS.right}
-              alt={t.demon}
-              width={896}
-              height={1200}
-              sizes="(min-width: 1024px) 16rem, 32vw"
-              className={styles.panelImage}
-              priority
-            />
-            <figcaption className={styles.panelCaption}>
-              {language === 'ru' ? 'Демон' : language === 'de' ? 'Dämon' : 'Demon'}
-            </figcaption>
-          </figure>
-        </aside>
+        </main>
       </div>
 
       <ModalPortal>
@@ -1512,10 +1507,7 @@ export default function TempleClient({
                     <h3 id="temple-chronicles-title" className={styles.modalTitle}>
                       {copy.chronicles.title}
                     </h3>
-                    <p
-                      className={styles.supportStatus}
-                      style={{ textAlign: 'left' }}
-                    >
+                    <p className={styles.supportStatus} style={{ textAlign: 'left' }}>
                       {copy.chronicles.subtitle}
                     </p>
                   </div>
@@ -1532,9 +1524,7 @@ export default function TempleClient({
                   </button>
                 </div>
 
-                <TempleChronicles
-                  initialAggregates={templeFeed?.stats ?? null}
-                />
+                <TempleChronicles initialAggregates={templeFeed?.stats ?? null} />
               </motion.div>
             </motion.div>
           )}
