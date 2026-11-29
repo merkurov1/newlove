@@ -124,7 +124,7 @@ export function buildReviewOutcomeText(action: string, draft: EditorialDraft): s
     return [
       '✅ Черновик одобрен.',
       '',
-      'Публикация не выполнена: Stage 2 остаётся review-only.',
+      'Публикация выполняется только отдельной кнопкой «Опубликовать в канал» после финального предпросмотра.',
       `ID: ${draft.id}`,
     ].join('\n');
   }

@@ -49,6 +49,7 @@ export function unavailableEditorialSnapshot(error: unknown): EditorialDashboard
     lastRun: null,
     activeRun: null,
     drafts: [],
+    publications: [],
     journal: [],
     sources: EDITORIAL_INGEST_SOURCES.map((key) => ({
       key,
@@ -171,6 +172,12 @@ export async function loadEditorialDashboardSnapshot(
       dailySummaryTemplate: template.template,
       createDraftId: randomUUID,
     });
+    const displayedDrafts = drafts
+      .slice(0, DRAFT_DISPLAY_LIMIT)
+      .map(canonicalizeDraftHashes);
+    const publications = await repository.listPublications(
+      displayedDrafts.map((draft) => draft.id)
+    );
 
     return {
       generatedAt: now,
@@ -178,7 +185,8 @@ export async function loadEditorialDashboardSnapshot(
       settings,
       lastRun,
       activeRun: activeRunIsFresh ? activeRun : null,
-      drafts: drafts.slice(0, DRAFT_DISPLAY_LIMIT).map(canonicalizeDraftHashes),
+      drafts: displayedDrafts,
+      publications,
       journal: newestJournal(journal),
       sources: sourceStates(events, lastRun),
       formats: formatStates({

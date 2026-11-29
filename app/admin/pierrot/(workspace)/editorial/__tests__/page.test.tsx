@@ -174,7 +174,7 @@ describe('Telegram Editorial owner page', () => {
     expect(html).toContain('Пьеро · сводка дня');
     expect(html).toContain('Одобрить');
     expect(html).toContain('Предпросмотр (GET)');
-    expect(html).toContain('без публикации');
+    expect(html).toContain('ручная публикация');
   });
 
   it('renders the useful empty state when there are no drafts', async () => {

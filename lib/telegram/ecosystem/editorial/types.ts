@@ -1,9 +1,10 @@
 /**
- * Stage 2 editorial domain types.
+ * Telegram editorial domain types.
  *
- * Stage 2 is review-only: a draft can be approved, edited, skipped or delayed
- * by the owner, but nothing here can publish to a public channel. There is
- * deliberately no `auto` mode and no publication record in this domain.
+ * Generation and review remain owner-driven. A draft cannot reach a public
+ * channel from the composer or from approve: publication is a separate,
+ * owner-verified callback that sends the exact stored preview and records the
+ * resulting Telegram message ids.
  */
 
 export const EDITORIAL_FORMATS = [
@@ -167,6 +168,17 @@ export type EditorialValidationSummary = {
   warnings?: EditorialValidationViolation[];
 };
 
+export const EDITORIAL_MEDIA_KINDS = ['photo'] as const;
+
+export type EditorialMediaKind = (typeof EDITORIAL_MEDIA_KINDS)[number];
+
+/** Optional media sent together with the exact reviewed text. URLs only. */
+export type EditorialMedia = {
+  kind: EditorialMediaKind;
+  url: string;
+  alt?: string;
+};
+
 export type EditorialDraft = {
   id: string;
   channelKey: string;
@@ -186,9 +198,53 @@ export type EditorialDraft = {
   reviewChatId: number | null;
   reviewMessageId: number | null;
   validation: EditorialValidationSummary;
+  /** Optional media payload; empty for the current text-only composer. */
+  media?: EditorialMedia[];
+  /**
+   * Hash of the exact content (body + media) that was last previewed to the
+   * owner. An edit clears it, so a stale publish button can never post.
+   */
+  previewHash?: string | null;
+  /** Rendered Telegram HTML parts of the last proven preview. */
+  previewParts?: string[];
+  previewedAt?: string | null;
+  /** Set only after Telegram confirmed the channel message id. */
+  publishedAt?: string | null;
   createdAt: string;
   updatedAt: string;
 };
+
+export const EDITORIAL_PUBLICATION_STATUSES = ['sending', 'sent', 'failed'] as const;
+
+export type EditorialPublicationStatus = (typeof EDITORIAL_PUBLICATION_STATUSES)[number];
+
+/**
+ * One durable publication attempt per draft. `sent` requires a positive
+ * Telegram message id; a failure keeps the error for the owner to inspect.
+ */
+export type EditorialPublication = {
+  draftId: string;
+  channelKey: string;
+  status: EditorialPublicationStatus;
+  contentHash: string;
+  previewHash: string;
+  /** Server-resolved target: numeric chat id or @username. */
+  channelTarget: string;
+  telegramChatId: number | null;
+  telegramMessageId: number | null;
+  telegramMessageIds: number[];
+  attempts: number;
+  requestedBy: number | null;
+  error: string | null;
+  createdAt: string;
+  updatedAt: string;
+  sentAt: string | null;
+};
+
+export type EditorialPublicationClaim =
+  | { status: 'claimed'; publication: EditorialPublication }
+  | { status: 'already_sent'; publication: EditorialPublication }
+  | { status: 'in_progress'; publication: EditorialPublication };
 
 export function isEditorialTestSendEligible(
   draft: Pick<EditorialDraft, 'status' | 'body'> | null | undefined
@@ -295,6 +351,7 @@ export type EditorialDashboardSnapshot = {
   lastRun: EditorialRunRecord | null;
   activeRun: EditorialRunLock | null;
   drafts: EditorialDraft[];
+  publications: EditorialPublication[];
   journal: EditorialJournalEntry[];
   sources: EditorialSourceState[];
   formats: EditorialFormatState[];

@@ -6,6 +6,8 @@ import {
   authorizeEditorialRequest,
   NO_STORE,
 } from '@/lib/telegram/ecosystem/editorial/access.server';
+import { deliverApprovedPreviewToOwner } from '@/lib/telegram/ecosystem/editorial/publication.server';
+import { resolveEditorialReviewHref } from '@/lib/telegram/ecosystem/editorial/reviewLinks.server';
 import { reviewStoredDraft } from '@/lib/telegram/ecosystem/editorial/service.server';
 import { createEditorialStore } from '@/lib/telegram/ecosystem/editorial/store.server';
 
@@ -27,6 +29,7 @@ const FAILURE_STATUS: Record<string, number> = {
   no_change: 400,
   invalid_delay: 400,
   unknown_action: 400,
+  already_published: 409,
 };
 
 function isDraftAction(value: unknown): value is DraftAction {
@@ -48,9 +51,10 @@ function failure(error: string, status: number, extra: Record<string, unknown> =
 }
 
 /**
- * POST — owner-only draft review. The body can choose one of the four Stage 2
+ * POST — owner-only draft review. The body can choose one of the four review
  * actions and supply text/reason/time; it can never choose an owner, recipient
- * or channel. Approval records a decision and never publishes.
+ * or channel. Approval records a decision and sends the final preview to the
+ * owner DM. It never publishes; the channel requires a separate bot callback.
  */
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const auth = await authorizeEditorialRequest(req);
@@ -128,6 +132,55 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         warnings: result.draft?.validation.warnings ?? [],
         journal: result.journal,
       });
+    }
+
+    if (action === 'approve' && result.draft) {
+      const preview = await deliverApprovedPreviewToOwner(store, result.draft, {
+        ownerId,
+        resolveHref: resolveEditorialReviewHref,
+      });
+
+      if (!preview.ok) {
+        return NextResponse.json(
+          {
+            ok: false,
+            mode: 'review',
+            sent: false,
+            publicSend: false,
+            published: false,
+            approved: true,
+            action,
+            error: 'preview_delivery_failed',
+            code: preview.code,
+            draft: result.draft,
+            journal: result.journal,
+            preview: {
+              delivered: preview.delivered,
+              contentHash: preview.contentHash,
+            },
+          },
+          { status: 502, headers: NO_STORE }
+        );
+      }
+
+      return NextResponse.json(
+        {
+          ok: true,
+          mode: 'review',
+          sent: true,
+          publicSend: false,
+          published: false,
+          action,
+          draft: preview.draft,
+          journal: result.journal,
+          preview: {
+            delivered: preview.delivered,
+            messageId: preview.messageId,
+            contentHash: preview.contentHash,
+          },
+        },
+        { status: 200, headers: NO_STORE }
+      );
     }
 
     return NextResponse.json(

@@ -19,6 +19,10 @@ import {
   type EditorialDraft,
   type EditorialEvent,
   type EditorialJournalEntry,
+  type EditorialMedia,
+  type EditorialPublication,
+  type EditorialPublicationClaim,
+  type EditorialPublicationStatus,
   type EditorialRunLock,
   type EditorialRunRecord,
   type EditorialRunSources,
@@ -35,6 +39,7 @@ const DRAFTS_TABLE = 'telegram_editorial_drafts';
 const JOURNAL_TABLE = 'telegram_editorial_journal';
 const COVERED_TABLE = 'telegram_editorial_manual_covered';
 const SETTINGS_TABLE = 'telegram_editorial_settings';
+const PUBLICATIONS_TABLE = 'telegram_editorial_publications';
 const RUN_LOCK_KEY = 'run_lock';
 const LAST_RUN_KEY = 'last_run';
 
@@ -126,9 +131,34 @@ function eventToRow(event: EditorialEvent): Row {
   };
 }
 
+function mediaList(value: unknown): EditorialMedia[] {
+  if (!Array.isArray(value)) return [];
+
+  const media: EditorialMedia[] = [];
+
+  for (const entry of value) {
+    if (!entry || typeof entry !== 'object') continue;
+
+    const row = entry as Row;
+    const url = nullableText(row.url);
+
+    if (!url || row.kind !== 'photo') continue;
+
+    media.push({
+      kind: 'photo',
+      url,
+      ...(nullableText(row.alt) ? { alt: nullableText(row.alt) as string } : {}),
+    });
+  }
+
+  return media;
+}
+
 function draftFromRow(row: Row): EditorialDraft | null {
   if (!isEditorialFormat(row.format)) return null;
   if (!isEditorialDraftStatus(row.status)) return null;
+
+  const media = mediaList(row.media);
 
   return {
     id: text(row.id),
@@ -149,6 +179,11 @@ function draftFromRow(row: Row): EditorialDraft | null {
     reviewChatId: safeNumber(row.review_chat_id),
     reviewMessageId: safeNumber(row.review_message_id),
     validation: validationSummary(row.validation),
+    media,
+    previewHash: nullableText(row.preview_hash),
+    previewParts: stringArray(row.preview_parts),
+    previewedAt: nullableText(row.previewed_at),
+    publishedAt: nullableText(row.published_at),
     createdAt: text(row.created_at),
     updatedAt: text(row.updated_at),
   };
@@ -174,9 +209,66 @@ function draftToRow(draft: EditorialDraft): Row {
     review_chat_id: draft.reviewChatId,
     review_message_id: draft.reviewMessageId,
     validation: draft.validation,
+    media: draft.media ?? [],
+    preview_hash: draft.previewHash ?? null,
+    preview_parts: draft.previewParts ?? [],
+    previewed_at: draft.previewedAt ?? null,
+    published_at: draft.publishedAt ?? null,
     created_at: draft.createdAt,
     updated_at: draft.updatedAt,
   };
+}
+
+function publicationStatus(value: unknown): EditorialPublicationStatus | null {
+  return value === 'sending' || value === 'sent' || value === 'failed' ? value : null;
+}
+
+function numberArray(value: unknown): number[] {
+  return Array.isArray(value)
+    ? value
+        .map((entry) => safeNumber(entry))
+        .filter((entry): entry is number => entry !== null)
+    : [];
+}
+
+function publicationFromRow(row: Row): EditorialPublication | null {
+  const status = publicationStatus(row.status);
+  const draftId = text(row.draft_id);
+
+  if (!status || !draftId) return null;
+
+  return {
+    draftId,
+    channelKey: text(row.channel_key),
+    status,
+    contentHash: text(row.content_hash),
+    previewHash: text(row.preview_hash),
+    channelTarget: text(row.channel_target),
+    telegramChatId: safeNumber(row.telegram_chat_id),
+    telegramMessageId: safeNumber(row.telegram_message_id),
+    telegramMessageIds: numberArray(row.telegram_message_ids),
+    attempts: safeNumber(row.attempts) ?? 1,
+    requestedBy: safeNumber(row.requested_by),
+    error: nullableText(row.error),
+    createdAt: text(row.created_at),
+    updatedAt: text(row.updated_at),
+    sentAt: nullableText(row.sent_at),
+  };
+}
+
+async function readPublication(
+  supabase: SupabaseClient,
+  draftId: string
+): Promise<EditorialPublication | null> {
+  const { data, error } = await supabase
+    .from(PUBLICATIONS_TABLE)
+    .select('*')
+    .eq('draft_id', draftId)
+    .maybeSingle();
+
+  if (error) throw storageError('Could not read editorial publication', error);
+
+  return data ? publicationFromRow(data as Row) : null;
 }
 
 function journalFromRow(row: Row): EditorialJournalEntry {
@@ -622,6 +714,254 @@ export function createEditorialStore(supabase: SupabaseClient): EditorialReposit
       );
 
       if (error) throw storageError('Could not write editorial last run', error);
+    },
+
+    async markDraftPreviewed(input) {
+      const { data, error } = await supabase
+        .from(DRAFTS_TABLE)
+        .update({
+          preview_hash: input.previewHash,
+          preview_parts: input.previewParts,
+          previewed_at: input.previewedAt,
+          ...(input.reviewChatId !== undefined ? { review_chat_id: input.reviewChatId } : {}),
+          ...(input.reviewMessageId !== undefined
+            ? { review_message_id: input.reviewMessageId }
+            : {}),
+          updated_at: input.now,
+        })
+        .eq('id', input.draftId)
+        .select('*')
+        .single();
+
+      if (error) throw storageError('Could not store editorial preview', error);
+
+      const stored = draftFromRow(data as Row);
+
+      if (!stored) throw new EditorialStorageError('Stored preview draft could not be read back.');
+
+      return stored;
+    },
+
+    async markDraftPublished(draftId, now) {
+      const { data, error } = await supabase
+        .from(DRAFTS_TABLE)
+        .update({ published_at: now, updated_at: now })
+        .eq('id', draftId)
+        .select('*')
+        .single();
+
+      if (error) throw storageError('Could not mark editorial draft published', error);
+
+      const stored = draftFromRow(data as Row);
+
+      if (!stored) throw new EditorialStorageError('Published draft could not be read back.');
+
+      return stored;
+    },
+
+    async getPublication(draftId) {
+      return readPublication(supabase, draftId);
+    },
+
+    async listPublications(draftIds) {
+      if (draftIds.length === 0) return [];
+
+      const { data, error } = await supabase
+        .from(PUBLICATIONS_TABLE)
+        .select('*')
+        .in('draft_id', [...draftIds]);
+
+      if (error) throw storageError('Could not read editorial publications', error);
+
+      return (data ?? [])
+        .map((row) => publicationFromRow(row as Row))
+        .filter((entry): entry is EditorialPublication => entry !== null);
+    },
+
+    async claimPublication(input) {
+      const { data: inserted, error: insertError } = await supabase
+        .from(PUBLICATIONS_TABLE)
+        .insert({
+          draft_id: input.draftId,
+          channel_key: input.channelKey,
+          status: 'sending',
+          content_hash: input.contentHash,
+          preview_hash: input.previewHash,
+          channel_target: input.channelTarget,
+          attempts: 1,
+          requested_by: input.requestedBy,
+          created_at: input.now,
+          updated_at: input.now,
+        })
+        .select('*')
+        .single();
+
+      if (!insertError && inserted) {
+        const publication = publicationFromRow(inserted as Row);
+
+        if (!publication) {
+          throw new EditorialStorageError('Stored publication could not be read back.');
+        }
+
+        return { status: 'claimed', publication } satisfies EditorialPublicationClaim;
+      }
+
+      if (!isUniqueViolation(insertError)) {
+        throw storageError('Could not claim editorial publication', insertError);
+      }
+
+      const existing = await readPublication(supabase, input.draftId);
+
+      if (!existing) {
+        throw new EditorialStorageError('Publication claim disappeared.');
+      }
+
+      if (existing.status === 'sent') {
+        return { status: 'already_sent', publication: existing };
+      }
+
+      const leaseMs = Math.max(30, input.leaseTtlSeconds ?? 120) * 1000;
+      const updatedMs = Date.parse(existing.updatedAt);
+      const nowMs = Date.parse(input.now);
+      const stale =
+        existing.status === 'sending' &&
+        Number.isFinite(updatedMs) &&
+        Number.isFinite(nowMs) &&
+        nowMs - updatedMs >= leaseMs;
+
+      if (existing.status === 'sending' && !stale) {
+        return { status: 'in_progress', publication: existing };
+      }
+
+      const cutoff = new Date(
+        (Number.isFinite(nowMs) ? nowMs : Date.now()) - leaseMs
+      ).toISOString();
+
+      let retry = supabase
+        .from(PUBLICATIONS_TABLE)
+        .update({
+          channel_key: input.channelKey,
+          channel_target: input.channelTarget,
+          content_hash: input.contentHash,
+          preview_hash: input.previewHash,
+          status: 'sending',
+          attempts: existing.attempts + 1,
+          requested_by: input.requestedBy,
+          telegram_chat_id: null,
+          telegram_message_id: null,
+          telegram_message_ids: [],
+          error: null,
+          updated_at: input.now,
+          sent_at: null,
+        })
+        .eq('draft_id', input.draftId)
+        .eq('status', existing.status);
+
+      retry = existing.status === 'sending' ? retry.lt('updated_at', cutoff) : retry;
+
+      const { data: claimed, error: retryError } = await retry.select('*').maybeSingle();
+
+      if (retryError) {
+        throw storageError('Could not retry editorial publication', retryError);
+      }
+
+      if (claimed) {
+        const publication = publicationFromRow(claimed as Row);
+
+        if (!publication) {
+          throw new EditorialStorageError('Retried publication could not be read back.');
+        }
+
+        return { status: 'claimed', publication };
+      }
+
+      const current = await readPublication(supabase, input.draftId);
+
+      if (current?.status === 'sent') {
+        return { status: 'already_sent', publication: current };
+      }
+
+      if (current) return { status: 'in_progress', publication: current };
+
+      throw new EditorialStorageError('Publication claim could not be acquired.');
+    },
+
+    async markPublicationSent(input) {
+      if (!Number.isSafeInteger(input.telegramMessageId) || input.telegramMessageId <= 0) {
+        throw new EditorialStorageError('A positive Telegram message id is required.');
+      }
+
+      const { data, error } = await supabase
+        .from(PUBLICATIONS_TABLE)
+        .update({
+          status: 'sent',
+          telegram_chat_id: input.telegramChatId,
+          telegram_message_id: input.telegramMessageId,
+          telegram_message_ids: input.telegramMessageIds,
+          error: null,
+          sent_at: input.now,
+          updated_at: input.now,
+        })
+        .eq('draft_id', input.draftId)
+        .eq('status', 'sending')
+        .select('*')
+        .maybeSingle();
+
+      if (error) throw storageError('Could not mark editorial publication sent', error);
+
+      if (data) {
+        const publication = publicationFromRow(data as Row);
+
+        if (!publication) {
+          throw new EditorialStorageError('Sent publication could not be read back.');
+        }
+
+        return publication;
+      }
+
+      const existing = await readPublication(supabase, input.draftId);
+
+      if (existing?.status === 'sent') return existing;
+
+      throw new EditorialStorageError('Publication was not in a sendable state.');
+    },
+
+    async markPublicationFailed(input) {
+      const { data, error } = await supabase
+        .from(PUBLICATIONS_TABLE)
+        .update({
+          status: 'failed',
+          error: input.error.slice(0, 500),
+          ...(input.telegramChatId !== undefined
+            ? { telegram_chat_id: input.telegramChatId }
+            : {}),
+          ...(input.telegramMessageIds !== undefined
+            ? { telegram_message_ids: input.telegramMessageIds }
+            : {}),
+          updated_at: input.now,
+        })
+        .eq('draft_id', input.draftId)
+        .eq('status', 'sending')
+        .select('*')
+        .maybeSingle();
+
+      if (error) throw storageError('Could not mark editorial publication failed', error);
+
+      if (data) {
+        const publication = publicationFromRow(data as Row);
+
+        if (!publication) {
+          throw new EditorialStorageError('Failed publication could not be read back.');
+        }
+
+        return publication;
+      }
+
+      const existing = await readPublication(supabase, input.draftId);
+
+      if (existing) return existing;
+
+      throw new EditorialStorageError('Publication not found.');
     },
   };
 }

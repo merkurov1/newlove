@@ -24,6 +24,25 @@ jest.mock('@/lib/telegram/ecosystem/editorial/service.server', () => ({
   reviewStoredDraft: jest.fn(),
 }));
 
+jest.mock('@/lib/telegram/ecosystem/editorial/publication.server', () => ({
+  deliverApprovedPreviewToOwner: jest.fn(async (_store, draft) => ({
+    ok: true,
+    draft: {
+      ...draft,
+      previewHash: 'preview-hash',
+      previewParts: ['<b>final preview</b>'],
+      previewedAt: '2026-11-29T10:00:00.000Z',
+    },
+    contentHash: 'preview-hash',
+    delivered: 1,
+    messageId: 77,
+  })),
+}));
+
+jest.mock('@/lib/telegram/ecosystem/editorial/reviewLinks.server', () => ({
+  resolveEditorialReviewHref: jest.fn((url: string) => url),
+}));
+
 const { POST } = require('../route') as {
   POST: (req: Request, context: { params: Promise<{ id: string }> }) => Promise<Response>;
 };
@@ -33,6 +52,9 @@ const notifications = require('@/lib/telegram/notifications') as {
 };
 const service = require('@/lib/telegram/ecosystem/editorial/service.server') as {
   reviewStoredDraft: jest.Mock;
+};
+const previewDelivery = require('@/lib/telegram/ecosystem/editorial/publication.server') as {
+  deliverApprovedPreviewToOwner: jest.Mock;
 };
 
 const DRAFT_ID = '11111111-1111-4111-8111-111111111111';
@@ -161,10 +183,17 @@ describe('POST /api/telegram/ecosystem/editorial/drafts/[id]', () => {
       ok: true,
       mode: 'review',
       action: 'approve',
+      sent: true,
       publicSend: false,
       published: false,
       journal: { action: 'approve', actorTelegramId: 42 },
+      preview: { delivered: 1, messageId: 77, contentHash: 'preview-hash' },
     });
+    expect(previewDelivery.deliverApprovedPreviewToOwner).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ status: 'approved' }),
+      expect.objectContaining({ ownerId: 42 })
+    );
   });
 
   it('passes an edited body and version guard through server validation', async () => {
@@ -186,6 +215,29 @@ describe('POST /api/telegram/ecosystem/editorial/drafts/[id]', () => {
         ownerId: 42,
       })
     );
+    expect(previewDelivery.deliverApprovedPreviewToOwner).not.toHaveBeenCalled();
+  });
+
+  it('keeps the approval when preview delivery fails and never publishes', async () => {
+    previewDelivery.deliverApprovedPreviewToOwner.mockResolvedValueOnce({
+      ok: false,
+      code: 'telegram_rejected',
+      message: 'preview failed',
+      delivered: 0,
+      contentHash: 'preview-hash',
+    });
+
+    const response = await POST(request({ action: 'approve' }), context());
+    const json = await response.json();
+
+    expect(response.status).toBe(502);
+    expect(json).toMatchObject({
+      ok: false,
+      approved: true,
+      error: 'preview_delivery_failed',
+      publicSend: false,
+      published: false,
+    });
   });
 
   it('rejects a malformed version guard before touching storage', async () => {

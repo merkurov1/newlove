@@ -169,6 +169,20 @@ function sameBody(left: string, right: string): boolean {
   return left.trim() === right.trim();
 }
 
+/**
+ * Any decision that changes what could be published invalidates the previously
+ * previewed content. A fresh approve must deliver a new preview before the
+ * publish button can succeed.
+ */
+function withoutPreview(draft: EditorialDraft): EditorialDraft {
+  return {
+    ...draft,
+    previewHash: null,
+    previewParts: [],
+    previewedAt: null,
+  };
+}
+
 function validateCurrent(input: EditorialReviewInput) {
   return validateDraftForApproval({
     id: input.draft.id,
@@ -197,12 +211,20 @@ export function applyEditorialReview(input: EditorialReviewInput): EditorialRevi
 
   const actorTelegramId = input.actorUserId as number;
 
+  if (input.draft.publishedAt) {
+    return failure({
+      draft: input.draft,
+      code: 'already_published',
+      message: 'A published draft is immutable and cannot be reviewed again.',
+    });
+  }
+
   if (input.action === 'edit_requested') {
-    const updated: EditorialDraft = {
+    const updated: EditorialDraft = withoutPreview({
       ...input.draft,
       status: 'edit_requested',
       updatedAt: input.now,
-    };
+    });
 
     return {
       ok: true,
@@ -284,7 +306,7 @@ export function applyEditorialReview(input: EditorialReviewInput): EditorialRevi
       });
     }
 
-    const approved: EditorialDraft = {
+    const approved: EditorialDraft = withoutPreview({
       ...baseDraft,
       status: 'approved',
       approvedBy: actorTelegramId,
@@ -292,7 +314,7 @@ export function applyEditorialReview(input: EditorialReviewInput): EditorialRevi
       delayedUntil: null,
       validation,
       updatedAt: input.now,
-    };
+    });
 
     return {
       ok: true,
@@ -390,7 +412,7 @@ export function applyEditorialReview(input: EditorialReviewInput): EditorialRevi
     }
 
     const previousHash = input.draft.bodyHash;
-    const edited: EditorialDraft = {
+    const edited: EditorialDraft = withoutPreview({
       ...input.draft,
       body: editedBody,
       bodyHash: validation.bodyHash,
@@ -401,7 +423,7 @@ export function applyEditorialReview(input: EditorialReviewInput): EditorialRevi
       delayedUntil: null,
       validation,
       updatedAt: input.now,
-    };
+    });
 
     return {
       ok: true,
@@ -421,13 +443,13 @@ export function applyEditorialReview(input: EditorialReviewInput): EditorialRevi
   }
 
   if (input.action === 'skip') {
-    const skipped: EditorialDraft = {
+    const skipped: EditorialDraft = withoutPreview({
       ...input.draft,
       status: 'skipped',
       reason: input.reason ?? 'owner_skipped',
       delayedUntil: null,
       updatedAt: input.now,
-    };
+    });
 
     return {
       ok: true,
@@ -458,13 +480,13 @@ export function applyEditorialReview(input: EditorialReviewInput): EditorialRevi
       });
     }
 
-    const delayed: EditorialDraft = {
+    const delayed: EditorialDraft = withoutPreview({
       ...input.draft,
       status: 'delayed',
       delayedUntil: new Date(delayedMs).toISOString(),
       reason: input.reason ?? 'owner_delayed',
       updatedAt: input.now,
-    };
+    });
 
     return {
       ok: true,
@@ -484,13 +506,13 @@ export function applyEditorialReview(input: EditorialReviewInput): EditorialRevi
   }
 
   if (input.action === 'reject') {
-    const rejected: EditorialDraft = {
+    const rejected: EditorialDraft = withoutPreview({
       ...input.draft,
       status: 'rejected',
       reason: input.reason ?? 'owner_rejected',
       delayedUntil: null,
       updatedAt: input.now,
-    };
+    });
 
     return {
       ok: true,
