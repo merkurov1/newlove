@@ -2,8 +2,20 @@
  * Owner DM review message. This is private-message formatting only: the
  * recipient is always the server-configured owner, and the buttons carry only
  * an action plus the draft UUID.
+ *
+ * The message body is rendered by the shared editorial presentation module, so
+ * Telegram and the admin preview cannot drift apart. Long drafts are split on
+ * block boundaries into more than one Telegram message; the keyboard is added
+ * to the final part by the caller.
  */
 
+import {
+  buildEditorialReviewBlocks,
+  renderEditorialBlocksHtml,
+  renderEditorialBlocksParts,
+  TELEGRAM_MESSAGE_LIMIT,
+  type EditorialRenderOptions,
+} from './presentation';
 import type { EditorialDraft, EditorialReviewAction } from './types';
 
 export const EDITORIAL_REVIEW_BUTTONS: Array<{
@@ -20,10 +32,6 @@ export type EditorialReviewKeyboard = {
   inline_keyboard: Array<Array<{ text: string; callback_data: string }>>;
 };
 
-function escapeHtml(value: string): string {
-  return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-}
-
 export function buildEditorialReviewKeyboard(draftId: string): EditorialReviewKeyboard {
   const rows: EditorialReviewKeyboard['inline_keyboard'] = [];
 
@@ -39,16 +47,24 @@ export function buildEditorialReviewKeyboard(draftId: string): EditorialReviewKe
   return { inline_keyboard: rows };
 }
 
-export function buildEditorialReviewText(draft: EditorialDraft): string {
-  return [
-    '<b>Черновик на проверку</b>',
-    '',
-    escapeHtml(draft.body),
-    '',
-    `<b>Формат:</b> ${escapeHtml(draft.format)}`,
-    `<b>Режим:</b> review (публикация не выполняется)`,
-    `<code>${escapeHtml(draft.id)}</code>`,
-  ].join('\n');
+/**
+ * Full review text for callers that need one string (for example a preview or a
+ * legacy notification). Delivery code should use the parts function so a long
+ * draft is split deterministically before it reaches Telegram.
+ */
+export function buildEditorialReviewText(
+  draft: EditorialDraft,
+  options: EditorialRenderOptions = {}
+): string {
+  return renderEditorialBlocksHtml(buildEditorialReviewBlocks(draft), options);
+}
+
+export function buildEditorialReviewMessages(
+  draft: EditorialDraft,
+  options: EditorialRenderOptions = {},
+  limit = TELEGRAM_MESSAGE_LIMIT
+): string[] {
+  return renderEditorialBlocksParts(buildEditorialReviewBlocks(draft), options, limit);
 }
 
 export function buildEditInstruction(draftId: string): string {

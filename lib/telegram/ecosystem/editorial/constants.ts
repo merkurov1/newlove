@@ -1,0 +1,18 @@
+/**
+ * Stable presentation constants shared by the composer, the parser and the
+ * Telegram/admin renderers. Keeping these here avoids a composer <-> renderer
+ * import cycle.
+ */
+
+import type { EditorialFormat } from './types';
+
+export const PIERROT_SIGNATURE = '— Пьеро';
+
+export const FORMAT_LABELS: Record<EditorialFormat, string> = {
+  daily_summary: 'Пьеро · сводка дня',
+  project_update: 'Пьеро · обновление проекта',
+  flow_selection: 'Пьеро · выбор из Flow',
+  temple_report: 'Пьеро · отчёт Храма',
+  personal_activity: 'Пьеро · личная активность',
+  pierrot_note: 'Пьеро · заметка',
+};

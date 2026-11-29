@@ -18,8 +18,9 @@ import {
 import { createEditorialStore } from '@/lib/telegram/ecosystem/editorial/store.server';
 import {
   buildEditorialReviewKeyboard,
-  buildEditorialReviewText,
+  buildEditorialReviewMessages,
 } from '@/lib/telegram/ecosystem/editorial/reviewMessage';
+import { resolveEditorialReviewHref } from '@/lib/telegram/ecosystem/editorial/reviewLinks.server';
 import {
   EDITORIAL_RUN_LOCK_TTL_SECONDS,
   type EditorialRunRecord,
@@ -179,19 +180,29 @@ export async function POST(req: Request) {
     let delivered = 0;
 
     for (const draft of stored) {
-      const result = await sendTelegramMessage(ownerId, buildEditorialReviewText(draft), {
-        replyMarkup: buildEditorialReviewKeyboard(draft.id),
-        disableLinkPreview: true,
-        timeoutMs: 8_000,
+      const parts = buildEditorialReviewMessages(draft, {
+        resolveHref: resolveEditorialReviewHref,
       });
+      let lastResult: Awaited<ReturnType<typeof sendTelegramMessage>> = null;
 
-      if (result) {
+      for (let index = 0; index < parts.length; index += 1) {
+        const isLast = index === parts.length - 1;
+        const result = await sendTelegramMessage(ownerId, parts[index], {
+          ...(isLast ? { replyMarkup: buildEditorialReviewKeyboard(draft.id) } : {}),
+          disableLinkPreview: true,
+          timeoutMs: 8_000,
+        });
+
+        if (result && isLast) lastResult = result;
+      }
+
+      if (lastResult) {
         delivered += 1;
         // The draft is already persisted and the callback carries its UUID. A
         // failure to attach the message id must not fail the whole batch.
         await attachReviewMessage(store, draft, {
-          chatId: result.chatId,
-          messageId: result.messageId,
+          chatId: lastResult.chatId,
+          messageId: lastResult.messageId,
           now,
         }).catch(() => undefined);
       }

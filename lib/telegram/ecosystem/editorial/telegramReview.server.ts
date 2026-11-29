@@ -21,9 +21,10 @@ import {
 import {
   buildEditInstruction,
   buildEditorialReviewKeyboard,
-  buildEditorialReviewText,
+  buildEditorialReviewMessages,
   buildReviewOutcomeText,
 } from './reviewMessage';
+import { resolveEditorialReviewHref } from './reviewLinks.server';
 import type { EditorialDraft, EditorialReviewAction } from './types';
 
 assertServerOnly('lib/telegram/ecosystem/editorial/telegramReview.server');
@@ -45,12 +46,20 @@ function failureSummary(draft: EditorialDraft | null): string {
 }
 
 async function sendReviewMessage(ctx: Context, draft: EditorialDraft): Promise<void> {
-  await ctx
-    .reply(buildEditorialReviewText(draft), {
-      parse_mode: 'HTML',
-      reply_markup: buildEditorialReviewKeyboard(draft.id),
-    })
-    .catch(() => undefined);
+  const parts = buildEditorialReviewMessages(draft, {
+    resolveHref: resolveEditorialReviewHref,
+  });
+
+  for (let index = 0; index < parts.length; index += 1) {
+    const isLast = index === parts.length - 1;
+
+    await ctx
+      .reply(parts[index], {
+        parse_mode: 'HTML',
+        ...(isLast ? { reply_markup: buildEditorialReviewKeyboard(draft.id) } : {}),
+      })
+      .catch(() => undefined);
+  }
 }
 
 export async function handleEditorialReviewCallback(

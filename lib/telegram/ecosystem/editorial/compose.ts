@@ -5,20 +5,21 @@
  * prints comes from a normalized event payload. If a required fact is absent it
  * throws `ComposeError`; the pipeline records a blocked draft instead of
  * inventing text. The signature is always Pierrot's.
+ *
+ * Each format builds the same typed content model, then serializes it once to
+ * the canonical draft body. The renderer parses that body back into blocks, so
+ * old stored drafts and newly composed drafts share one presentation path.
  */
 
+import { FORMAT_LABELS, PIERROT_SIGNATURE } from './constants';
+import {
+  serializeEditorialContent,
+  type EditorialBlock,
+  type EditorialContent,
+} from './presentation';
 import { EDITORIAL_CHANNEL_KEY, type EditorialEvent, type EditorialFormat } from './types';
 
-export const PIERROT_SIGNATURE = '— Пьеро';
-
-export const FORMAT_LABELS: Record<EditorialFormat, string> = {
-  daily_summary: 'Пьеро · сводка дня',
-  project_update: 'Пьеро · обновление проекта',
-  flow_selection: 'Пьеро · выбор из Flow',
-  temple_report: 'Пьеро · отчёт Храма',
-  personal_activity: 'Пьеро · личная активность',
-  pierrot_note: 'Пьеро · заметка',
-};
+export { FORMAT_LABELS, PIERROT_SIGNATURE };
 
 const SOURCE_LABELS: Record<string, string> = {
   flow: 'Flow',
@@ -42,6 +43,7 @@ export type ComposedDraft = {
   channelKey: string;
   format: EditorialFormat;
   body: string;
+  content: EditorialContent;
   sourceKeys: string[];
   sourceEventIds: string[];
 };
@@ -145,13 +147,6 @@ function uniqueStrings(values: readonly string[]): string[] {
   return [...new Set(values.filter(Boolean))];
 }
 
-function formatBlock(lines: readonly string[]): string {
-  return lines
-    .join('\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
-}
-
 function flowItems(events: readonly EditorialEvent[]): EditorialEvent[] {
   return events.filter((event) => event.source === 'flow');
 }
@@ -164,7 +159,31 @@ function projectEvents(events: readonly EditorialEvent[]): EditorialEvent[] {
   return events.filter((event) => event.source === 'owner' || event.source === 'journal');
 }
 
-function composeDailySummary(input: ComposeInput): string {
+function content(format: EditorialFormat, blocks: EditorialBlock[]): EditorialContent {
+  return {
+    format,
+    kicker: FORMAT_LABELS[format],
+    blocks,
+    signature: PIERROT_SIGNATURE,
+  };
+}
+
+function material(
+  title: string,
+  type: string | null,
+  text: string | null,
+  url: string | null
+): EditorialBlock {
+  return {
+    kind: 'material',
+    title,
+    ...(type ? { meta: type } : {}),
+    ...(text ? { text } : {}),
+    ...(url ? { link: { url } } : {}),
+  };
+}
+
+function composeDailySummary(input: ComposeInput): EditorialContent {
   const events = [...input.events];
 
   if (events.length === 0) {
@@ -172,30 +191,38 @@ function composeDailySummary(input: ComposeInput): string {
   }
 
   const headline = events[0];
-  const flow = flowItems(events).slice(0, 3);
-  const temple = templeEvents(events).slice(0, 2);
-  const projects = projectEvents(events).slice(0, 2);
-  const lines: string[] = [FORMAT_LABELS.daily_summary, '', eventTitle(headline)];
-
-  lines.push('', `Контекст: ${eventSummary(headline)}`);
+  const supporting = events.filter((event) => event.identityKey !== headline.identityKey);
+  const headlineUrl = eventUrl(headline);
+  const headlineIsLinkedFlow = headline.source === 'flow' && Boolean(headlineUrl);
+  const flow = flowItems(supporting).slice(0, headlineIsLinkedFlow ? 2 : 3);
+  const temple = templeEvents(supporting).slice(0, 2);
+  const projects = projectEvents(supporting).slice(0, 2);
+  const headlineTitle = eventTitle(headline);
+  const blocks: EditorialBlock[] = [
+    {
+      kind: 'heading',
+      level: 1,
+      text: headlineIsLinkedFlow ? `[${headlineTitle}](${headlineUrl})` : headlineTitle,
+    },
+    { kind: 'paragraph', text: `Контекст: ${eventSummary(headline)}` },
+  ];
 
   if (flow.length > 0) {
-    lines.push('', 'Flow');
+    blocks.push({ kind: 'heading', level: 2, text: 'Flow' });
 
     for (const event of flow) {
       const title = eventTitle(event);
       const type = str(event.payload, ['type', 'kind']) ?? 'материал';
       const summary = str(event.payload, ['summary', 'description', 'excerpt']) ?? '';
       const url = eventUrl(event);
-      const detail = summary && summary !== title ? ` — ${summary}` : '';
-      const link = url ? ` ${url}` : '';
+      const detail = summary && summary !== title ? summary : null;
 
-      lines.push(`— «${title}» (${type}):${detail}${link}`);
+      blocks.push(material(`«${title}»`, type, detail, url));
     }
   }
 
   if (temple.length > 0) {
-    lines.push('', 'Храм');
+    blocks.push({ kind: 'heading', level: 2, text: 'Храм' });
 
     for (const event of temple) {
       const sparks = num(event.payload, ['sparks', 'sparkCount', 'acceptedSparks']);
@@ -207,47 +234,53 @@ function composeDailySummary(input: ComposeInput): string {
       if (participants !== null) facts.push(`${participants} устойчивых идентичностей`);
       if (rituals.length > 0) facts.push(`ритуалы: ${rituals.join(', ')}`);
 
-      if (facts.length > 0) {
-        lines.push(`— ${facts.join('; ')}.`);
-      } else {
-        lines.push(`— ${eventSummary(event)}.`);
-      }
+      blocks.push({
+        kind: 'bullets',
+        items: [facts.length > 0 ? `${facts.join('; ')}.` : `${eventSummary(event)}.`],
+      });
     }
   }
 
   if (projects.length > 0) {
-    lines.push('', 'Проекты');
+    blocks.push({ kind: 'heading', level: 2, text: 'Проекты' });
 
     for (const event of projects) {
       const title = eventTitle(event);
-      const summary = str(event.payload, ['summary', 'detail', 'why']) ?? '';
-      lines.push(`— ${title}${summary ? `: ${summary}` : ''}.`);
+      const summary = (str(event.payload, ['summary', 'detail', 'why']) ?? '').replace(
+        /[.!?]+$/u,
+        ''
+      );
+
+      blocks.push({
+        kind: 'bullets',
+        items: [`${title}${summary ? `: ${summary}` : ''}.`],
+      });
     }
   }
 
   const totalFacts = flow.length + temple.length + projects.length;
 
-  lines.push(
-    '',
-    totalFacts > 1
-      ? 'Наблюдение: это не рейтинг и не отчёт о качестве, а срез того, что произошло в разных частях экосистемы за один период.'
-      : 'Наблюдение: одного события достаточно, чтобы отметить день, но не достаточно, чтобы делать вывод о динамике.'
-  );
+  blocks.push({
+    kind: 'quote',
+    text:
+      totalFacts > 1
+        ? 'Наблюдение: это не рейтинг и не отчёт о качестве, а срез того, что произошло в разных частях экосистемы за один период.'
+        : 'Наблюдение: одного события достаточно, чтобы отметить день, но не достаточно, чтобы делать вывод о динамике.',
+  });
 
   const sources = uniqueStrings(events.map(sourceLabel));
   const start = str(headline.payload, ['windowStart']) ?? headline.occurredAt;
   const end = str(headline.payload, ['windowEnd']) ?? headline.occurredAt;
 
-  lines.push(
-    '',
-    `Источники: ${sources.join(', ')}. Период: ${displayDate(start)} — ${displayDate(end)} UTC.`,
-    PIERROT_SIGNATURE
-  );
+  blocks.push({
+    kind: 'meta',
+    text: `Источники: ${sources.join(', ')}. Период: ${displayDate(start)} — ${displayDate(end)} UTC.`,
+  });
 
-  return formatBlock(lines);
+  return content('daily_summary', blocks);
 }
 
-function composeProjectUpdate(input: ComposeInput): string {
+function composeProjectUpdate(input: ComposeInput): EditorialContent {
   const event = input.events[0];
 
   if (!event) throw new ComposeError('Project Update requires an event.', 'missing_fact');
@@ -258,29 +291,33 @@ function composeProjectUpdate(input: ComposeInput): string {
   const why = requireStr(payload, ['why', 'impact', 'significance'], 'why');
   const readerAction = str(payload, ['readerAction', 'whatYouCanDo', 'artifact']);
   const url = eventUrl(event);
-  const lines = [
-    FORMAT_LABELS.project_update,
-    '',
-    `Проект: ${project}`,
-    `Что изменилось: ${change}`,
-    `Почему это важно: ${why}`,
+  const blocks: EditorialBlock[] = [
+    { kind: 'heading', level: 1, text: project },
+    { kind: 'paragraph', text: `Что изменилось: ${change}` },
+    { kind: 'paragraph', text: `Почему это важно: ${why}` },
   ];
 
-  if (readerAction) lines.push(`Что теперь можно: ${readerAction}`);
-  if (url) lines.push(`Ссылка: ${url}`);
+  if (readerAction) {
+    blocks.push({ kind: 'paragraph', text: `Что теперь можно: ${readerAction}` });
+  }
 
-  lines.push(
-    '',
-    'Это событие отмечено как изменение в работе проекта, а не как обещание будущих функций.',
-    '',
-    `Источник: ${sourceLabel(event)}. Дата: ${displayDate(event.occurredAt)} UTC.`,
-    PIERROT_SIGNATURE
-  );
+  if (url) {
+    blocks.push(material(`Открыть ${project}`, null, null, url));
+  }
 
-  return formatBlock(lines);
+  blocks.push({
+    kind: 'paragraph',
+    text: 'Это событие отмечено как изменение в работе проекта, а не как обещание будущих функций.',
+  });
+  blocks.push({
+    kind: 'meta',
+    text: `Источник: ${sourceLabel(event)}. Дата: ${displayDate(event.occurredAt)} UTC.`,
+  });
+
+  return content('project_update', blocks);
 }
 
-function composeFlowSelection(input: ComposeInput): string {
+function composeFlowSelection(input: ComposeInput): EditorialContent {
   const items = flowItems(input.events).slice(0, 4);
   const unique = uniqueStrings(items.map((event) => event.identityKey));
   const selected = unique
@@ -291,11 +328,10 @@ function composeFlowSelection(input: ComposeInput): string {
     throw new ComposeError('Flow Selection requires at least two items.', 'missing_fact');
   }
 
-  const lines = [
-    FORMAT_LABELS.flow_selection,
-    '',
-    'Выбор, а не зеркало ленты: несколько материалов с причиной прочитать каждый.',
-    '',
+  const blocks: EditorialBlock[] = [
+    { kind: 'heading', level: 1, text: 'Выбор, а не зеркало ленты' },
+    { kind: 'paragraph', text: 'Несколько материалов с причиной прочитать каждый.' },
+    { kind: 'heading', level: 2, text: 'Материалы' },
   ];
 
   for (const event of selected) {
@@ -304,25 +340,26 @@ function composeFlowSelection(input: ComposeInput): string {
     const why = requireStr(event.payload, ['why', 'summary', 'description', 'excerpt'], 'why');
     const url = eventUrl(event);
 
-    lines.push(`— «${title}» (${type}): ${why}${url ? ` ${url}` : ''}`);
+    blocks.push(material(`«${title}»`, type, why, url));
   }
 
   const common = str(selected[0].payload, ['common', 'selectionReason']);
 
-  lines.push(
-    '',
-    common
+  blocks.push({
+    kind: 'quote',
+    text: common
       ? `Что общего: ${common}`
       : 'Что общего: эти материалы выбраны за конкретную мысль, а не за то, что вышли в одну ленту.',
-    '',
-    `Источники: ${uniqueStrings(selected.map(sourceLabel)).join(', ')}.`,
-    PIERROT_SIGNATURE
-  );
+  });
+  blocks.push({
+    kind: 'meta',
+    text: `Источники: ${uniqueStrings(selected.map(sourceLabel)).join(', ')}.`,
+  });
 
-  return formatBlock(lines);
+  return content('flow_selection', blocks);
 }
 
-function composeTempleReport(input: ComposeInput): string {
+function composeTempleReport(input: ComposeInput): EditorialContent {
   const event = templeEvents(input.events)[0];
 
   if (!event) throw new ComposeError('Temple Report requires a temple event.', 'missing_fact');
@@ -343,10 +380,10 @@ function composeTempleReport(input: ComposeInput): string {
     throw new ComposeError('Temple Report requires a spark count.', 'missing_fact');
   }
 
-  const lines = [
-    FORMAT_LABELS.temple_report,
-    '',
-    `Период: ${displayDate(start)} — ${displayDate(end)} UTC.`,
+  const blocks: EditorialBlock[] = [
+    { kind: 'heading', level: 1, text: eventTitle(event) },
+    { kind: 'meta', text: `Период: ${displayDate(start)} — ${displayDate(end)} UTC.` },
+    { kind: 'heading', level: 2, text: 'Vigil' },
   ];
 
   const vigilFacts: string[] = [`${sparks} искр`];
@@ -354,32 +391,42 @@ function composeTempleReport(input: ComposeInput): string {
   if (participants !== null) vigilFacts.push(`${participants} устойчивых идентичностей`);
   if (returning !== null) vigilFacts.push(`${returning} вернулись более одного раза`);
 
-  lines.push(`Vigil: ${vigilFacts.join(', ')}.`);
+  blocks.push({ kind: 'paragraph', text: `Vigil: ${vigilFacts.join(', ')}.` });
 
-  if (rituals.length > 0) lines.push(`Ритуалы: ${rituals.join(', ')}.`);
-  if (sessions !== null) {
-    lines.push(
-      telegramShare !== null
-        ? `Сессии: ${sessions}; доля Telegram — ${telegramShare}.`
-        : `Сессии: ${sessions}.`
-    );
+  if (rituals.length > 0) {
+    blocks.push({ kind: 'heading', level: 2, text: 'Ритуалы' });
+    blocks.push({ kind: 'bullets', items: rituals });
   }
-  if (materials.length > 0) lines.push(`Новые материалы: ${materials.join(', ')}.`);
 
-  lines.push(
-    '',
-    observation
+  if (sessions !== null) {
+    blocks.push({
+      kind: 'paragraph',
+      text:
+        telegramShare !== null
+          ? `Сессии: ${sessions}; доля Telegram — ${telegramShare}.`
+          : `Сессии: ${sessions}.`,
+    });
+  }
+
+  if (materials.length > 0) {
+    blocks.push({ kind: 'paragraph', text: `Новые материалы: ${materials.join(', ')}.` });
+  }
+
+  blocks.push({
+    kind: 'quote',
+    text: observation
       ? `Одно наблюдение: ${observation}`
       : 'Одно наблюдение: это срез ритма, а не доказательство роста.',
-    '',
-    'Методика: псевдонимные идентичности, не «люди»; период — семь полных суток UTC; приватное содержание ритуалов не публикуется. Счётчики описывают действия и сессии, а не людей в канале.',
-    PIERROT_SIGNATURE
-  );
+  });
+  blocks.push({
+    kind: 'meta',
+    text: 'Методика: псевдонимные идентичности, не «люди»; период — семь полных суток UTC; приватное содержание ритуалов не публикуется. Счётчики описывают действия и сессии, а не людей в канале.',
+  });
 
-  return formatBlock(lines);
+  return content('temple_report', blocks);
 }
 
-function composePersonalActivity(input: ComposeInput): string {
+function composePersonalActivity(input: ComposeInput): EditorialContent {
   const event = input.events[0];
 
   if (!event) throw new ComposeError('Personal Activity requires an event.', 'missing_fact');
@@ -397,29 +444,29 @@ function composePersonalActivity(input: ComposeInput): string {
     );
   }
 
-  const lines = [
-    FORMAT_LABELS.personal_activity,
-    '',
-    `Антон опубликовал «${title}» — ${type}, ${displayDate(event.occurredAt)} UTC.`,
+  const blocks: EditorialBlock[] = [
+    { kind: 'heading', level: 1, text: `Антон опубликовал «${title}»` },
+    {
+      kind: 'meta',
+      text: `${type}, ${displayDate(event.occurredAt)} UTC.`,
+    },
   ];
 
-  if (summary) lines.push('', summary);
-  if (url) lines.push('', `Ссылка: ${url}`);
+  if (summary) blocks.push({ kind: 'paragraph', text: summary });
+  if (url) blocks.push(material('Открыть публикацию', null, null, url));
 
-  lines.push(
-    '',
-    observation
+  blocks.push({
+    kind: 'quote',
+    text: observation
       ? `Наблюдение: ${observation}`
       : 'Наблюдение: это собственная публикация Антона; Пьеро только отмечает её и не говорит от его имени.',
-    '',
-    `Источник: ${sourceLabel(event)}.`,
-    PIERROT_SIGNATURE
-  );
+  });
+  blocks.push({ kind: 'meta', text: `Источник: ${sourceLabel(event)}.` });
 
-  return formatBlock(lines);
+  return content('personal_activity', blocks);
 }
 
-function composePierrotNote(input: ComposeInput): string {
+function composePierrotNote(input: ComposeInput): EditorialContent {
   const event = input.events[0];
 
   if (!event) throw new ComposeError('Pierrot Note requires an event.', 'missing_fact');
@@ -433,24 +480,25 @@ function composePierrotNote(input: ComposeInput): string {
     throw new ComposeError('Pierrot Note requires at least one source fact.', 'missing_fact');
   }
 
-  const lines = [
-    FORMAT_LABELS.pierrot_note,
-    '',
-    title,
-    '',
-    ...facts.map((fact) => `— ${fact}`),
-    '',
-    `Наблюдение Пьеро: ${observation}`,
-    '',
-    `Повод: ${trigger}. Это редакционная интерпретация, а не попытка говорить за Антона.`,
-    `Источник: ${sourceLabel(event)}. Дата: ${displayDate(event.occurredAt)} UTC.`,
-    PIERROT_SIGNATURE,
+  const blocks: EditorialBlock[] = [
+    { kind: 'heading', level: 1, text: title },
+    { kind: 'heading', level: 2, text: 'Факты' },
+    { kind: 'bullets', items: facts },
+    { kind: 'quote', text: `Наблюдение Пьеро: ${observation}` },
+    {
+      kind: 'meta',
+      text: `Повод: ${trigger}. Это редакционная интерпретация, а не попытка говорить за Антона.`,
+    },
+    {
+      kind: 'meta',
+      text: `Источник: ${sourceLabel(event)}. Дата: ${displayDate(event.occurredAt)} UTC.`,
+    },
   ];
 
-  return formatBlock(lines);
+  return content('pierrot_note', blocks);
 }
 
-const COMPOSERS: Record<EditorialFormat, (input: ComposeInput) => string> = {
+const COMPOSERS: Record<EditorialFormat, (input: ComposeInput) => EditorialContent> = {
   daily_summary: composeDailySummary,
   project_update: composeProjectUpdate,
   flow_selection: composeFlowSelection,
@@ -461,12 +509,14 @@ const COMPOSERS: Record<EditorialFormat, (input: ComposeInput) => string> = {
 
 export function composeDraft(input: ComposeInput): ComposedDraft {
   const channelKey = input.channelKey ?? EDITORIAL_CHANNEL_KEY;
-  const body = COMPOSERS[input.format](input);
+  const content = COMPOSERS[input.format](input);
+  const body = serializeEditorialContent(content);
 
   return {
     channelKey,
     format: input.format,
     body,
+    content,
     sourceKeys: uniqueStrings(input.events.map((event) => event.identityKey)),
     sourceEventIds: input.events
       .map((event) => event.id)
