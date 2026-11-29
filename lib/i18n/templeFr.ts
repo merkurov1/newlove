@@ -286,6 +286,8 @@ export const TEMPLE_COPY_FR = {
     saving: 'Enregistrement…',
     newConfession: 'Commencer une nouvelle absolution',
     certificateLabel: 'Temple numérique · Certificat',
+    charterPreamble: 'Qu’il soit inscrit dans la chapelle nocturne que',
+    charterSealLegend: 'Sceau du cœur',
     pilgrim: 'Pèlerin',
     releasedBurden: 'Fardeau déposé',
     balance: 'Équilibre',

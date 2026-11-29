@@ -179,6 +179,8 @@ export type TempleCopy = {
     saving: string;
     newConfession: string;
     certificateLabel: string;
+    charterPreamble: string;
+    charterSealLegend: string;
     pilgrim: string;
     releasedBurden: string;
     balance: string;
@@ -640,6 +642,8 @@ export const TEMPLE_COPY = {
       saving: 'Saving…',
       newConfession: 'Start a new absolution',
       certificateLabel: 'Digital Temple · Certificate',
+      charterPreamble: 'Be it recorded in the night chapel that',
+      charterSealLegend: 'Seal of the heart',
       pilgrim: 'Pilgrim',
       releasedBurden: 'Released burden',
       balance: 'Balance',
@@ -1095,6 +1099,8 @@ export const TEMPLE_COPY = {
       saving: 'Сохраняем…',
       newConfession: 'Начать новое отпущение',
       certificateLabel: 'Цифровой храм · Сертификат',
+      charterPreamble: 'Да будет записано в ночной часовне, что',
+      charterSealLegend: 'Печать сердца',
       pilgrim: 'Путник',
       releasedBurden: 'Отпущенное бремя',
       balance: 'Баланс',
@@ -1541,6 +1547,8 @@ export const TEMPLE_COPY = {
       saving: 'Wird gespeichert…',
       newConfession: 'Neue Absolution beginnen',
       certificateLabel: 'Digitaler Tempel · Zertifikat',
+      charterPreamble: 'Es sei in der Nachtkapelle verzeichnet, dass',
+      charterSealLegend: 'Siegel des Herzens',
       pilgrim: 'Pilger',
       releasedBurden: 'Abgelegte Last',
       balance: 'Bilanz',

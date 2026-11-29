@@ -13,12 +13,33 @@ the existing public Supabase media bucket.
 - The modal uses the same full-screen `RitualModal` shell as Cast, Vigil and
   Tribute: one dialog, one header, one dock and one circle reveal. The ceremony
   has no nested dialog, overlay or duplicate header.
-- The certificate is a paper keepsake inside the night shell: deep plum ink,
-  warm gold hairline, the original heart in an arch window and the original
-  `IMG_0947.png` seal placed below the document text so neither artwork is
-  obscured. The seal reveal is preserved.
+- The certificate is a night-vellum charter inside the night shell: smoked
+  midnight ground, ivory and gold charter typography, a register line with the
+  issue date and ID, an asymmetric body with a gold margin rule, and the
+  original `IMG_0947.png` heart seal pressed large at the foot. The seal is the
+  authenticating artwork, not a small `Heart1.png` icon. The seal reveal is
+  preserved.
+- The screenshots in this directory record the earlier warm-paper shell pass;
+  the certificate's current composition is the night charter described here.
 - Confess, processing, receipt, stamp reveal, save-busy and save-error states
   are all rendered inside the same shell.
+
+## Certificate concept study
+
+Three compositions were tested against the night chapel before implementation:
+
+1. **Luminous register** — a wide, horizontally ruled diploma. Rejected: it
+   reads as a gallery certificate, loses authority on a narrow phone, and
+   returns to the generic document trope.
+2. **Reliquary card** — a small dark card with the seal as the dominant object.
+   Rejected: it is handsome but too object-like; the pilgrim, burden and
+   verdict lose the legible hierarchy of an issued instrument.
+3. **Night charter** — a tall smoked-vellum charter with a register line, an
+   ornamental frame, an asymmetric body under a gold margin rule, ivory and
+   gold typography, and the original heart seal pressed at the foot. Chosen:
+   it is unmistakably an issued temple artifact, keeps a document's authority,
+   scales to the narrow ritual slot, and belongs to the chapel without copying
+   the chapel's violet field.
 
 ## Covered viewports
 
@@ -49,8 +70,9 @@ Additional state evidence:
 ## Measured behaviour
 
 - The shell and content stay within every viewport with no horizontal overflow.
-- The 320px certificate was compacted to 441px tall so it fits the shared
-  content slot above the dock; longer content still scrolls inside the modal.
+- The 320px certificate uses a compact charter rhythm; the full seal block
+  makes it taller than the shared content slot, so the modal scrolls while the
+  certificate keeps its proportions and never overflows horizontally.
 - The primary confession button, download and reset controls remain reachable
   and inside viewport bounds after scrolling the shared content slot.
 - Escape, the `← Temple` control and the Telegram BackButton all close the
@@ -59,8 +81,9 @@ Additional state evidence:
   scroll position.
 - `/absolution` still renders the same `AbsolutionClient` as a standalone page
   with its own Sanctuary-tone top bar.
-- The exported PNG includes the preserved heart and `IMG_0947.png` seal at 2×
-  scale. Certificate values wrap instead of clipping under html2canvas.
+- The exported PNG includes the original `IMG_0947.png` seal at 2× scale on
+  the night-vellum ground. Certificate values wrap instead of clipping under
+  html2canvas.
 - The public trace remains completion-only and `Anonymous`; name, burden and
   confession stay local.
 
