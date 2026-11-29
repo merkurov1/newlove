@@ -13,6 +13,7 @@ jest.mock('@/lib/pierrot/dev/workbench/finalization', () => ({
 
 jest.mock('@/lib/pierrot/dev/workbench/store', () => ({
   isWorkbenchSchemaReady: jest.fn(async () => true),
+  isExecutionModeSchemaReady: jest.fn(async () => true),
 }));
 
 import {

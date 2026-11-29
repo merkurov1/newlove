@@ -53,6 +53,8 @@ export const PERMANENT_EXECUTION_ERROR_CODES: readonly string[] = Object.freeze(
   'BRANCH_CONFLICT',
   'WORKER_BRANCH_FORBIDDEN',
   'WORKER_STOPPED',
+  'DEV_BASELINE_VERIFICATION_FAILED',
+  'DEV_BASELINE_VERIFICATION_MISSING',
 ]);
 
 export type ExecutionRetryAction = 'retry' | 'manual_review' | 'fail';

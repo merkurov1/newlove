@@ -10,6 +10,59 @@ export function parseVersion(value) {
   return [Number(match[1]), Number(match[2]), Number(match[3])];
 }
 
+/**
+ * One persistent integration branch for incremental tasks. Mirrors
+ * lib/pierrot/dev/workbench/executionMode.ts and the additive migration.
+ */
+export const INCREMENTAL_INTEGRATION_BRANCH = 'pierrot/dev/integration';
+
+export function isIncrementalTask(task) {
+  if (!task) return false;
+  if (String(task.id || '') === 'bb0af8a7-2930-4870-a7cf-cc7f6f855826') return false;
+  return String(task.executionMode || '').toLowerCase() === 'incremental';
+}
+
+/**
+ * Local pre-commit baseline gate for incremental tasks.
+ *
+ * The executor reports the commands it actually ran. A failed command or no
+ * passing command blocks the commit, so a broken state is never pushed to the
+ * shared integration branch as a successful task. The full suite and build are
+ * deliberately left to the explicit release workflow.
+ */
+export function evaluateIncrementalBaseline(report) {
+  const commands = Array.isArray(report?.commands) ? report.commands.slice(0, 30) : [];
+  const normalized = [];
+  for (const raw of commands) {
+    if (!raw || typeof raw !== 'object') continue;
+    const name = typeof raw.name === 'string' ? raw.name.trim().slice(0, 240) : '';
+    const status = typeof raw.status === 'string' ? raw.status.trim().toLowerCase() : '';
+    if (!name || !['passed', 'failed', 'skipped'].includes(status)) continue;
+    normalized.push({
+      name,
+      status,
+      detail: typeof raw.detail === 'string' ? raw.detail.slice(0, 1000) : '',
+    });
+  }
+  const passed = normalized.filter((command) => command.status === 'passed').map((c) => c.name);
+  const failed = normalized.filter((command) => command.status === 'failed').map((c) => c.name);
+  const skipped = normalized.filter((command) => command.status === 'skipped').map((c) => c.name);
+  const status = failed.length > 0 ? 'failed' : passed.length > 0 ? 'passed' : 'not_run';
+  const reason =
+    status === 'failed'
+      ? `Baseline command(s) failed: ${failed.join(', ')}. The task was not committed.`
+      : status === 'passed'
+        ? `Baseline command(s) passed: ${passed.join(', ')}.`
+        : skipped.length > 0
+          ? `Only skipped baseline command(s) were reported: ${skipped.join(', ')}.`
+          : 'No baseline command was reported.';
+  return { status, commands: normalized, passed, failed, skipped, reason };
+}
+
+export function baselineBlocksIncrementalCommit(baseline) {
+  return !baseline || baseline.status !== 'passed';
+}
+
 const REDACTED = '[redacted]';
 
 const SECRET_PATTERNS = [
@@ -735,9 +788,10 @@ export function resolveGitIdentity(input = {}) {
 }
 
 /** Automatic pushes are only allowed to per-attempt branches. */
-export function isAllowedWorkerBranch(branch) {
+export function isAllowedWorkerBranch(branch, options = {}) {
   const value = String(branch || '').trim();
   if (!value || value === 'main' || value === 'master') return false;
+  if (options.allowIntegration === true && value === INCREMENTAL_INTEGRATION_BRANCH) return true;
   return /^pierrot\/dev\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/\d+$/i.test(
     value
   );
