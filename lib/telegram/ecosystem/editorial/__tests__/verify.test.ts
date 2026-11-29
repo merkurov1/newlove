@@ -150,12 +150,12 @@ describe('deterministic draft validation', () => {
     expect(codes(noSignature)).toContain('signature_missing');
   });
 
-  it('rejects a draft similar to a recent one inside 14 days', () => {
+  it('rejects a draft similar to a recent published draft inside 14 days', () => {
     const input = baseline();
     const recent: RecentDraft = {
       id: 'recent-1',
       format: 'daily_summary',
-      status: 'skipped',
+      status: 'approved',
       body: input.body,
       fingerprint: hashFingerprint(input.body),
       sourceKeys: input.sourceKeys,
@@ -166,6 +166,26 @@ describe('deterministic draft validation', () => {
 
     expect(codes(result)).toContain('duplicate_recent');
   });
+
+  it.each(['skipped', 'rejected', 'cancelled'] as const)(
+    'does not treat a %s draft as a duplicate commitment',
+    (status) => {
+      const input = baseline();
+      const recent: RecentDraft = {
+        id: `recent-${status}`,
+        format: 'daily_summary',
+        status,
+        body: input.body,
+        fingerprint: hashFingerprint(input.body),
+        sourceKeys: input.sourceKeys,
+        topicKeys: [],
+        createdAt: '2026-11-26T20:00:00.000Z',
+      };
+      const result = validateDraft({ ...input, recentDrafts: [recent] });
+
+      expect(codes(result)).not.toContain('duplicate_recent');
+    }
+  );
 
   it('does not reject the same text when it is older than 14 days', () => {
     const input = baseline();

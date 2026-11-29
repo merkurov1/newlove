@@ -8,6 +8,13 @@ import type { EditorialFormat } from './types';
 
 export const PIERROT_SIGNATURE = '— Пьеро';
 
+/**
+ * Flow Selection is a compact list. The composer fits item titles, reasons and
+ * links into this budget instead of letting validation reject an otherwise
+ * source-grounded issue as "too long".
+ */
+export const FLOW_SELECTION_MAX_LENGTH = 1200;
+
 export const FORMAT_LABELS: Record<EditorialFormat, string> = {
   daily_summary: 'Пьеро · сводка дня',
   project_update: 'Пьеро · обновление проекта',

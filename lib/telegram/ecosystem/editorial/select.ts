@@ -20,6 +20,7 @@ import {
 import { isTempleDailyEvent, templeEventDay } from './templeDaily';
 import {
   EDITORIAL_FORMATS,
+  draftConsumesSource,
   type EditorialEvent,
   type EditorialFormat,
   type ManualCoveredEvent,
@@ -220,9 +221,7 @@ function dayDistance(left: string, right: string): number | null {
 }
 
 function activeDraft(draft: RecentDraft, now: string): boolean {
-  if (draft.status === 'skipped' || draft.status === 'rejected' || draft.status === 'cancelled') {
-    return false;
-  }
+  if (!draftConsumesSource(draft)) return false;
 
   if (draft.status === 'delayed' && draft.delayedUntil) {
     return Date.parse(draft.delayedUntil) > Date.parse(now);
