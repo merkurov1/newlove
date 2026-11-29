@@ -16,6 +16,12 @@ export type MetaPublishResult = {
   externalId: string | null;
   externalUri: string | null;
   error?: string;
+  /**
+   * Safe, machine-readable diagnosis. Never contains the token or app secret.
+   * Crosspost persistence uses it to mark a saved connection as needing
+   * reauthorization instead of leaving a revoked token looking healthy.
+   */
+  errorCode?: string | null;
   phase?: MetaPublishPhase | null;
 };
 
@@ -28,10 +34,21 @@ export type MetaResumeState = {
 
 export type MetaEnv = Record<string, string | undefined>;
 
+/**
+ * A server-resolved Page credential. The Flow crosspost engine passes this to
+ * the Facebook adapter after opening the sealed token from
+ * analytics_connections; it is never serialized to Flow metadata or the client.
+ */
+export type MetaPageCredentials = {
+  pageId: string;
+  accessToken: string;
+};
+
 export type MetaAdapterOptions = {
   fetch?: typeof fetch;
   env?: MetaEnv;
   resume?: MetaResumeState;
+  credentials?: MetaPageCredentials | null;
   now?: () => Date;
   sleep?: (ms: number) => Promise<void>;
 };

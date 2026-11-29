@@ -21,6 +21,34 @@ jest.mock('@/lib/analytics/website/tokenCrypto', () => ({
   analyticsEncryptionKeySource: jest.fn(() => 'derived'),
 }));
 
+jest.mock('@/lib/meta/facebookOAuth', () => ({
+  FACEBOOK_OAUTH_PENDING_COOKIE: 'pierrot_facebook_oauth_pending',
+  openFacebookPendingSelection: jest.fn(() => null),
+  getFacebookOAuthConfig: jest.fn(() => ({
+    configured: true,
+    missing: [],
+    redirectUri: 'https://example.test/api/admin/analytics/facebook/callback',
+    scopes: ['pages_show_list', 'pages_read_engagement', 'pages_manage_posts'],
+  })),
+}));
+
+jest.mock('@/lib/meta/facebookConnection', () => ({
+  loadFacebookConnectionState: jest.fn(),
+  emptyFacebookConnectionState: jest.fn(() => ({
+    status: 'not_connected',
+    connected: false,
+    pageId: null,
+    pageName: null,
+    pageLink: null,
+    scopes: [],
+    tokenStored: false,
+    connectedAt: null,
+    lastCheckedAt: null,
+    lastErrorCode: null,
+    lastErrorMessage: null,
+  })),
+}));
+
 jest.mock('@/lib/analytics/website/config', () => ({
   WEBSITE_ANALYTICS_MEASUREMENT_ID: 'G-TEST',
   getAnalyticsTimezone: jest.fn(() => 'Europe/London'),
@@ -67,6 +95,12 @@ const { loadWebsiteDashboard } = require('@/lib/analytics/website/dashboard') as
 };
 const { loadYouTubeConnectionState } = require('@/lib/youtube/connection') as {
   loadYouTubeConnectionState: jest.Mock;
+};
+const { loadFacebookConnectionState } = require('@/lib/meta/facebookConnection') as {
+  loadFacebookConnectionState: jest.Mock;
+};
+const { getFacebookOAuthConfig } = require('@/lib/meta/facebookOAuth') as {
+  getFacebookOAuthConfig: jest.Mock;
 };
 const { default: AnalyticsPage } = require('../page') as {
   default: (props: { searchParams?: Record<string, string> }) => Promise<unknown>;
@@ -139,6 +173,23 @@ function youtubeState() {
   };
 }
 
+function facebookState(overrides: Record<string, unknown> = {}) {
+  return {
+    status: 'not_connected',
+    connected: false,
+    pageId: null,
+    pageName: null,
+    pageLink: null,
+    scopes: [],
+    tokenStored: false,
+    connectedAt: null,
+    lastCheckedAt: null,
+    lastErrorCode: null,
+    lastErrorMessage: null,
+    ...overrides,
+  };
+}
+
 async function renderPage() {
   return renderToStaticMarkup((await AnalyticsPage({ searchParams: {} })) as never);
 }
@@ -149,6 +200,13 @@ describe('Pierrot analytics workspace', () => {
     (loadSourceHealth as unknown as jest.Mock).mockResolvedValue(health());
     (loadYouTubeConnectionState as unknown as jest.Mock).mockResolvedValue(youtubeState());
     (loadWebsiteDashboard as unknown as jest.Mock).mockResolvedValue(null);
+    (loadFacebookConnectionState as unknown as jest.Mock).mockResolvedValue(facebookState());
+    (getFacebookOAuthConfig as unknown as jest.Mock).mockReturnValue({
+      configured: true,
+      missing: [],
+      redirectUri: 'https://example.test/api/admin/analytics/facebook/callback',
+      scopes: ['pages_show_list', 'pages_read_engagement', 'pages_manage_posts'],
+    });
   });
 
   it('explains insufficient_permissions with account, resources and owner action', async () => {
@@ -318,5 +376,48 @@ describe('Pierrot analytics workspace', () => {
     expect(html).toContain('Ошибки отправки подтверждения');
     expect(html).toContain('Сигналы рассылки');
     expect(html).not.toContain('создан по старой схеме');
+  });
+
+  it('renders a connected Facebook Page without exposing the sealed token', async () => {
+    (loadFacebookConnectionState as unknown as jest.Mock).mockResolvedValue(
+      facebookState({
+        status: 'connected',
+        connected: true,
+        pageId: '111',
+        pageName: 'Page One',
+        pageLink: 'https://www.facebook.com/page-one',
+        scopes: ['pages_show_list', 'pages_read_engagement', 'pages_manage_posts'],
+        tokenStored: true,
+        connectedAt: '2026-11-29T10:00:00.000Z',
+      })
+    );
+
+    const html = await renderPage();
+
+    expect(html).toContain('Facebook Page');
+    expect(html).toContain('Page One');
+    expect(html).toContain('зашифрован на сервере');
+    expect(html).toContain('Переподключить Facebook');
+    expect(html).toContain('Проверить доступ');
+    expect(html).toContain('/api/admin/analytics/facebook/status');
+    expect(html).not.toContain('page-token');
+    expect(html).not.toContain('facebook-app-secret');
+  });
+
+  it('shows explicit Meta App configuration missing without a fake connect button', async () => {
+    (getFacebookOAuthConfig as unknown as jest.Mock).mockReturnValue({
+      configured: false,
+      missing: ['META_FACEBOOK_APP_ID', 'META_FACEBOOK_APP_SECRET'],
+      redirectUri: 'https://example.test/api/admin/analytics/facebook/callback',
+      scopes: ['pages_show_list', 'pages_read_engagement', 'pages_manage_posts'],
+    });
+
+    const html = await renderPage();
+
+    expect(html).toContain('Meta App не настроено');
+    expect(html).toContain('META_FACEBOOK_APP_ID');
+    expect(html).toContain('META_FACEBOOK_APP_SECRET');
+    expect(html).toContain('/api/admin/analytics/facebook/callback');
+    expect(html).not.toContain('Подключить Facebook');
   });
 });

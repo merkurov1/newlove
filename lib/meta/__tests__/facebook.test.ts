@@ -164,6 +164,28 @@ describe('Facebook Page adapter', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it('uses persisted Page credentials ahead of the legacy environment pair', async () => {
+    const fetchMock = jest.fn(async () => response({ id: '111_999' }));
+
+    const result = await publishToFacebook(payload(), {
+      env: {},
+      credentials: {
+        pageId: '111',
+        accessToken: 'persisted-page-token',
+      },
+      fetch: fetchMock as unknown as typeof fetch,
+    });
+
+    expect(result.ok).toBe(true);
+
+    const call = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(call[0]).toBe('https://graph.facebook.com/v26.0/111/feed');
+    expect((call[1].headers as Record<string, string>).Authorization).toBe(
+      'Bearer persisted-page-token'
+    );
+    expect(String(call[1].body)).not.toContain('persisted-page-token');
+  });
+
   it('returns a readable API error without the token', async () => {
     const fetchMock = jest.fn(async () =>
       response(
