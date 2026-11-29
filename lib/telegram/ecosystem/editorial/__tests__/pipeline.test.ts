@@ -30,6 +30,12 @@ function ids() {
   return () => `1111111${String(sequence++).padStart(4, '0')}-1111-4111-8111-111111111111`;
 }
 
+function secondIds() {
+  let sequence = 0;
+
+  return () => `2222222${String(sequence++).padStart(4, '0')}-2222-4222-8222-222222222222`;
+}
+
 describe('review-only editorial pipeline', () => {
   it('generates the five editorial drafts and no separate Temple draft', () => {
     const result = runEditorialPipeline({
@@ -121,6 +127,39 @@ describe('review-only editorial pipeline', () => {
     expect(result.drafts.some((draft) => draft.sourceKeys.includes(used.identityKey))).toBe(false);
   });
 
+  it.each(['skipped', 'rejected', 'cancelled'] as const)(
+    'does not burn a source from a %s draft',
+    (status) => {
+      const used = normalized(FLOW_ONE);
+      const result = runEditorialPipeline({
+        events: [FLOW_ONE, FLOW_TWO],
+        now: NOW,
+        recentDrafts: [
+          {
+            id: `recent-${status}`,
+            format: 'flow_selection',
+            status,
+            body: 'old body',
+            fingerprint: 'old-fingerprint',
+            sourceKeys: [used.identityKey],
+            topicKeys: [],
+            createdAt: '2026-11-26T12:00:00.000Z',
+          },
+        ],
+        settings: ENABLED,
+        createDraftId: ids(),
+      });
+
+      expect(
+        result.skipped.some(
+          (skip) =>
+            skip.action === 'duplicate_event' && skip.eventKeys.includes(used.identityKey)
+        )
+      ).toBe(false);
+      expect(result.drafts.some((draft) => draft.sourceKeys.includes(used.identityKey))).toBe(true);
+    }
+  );
+
   it('blocks invalid drafts instead of returning them for review', () => {
     const external: typeof FLOW_ONE = {
       ...FLOW_ONE,
@@ -139,6 +178,37 @@ describe('review-only editorial pipeline', () => {
     expect(
       result.blocked.flatMap((entry) => entry.violations).map((violation) => violation.code)
     ).toContain('url_not_allowed');
+  });
+
+  it('composes an oversized Flow Selection instead of reporting it as missing sources', () => {
+    const longSummary =
+      'Этот материал объясняет, почему граница между интерфейсом и ритуалом важна для читателя и как ежедневная работа со словом меняет сам способ смотреть на вещи. ';
+    const events = Array.from({ length: 4 }, (_, index) => ({
+      ...FLOW_ONE,
+      id: `evt-long-flow-${index}`,
+      sourceId: `item-long-flow-${index}`,
+      occurredAt: `2026-11-27T${String(10 + index).padStart(2, '0')}:00:00.000Z`,
+      payload: {
+        ...FLOW_ONE.payload,
+        itemId: `item-long-flow-${index}`,
+        title: `Длинный материал ${index + 1}`,
+        url: `https://www.merkurov.love/flow/long-${index}`,
+        summary: longSummary.repeat(4),
+      },
+    }));
+
+    const result = runEditorialPipeline({
+      events,
+      now: NOW,
+      settings: ENABLED,
+      createDraftId: ids(),
+    });
+    const flow = result.drafts.find((draft) => draft.format === 'flow_selection');
+
+    expect(flow).toBeDefined();
+    expect(flow?.body.length).toBeLessThanOrEqual(1200);
+    expect(flow?.body).toContain('https://www.merkurov.love/flow/long-0');
+    expect(result.blocked.some((entry) => entry.format === 'flow_selection')).toBe(false);
   });
 
   it('excludes owner-covered events and journals the covered outcome', () => {
@@ -174,7 +244,7 @@ describe('review-only editorial pipeline', () => {
     expect(journal.some((entry) => entry.action === 'owner_already_covered')).toBe(true);
   });
 
-  it('rejects a repeated body inside the 14-day window', () => {
+  it('rejects a repeated body of a published draft inside the 14-day window', () => {
     const baseline = runEditorialPipeline({
       events: allSourceEvents(),
       now: NOW,
@@ -185,9 +255,11 @@ describe('review-only editorial pipeline', () => {
     if (!daily) throw new Error('baseline daily summary missing');
 
     const recent: RecentDraft = {
-      id: 'recent-skipped',
-      format: 'daily_summary',
-      status: 'skipped',
+      id: 'recent-approved',
+      // A different format avoids the daily cadence gate so the test isolates
+      // the text-fingerprint duplicate rule.
+      format: 'project_update',
+      status: 'approved',
       body: daily.body,
       fingerprint: hashFingerprint(daily.body),
       // Keep source keys empty so this test isolates the text-fingerprint rule
@@ -346,6 +418,45 @@ describe('review-only editorial pipeline', () => {
 
     expect(skipped).toMatchObject({ ok: true, published: false, publicSend: false });
     expect((await repository.getDraft(target.id))?.status).toBe('skipped');
+  });
+
+  it('creates a fresh daily summary after the previous one was skipped', async () => {
+    const repository = new InMemoryEditorialRepository(ENABLED);
+    await repository.upsertEvents(normalizeEvents(allSourceEvents()).events);
+
+    const first = await generateEditorialDrafts(repository, {
+      now: NOW,
+      createDraftId: ids(),
+    });
+    const stored = await persistEditorialGeneration(repository, first);
+    const firstDaily = stored.find((draft) => draft.format === 'daily_summary');
+
+    if (!firstDaily) throw new Error('first daily summary missing');
+
+    // The owner skipped the whole batch. Every source event was referenced by a
+    // skipped draft, and none of them may stay burned for the next run.
+    for (const draft of stored) {
+      const skipped = await reviewStoredDraft(repository, {
+        draftId: draft.id,
+        action: 'skip',
+        ownerId: 42,
+        actorUserId: 42,
+        now: NOW,
+        reason: 'try a different angle',
+      });
+
+      expect(skipped).toMatchObject({ ok: true, published: false, publicSend: false });
+    }
+
+    const second = await generateEditorialDrafts(repository, {
+      now: '2026-11-27T21:00:00.000Z',
+      createDraftId: secondIds(),
+    });
+    const secondDaily = second.pipeline.drafts.find((draft) => draft.format === 'daily_summary');
+
+    expect(secondDaily).toBeDefined();
+    expect(secondDaily?.id).not.toBe(firstDaily.id);
+    expect(secondDaily?.status).toBe('draft');
   });
 
   it('persists the owner covered control and excludes the event next run', async () => {

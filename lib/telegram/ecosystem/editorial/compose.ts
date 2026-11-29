@@ -11,7 +11,7 @@
  * old stored drafts and newly composed drafts share one presentation path.
  */
 
-import { FORMAT_LABELS, PIERROT_SIGNATURE } from './constants';
+import { FLOW_SELECTION_MAX_LENGTH, FORMAT_LABELS, PIERROT_SIGNATURE } from './constants';
 import {
   serializeEditorialContent,
   type EditorialBlock,
@@ -314,44 +314,223 @@ function composeProjectUpdate(input: ComposeInput): EditorialContent {
   return content('project_update', blocks);
 }
 
+type FlowSelectionItem = {
+  event: EditorialEvent;
+  title: string;
+  type: string;
+  why: string;
+  url: string | null;
+  text: string | null;
+};
+
+function truncateFlowSelectionText(value: string, maxLength: number): string {
+  if (maxLength <= 0) return '';
+  if (value.length <= maxLength) return value;
+
+  const target = maxLength - 1;
+
+  if (target <= 0) return '…';
+
+  const slice = value.slice(0, target);
+  const sentenceEnd = Math.max(
+    slice.lastIndexOf('. '),
+    slice.lastIndexOf('! '),
+    slice.lastIndexOf('? '),
+    slice.lastIndexOf('… ')
+  );
+  let cut = slice;
+
+  if (sentenceEnd >= Math.floor(target * 0.5)) {
+    cut = slice.slice(0, sentenceEnd + 1);
+  } else {
+    // Prefer a token boundary even when it is far from the cap. This avoids
+    // cutting a source number or URL in half and inventing an unverifiable fact.
+    const lastSpace = slice.lastIndexOf(' ');
+
+    cut = lastSpace > 0 ? slice.slice(0, lastSpace) : '';
+  }
+
+  cut = cut
+    .trim()
+    .replace(/[.,;:!?…—–-]+$/u, '')
+    .trim();
+
+  return cut ? `${cut}…` : '…';
+}
+
+function flowSelectionBlocks(input: {
+  items: readonly FlowSelectionItem[];
+  includeIntro: boolean;
+  quote: string | null;
+}): EditorialBlock[] {
+  const blocks: EditorialBlock[] = [
+    { kind: 'heading', level: 1, text: 'Выбор, а не зеркало ленты' },
+  ];
+
+  if (input.includeIntro) {
+    blocks.push({
+      kind: 'paragraph',
+      text: 'Несколько материалов с причиной прочитать каждый.',
+    });
+  }
+
+  blocks.push({ kind: 'heading', level: 2, text: 'Материалы' });
+
+  for (const item of input.items) {
+    blocks.push(material(`«${item.title}»`, item.type, item.text, item.url));
+  }
+
+  if (input.quote) {
+    blocks.push({ kind: 'quote', text: input.quote });
+  }
+
+  blocks.push({
+    kind: 'meta',
+    text: `Источники: ${uniqueStrings(input.items.map((item) => sourceLabel(item.event))).join(', ')}.`,
+  });
+
+  return blocks;
+}
+
+function flowSelectionBodyLength(blocks: readonly EditorialBlock[]): number {
+  return serializeEditorialContent(content('flow_selection', [...blocks])).length;
+}
+
+function longestFlowTextIndex(items: readonly FlowSelectionItem[]): number {
+  let index = -1;
+  let length = 0;
+
+  items.forEach((item, itemIndex) => {
+    const current = item.text?.length ?? 0;
+
+    if (current > length) {
+      length = current;
+      index = itemIndex;
+    }
+  });
+
+  return index;
+}
+
+function longestFlowTitleIndex(items: readonly FlowSelectionItem[]): number {
+  let index = -1;
+  let length = 1;
+
+  items.forEach((item, itemIndex) => {
+    if (item.title.length > length) {
+      length = item.title.length;
+      index = itemIndex;
+    }
+  });
+
+  return index;
+}
+
 function composeFlowSelection(input: ComposeInput): EditorialContent {
-  const items = flowItems(input.events).slice(0, 4);
-  const unique = uniqueStrings(items.map((event) => event.identityKey));
+  const sourceItems = flowItems(input.events).slice(0, 4);
+  const unique = uniqueStrings(sourceItems.map((event) => event.identityKey));
   const selected = unique
-    .map((key) => items.find((event) => event.identityKey === key))
+    .map((key) => sourceItems.find((event) => event.identityKey === key))
     .filter((event): event is EditorialEvent => Boolean(event));
 
   if (selected.length < 2) {
     throw new ComposeError('Flow Selection requires at least two items.', 'missing_fact');
   }
 
-  const blocks: EditorialBlock[] = [
-    { kind: 'heading', level: 1, text: 'Выбор, а не зеркало ленты' },
-    { kind: 'paragraph', text: 'Несколько материалов с причиной прочитать каждый.' },
-    { kind: 'heading', level: 2, text: 'Материалы' },
-  ];
+  const baseItems: FlowSelectionItem[] = selected.map((event) => ({
+    event,
+    title: eventTitle(event),
+    type: str(event.payload, ['type', 'kind']) ?? 'материал',
+    why: requireStr(event.payload, ['why', 'summary', 'description', 'excerpt'], 'why'),
+    url: eventUrl(event),
+    text: null,
+  }));
 
-  for (const event of selected) {
-    const title = eventTitle(event);
-    const type = str(event.payload, ['type', 'kind']) ?? 'материал';
-    const why = requireStr(event.payload, ['why', 'summary', 'description', 'excerpt'], 'why');
-    const url = eventUrl(event);
+  let items: FlowSelectionItem[] = baseItems.map((item) => ({ ...item, text: item.why }));
+  const common = str(selected[0].payload, ['common', 'selectionReason']);
+  let includeIntro = true;
+  let quote: string | null = common
+    ? `Что общего: ${common}`
+    : 'Что общего: эти материалы выбраны за конкретную мысль, а не за то, что вышли в одну ленту.';
+  let blocks = flowSelectionBlocks({ items, includeIntro, quote });
+  let length = flowSelectionBodyLength(blocks);
 
-    blocks.push(material(`«${title}»`, type, why, url));
+  // Keep all titles and links, but shorten description blocks at sentence or
+  // word boundaries until the body fits the format limit. Optional framing is
+  // removed only after descriptions are exhausted, so an oversized payload is
+  // never reported as "no sources" by validation.
+  while (length > FLOW_SELECTION_MAX_LENGTH) {
+    const textIndex = longestFlowTextIndex(items);
+
+    if (textIndex >= 0) {
+      const overflow = length - FLOW_SELECTION_MAX_LENGTH;
+      const current = items[textIndex].text ?? '';
+      const next = truncateFlowSelectionText(
+        current,
+        Math.max(0, current.length - overflow - 1)
+      );
+
+      items = items.map((item, index) =>
+        index === textIndex ? { ...item, text: next || null } : item
+      );
+      blocks = flowSelectionBlocks({ items, includeIntro, quote });
+      length = flowSelectionBodyLength(blocks);
+      continue;
+    }
+
+    if (quote) {
+      const overflow = length - FLOW_SELECTION_MAX_LENGTH;
+      const next = truncateFlowSelectionText(
+        quote,
+        Math.max(0, quote.length - overflow - 1)
+      );
+
+      quote = next && next !== '…' ? next : null;
+      blocks = flowSelectionBlocks({ items, includeIntro, quote });
+      length = flowSelectionBodyLength(blocks);
+      continue;
+    }
+
+    if (includeIntro) {
+      includeIntro = false;
+      blocks = flowSelectionBlocks({ items, includeIntro, quote });
+      length = flowSelectionBodyLength(blocks);
+      continue;
+    }
+
+    if (items.length > 2) {
+      items = items.slice(0, -1);
+      blocks = flowSelectionBlocks({ items, includeIntro, quote });
+      length = flowSelectionBodyLength(blocks);
+      continue;
+    }
+
+    const titleIndex = longestFlowTitleIndex(items);
+
+    if (titleIndex < 0) break;
+
+    const overflow = length - FLOW_SELECTION_MAX_LENGTH;
+    const current = items[titleIndex].title;
+    const next = truncateFlowSelectionText(
+      current,
+      Math.max(0, current.length - overflow - 1)
+    );
+
+    if (!next || next.length >= current.length) break;
+
+    items = items.map((item, index) =>
+      index === titleIndex ? { ...item, title: next } : item
+    );
+    blocks = flowSelectionBlocks({ items, includeIntro, quote });
+    length = flowSelectionBodyLength(blocks);
   }
 
-  const common = str(selected[0].payload, ['common', 'selectionReason']);
-
-  blocks.push({
-    kind: 'quote',
-    text: common
-      ? `Что общего: ${common}`
-      : 'Что общего: эти материалы выбраны за конкретную мысль, а не за то, что вышли в одну ленту.',
-  });
-  blocks.push({
-    kind: 'meta',
-    text: `Источники: ${uniqueStrings(selected.map(sourceLabel)).join(', ')}.`,
-  });
+  if (length > FLOW_SELECTION_MAX_LENGTH) {
+    throw new ComposeError(
+      'Flow Selection cannot fit the format length limit without dropping source links.',
+      'flow_selection_too_long'
+    );
+  }
 
   return content('flow_selection', blocks);
 }

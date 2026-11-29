@@ -30,7 +30,8 @@ import {
   hashFingerprint,
 } from './fingerprint';
 import { FORMAT_LABELS, PIERROT_SIGNATURE } from './compose';
-import { EDITORIAL_CHANNEL_KEY } from './types';
+import { FLOW_SELECTION_MAX_LENGTH } from './constants';
+import { EDITORIAL_CHANNEL_KEY, draftConsumesSource } from './types';
 import type {
   EditorialEvent,
   EditorialFormat,
@@ -49,7 +50,7 @@ export type FormatLimit = {
 export const FORMAT_LIMITS: Record<EditorialFormat, FormatLimit> = {
   daily_summary: { min: 700, max: 1500, maxLinks: 3 },
   project_update: { min: 400, max: 1200, maxLinks: 3 },
-  flow_selection: { min: 300, max: 1200, maxLinks: 4 },
+  flow_selection: { min: 300, max: FLOW_SELECTION_MAX_LENGTH, maxLinks: 4 },
   temple_report: { min: 600, max: 1400, maxLinks: 3 },
   personal_activity: { min: 300, max: 1000, maxLinks: 3 },
   pierrot_note: { min: 500, max: 1500, maxLinks: 2 },
@@ -523,6 +524,10 @@ function findDuplicateViolation(
     fingerprint,
     recent: input.recentDrafts
       .filter((draft) => draft.id !== input.id)
+      // A skipped/rejected/cancelled draft did not consume the material, so its
+      // body must not block a fresh attempt either. Approved, delayed and
+      // pending drafts still protect against duplicates.
+      .filter((draft) => draftConsumesSource(draft))
       .map((draft) => ({
         id: draft.id,
         fingerprint: draft.fingerprint,

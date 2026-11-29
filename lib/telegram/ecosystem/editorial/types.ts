@@ -36,6 +36,29 @@ export const EDITORIAL_DRAFT_STATUSES = [
 
 export type EditorialDraftStatus = (typeof EDITORIAL_DRAFT_STATUSES)[number];
 
+/**
+ * Statuses that still reserve their source events for the duplicate window.
+ *
+ * A skipped, rejected or cancelled draft is a terminal owner decision that the
+ * material was not used; it must not burn the source for future runs. Pending,
+ * edited, approved and delayed drafts remain part of the editorial plan and
+ * keep their sources deduplicated.
+ */
+export const EDITORIAL_SOURCE_CONSUMING_STATUSES = [
+  'draft',
+  'edit_requested',
+  'approved',
+  'delayed',
+] as const;
+
+export type EditorialSourceConsumingStatus = (typeof EDITORIAL_SOURCE_CONSUMING_STATUSES)[number];
+
+const SOURCE_CONSUMING_STATUS_SET = new Set<string>(EDITORIAL_SOURCE_CONSUMING_STATUSES);
+
+export function draftConsumesSource(draft: { status: EditorialDraftStatus }): boolean {
+  return SOURCE_CONSUMING_STATUS_SET.has(draft.status);
+}
+
 export const EDITORIAL_REVIEW_ACTIONS = ['approve', 'edit', 'skip', 'delay'] as const;
 
 export type EditorialReviewAction = (typeof EDITORIAL_REVIEW_ACTIONS)[number];

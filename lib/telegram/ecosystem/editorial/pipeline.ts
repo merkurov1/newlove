@@ -14,6 +14,7 @@ import {
   DEFAULT_EDITORIAL_SETTINGS,
   EDITORIAL_CHANNEL_KEY,
   EDITORIAL_FORMATS,
+  draftConsumesSource,
   type EditorialBlockedDraft,
   type EditorialDraft,
   type EditorialEvent,
@@ -155,7 +156,13 @@ export function runEditorialPipeline(input: EditorialPipelineInput): EditorialPi
   }
 
   const channelEvents = normalized.events.filter((event) => event.channelKey === channelKey);
-  const recentSourceKeys = [...new Set(recentDrafts.flatMap((draft) => draft.sourceKeys))];
+  // Only drafts that still represent an editorial commitment reserve their
+  // sources. Skipped, rejected and cancelled drafts are terminal decisions that
+  // the material was not used, so they must not block a fresh composition.
+  const sourceConsumingDrafts = recentDrafts.filter((draft) => draftConsumesSource(draft));
+  const recentSourceKeys = [
+    ...new Set(sourceConsumingDrafts.flatMap((draft) => draft.sourceKeys)),
+  ];
   const recentSourceKeySet = new Set(recentSourceKeys);
   const usedEvents = channelEvents.filter((event) => recentSourceKeySet.has(event.identityKey));
   const freshEvents = channelEvents.filter((event) => !recentSourceKeySet.has(event.identityKey));

@@ -173,4 +173,50 @@ describe('six-format deterministic composer', () => {
     expect(body).toContain('Сегодня в Храме');
     expect(body).toContain('За сегодня: 0 искр, 0 устойчивых идентичностей, 0 сессий.');
   });
+
+  it('fits an oversized Flow Selection into the 1200 character limit without losing titles or links', () => {
+    const longSummary =
+      'Этот материал объясняет, почему граница между интерфейсом и ритуалом важна для читателя и как ежедневная работа со словом меняет сам способ смотреть на вещи. ';
+
+    const longFlowItems = Array.from({ length: 4 }, (_, index) =>
+      normalized({
+        ...FLOW_ONE,
+        id: `evt-long-flow-${index}`,
+        sourceId: `item-long-flow-${index}`,
+        occurredAt: `2026-11-27T${String(10 + index).padStart(2, '0')}:00:00.000Z`,
+        payload: {
+          ...FLOW_ONE.payload,
+          itemId: `item-long-flow-${index}`,
+          title: `Длинный материал ${index + 1}`,
+          url: `https://www.merkurov.love/flow/long-${index}`,
+          summary: longSummary.repeat(4),
+        },
+      })
+    );
+
+    const composed = composeDraft({ format: 'flow_selection', events: longFlowItems, now: NOW });
+    const validation = validateDraft({
+      id: '11111111-1111-4111-8111-111111111111',
+      channelKey: 'main',
+      format: 'flow_selection',
+      body: composed.body,
+      sourceKeys: composed.sourceKeys,
+      events: longFlowItems,
+      recentDrafts: [],
+      manualCovered: [],
+      now: NOW,
+    });
+
+    expect(composed.body.length).toBeGreaterThanOrEqual(300);
+    expect(composed.body.length).toBeLessThanOrEqual(1200);
+    expect(composed.body).toContain('…');
+
+    for (const [index] of longFlowItems.entries()) {
+      expect(composed.body).toContain(`«Длинный материал ${index + 1}»`);
+      expect(composed.body).toContain(`https://www.merkurov.love/flow/long-${index}`);
+    }
+
+    expect(validation.ok).toBe(true);
+    expect(validation.violations.map((violation) => violation.code)).not.toContain('too_long');
+  });
 });
