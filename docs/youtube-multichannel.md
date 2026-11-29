@@ -116,10 +116,34 @@ the sealed token, marks channels disconnected and deactivates bindings.
 - Resolves the project binding first, then loads that channel's token.
 - Channel totals: views, watch minutes, average view duration/percentage,
   subscribers gained/lost, likes, comments, shares.
-- Impressions and CTR are queried separately. If the channel/period/API does
-  not support them, values stay `null` with an explicit reason — never `0`.
+- Channel totals are requested as one group. A `400` that rejects an
+  incompatible metric is split into smaller compatible groups so one bad metric
+  cannot hide the rest; permission/quota errors are not split.
+- Impressions and CTR are queried separately and use the same compatibility
+  fallback. If one thumbnail metric is unsupported, the other is still kept. If
+  the channel/period/API does not support them, values stay `null` with an
+  explicit reason — never `0`.
+- Before Analytics runs, `channels.list(mine=true)` verifies that the active
+  Google token owns the bound channel. A complete list without that channel
+  fails closed with `account_channel_mismatch`; a truncated/failed ownership
+  check is reported as a limitation and never silently selects another channel.
+- `project_slug`, `channel_record_id`, `channel_id` and `connection_id` are all
+  checked before any upstream request. Database/schema read failures are
+  surfaced as errors, not as a false "project not connected" state.
 - Top videos (25) and a daily series come from bounded Analytics queries.
-- At most four Analytics queries and one Data API title lookup per report.
+- One Data API title lookup per report; the number of Analytics queries depends
+  on whether a metric group needs a compatibility fallback.
+- Every response includes token-free `diagnostics` per group: status, HTTP
+  status, Google reason/message, stage, row count, column headers and an
+  allowlisted set of response headers. Diagnostics never include tokens,
+  cookies, ciphertext, request headers or account emails. The report's
+  owner-facing connection block still shows the connected account email so the
+  owner can verify which Google grant is bound; it is not part of diagnostics.
+- The stored connection should expose `yt-analytics.readonly`. If the API
+  rejects the request with a permission error and the stored scope list lacks
+  that scope, every metric stays `null` and its reason names the missing scope.
+  A stale binding (`channel_record_id` / `channel_id` / `connection_id`
+  mismatch) fails closed instead of querying another channel.
 - In-process cache keyed by owner, project, active binding, channel record,
   connection and period. Rebinding a project therefore cannot serve another
   channel's cached report. Default TTL 300 seconds
@@ -274,6 +298,29 @@ The equivalent owner-only HTTP state is
 `GET /api/admin/youtube/channels?project=art-engine`. It returns
 `hasRefreshToken: true|false` per connection and never returns token values,
 cookies or OAuth state.
+
+For a fresh analytics response, use the owner-only smoke script. It first
+verifies the active project binding and that the connected Google account owns
+the expected channel, then prints metric values, per-group HTTP/Google
+diagnostics and row counts only; the admin session is read from an environment
+variable and never printed:
+
+```bash
+YOUTUBE_ANALYTICS_SMOKE_BEARER="<admin session>" \
+  node scripts/youtube/smoke-analytics-production.mjs
+node scripts/youtube/smoke-analytics-production.mjs --self-test
+```
+
+Optional overrides: `YOUTUBE_ANALYTICS_SMOKE_PROJECT` (default `unframed`),
+`YOUTUBE_ANALYTICS_SMOKE_EXPECT_HANDLE` (default `@unframed-tv`), start/end
+dates, and `YOUTUBE_ANALYTICS_SMOKE_BASE_URL`.
+
+The smoke check fails before analytics if the active binding, channel_id,
+connection_id or expected @unframed-tv handle does not match. It then accepts
+either real base metric values or a precise totals API error (HTTP
+status/Google reason). It fails if an unavailable metric is rendered as `0`, if
+any of the four groups lacks a diagnostic, or if any token, cookie or
+ciphertext field appears in the response.
 
 ## Manual acceptance sequence (production, no metadata writes)
 

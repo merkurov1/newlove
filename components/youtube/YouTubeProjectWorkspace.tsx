@@ -98,7 +98,12 @@ type AnalyticsReport = {
     publicViews: number | null;
     publicVideoCount: number | null;
   };
-  connection?: { googleAccountEmail: string; status: string };
+  connection?: {
+    googleAccountEmail: string;
+    status: string;
+    scopes?: string[];
+    analyticsScopeGranted?: boolean | null;
+  };
   period?: { start: string; end: string; timezone: string; label: string };
   metrics?: Metric[];
   impressions?: Metric[];
@@ -119,6 +124,20 @@ type AnalyticsReport = {
   cacheTtlSeconds?: number;
   reportingDelayDays?: number;
   provenance?: { dataApi: string[]; analyticsApi: string[]; quotaStrategy: string };
+  diagnostics?: Array<{
+    group: string;
+    label: string;
+    status: string;
+    metrics: string[];
+    httpStatus: number | null;
+    googleReason: string | null;
+    googleMessage: string | null;
+    stage: string | null;
+    rowCount: number | null;
+    columnHeaders: string[];
+    responseHeaders: Record<string, string>;
+    message: string | null;
+  }>;
   limitations?: string[];
 };
 
@@ -372,7 +391,7 @@ export default function YouTubeProjectWorkspace({
   const missingOAuthEnv = status?.config?.missingEnv ?? [];
   const editScopeRequested = Boolean(
     status?.config?.editScope?.includes('youtube.force-ssl') ||
-    status?.config?.scopes?.some((scope) => scope.includes('youtube.force-ssl'))
+      status?.config?.scopes?.some((scope) => scope.includes('youtube.force-ssl'))
   );
   // Older stored grants may not expose the capability flag yet. Only an
   // explicit false blocks the write UI; reads and previews remain available.
@@ -1147,9 +1166,18 @@ export default function YouTubeProjectWorkspace({
             </p>
             {active.channel.status !== 'active' || active.connection?.status === 'revoked' ? (
               <p className="pw-analytics-error" role="alert">
-                Этот канал больше не подтверждён текущим Google grant. Обновите каналы у
-                аккаунта или привяжите доступный канал заново; чтение аналитики и видео для
-                проекта может быть недоступно.
+                Этот канал больше не подтверждён текущим Google grant. Обновите каналы у аккаунта
+                или привяжите доступный канал заново; чтение аналитики и видео для проекта может
+                быть недоступно.
+              </p>
+            ) : null}
+            {active.binding.channelRecordId !== active.channel.id ||
+            active.binding.channelId !== active.channel.channelId ||
+            (active.connection && active.channel.connectionId !== active.connection.id) ? (
+              <p className="pw-analytics-error" role="alert">
+                Привязка проекта повреждена: channel_record_id, channel_id или connection_id не
+                совпадают с выбранным каналом. Аналитика не будет запрашиваться у другого канала;
+                перепривяжите канал.
               </p>
             ) : null}
             <div className="pw-analytics-card-actions">
@@ -1169,9 +1197,9 @@ export default function YouTubeProjectWorkspace({
           <div className="pw-analytics-config" role="status">
             <h3>Проект не привязан к каналу</h3>
             <p>
-              У проекта <strong>{projectName}</strong> нет активного YouTube-канала. Это не
-              ошибка: выберите Google-аккаунт и канал ниже, затем нажмите «Привязать канал к
-              проекту». Другие проекты сохраняют свои привязки.
+              У проекта <strong>{projectName}</strong> нет активного YouTube-канала. Это не ошибка:
+              выберите Google-аккаунт и канал ниже, затем нажмите «Привязать канал к проекту».
+              Другие проекты сохраняют свои привязки.
             </p>
           </div>
         )}
@@ -1303,9 +1331,7 @@ export default function YouTubeProjectWorkspace({
                   disabled={!selectedConnectionId}
                 >
                   <option value="">
-                    {selectedConnectionId
-                      ? 'Выберите канал'
-                      : 'Сначала выберите Google-аккаунт'}
+                    {selectedConnectionId ? 'Выберите канал' : 'Сначала выберите Google-аккаунт'}
                   </option>
                   {channelsForConnection.map((channel) => (
                     <option
@@ -1409,6 +1435,18 @@ export default function YouTubeProjectWorkspace({
                 {formatDate(analytics.fetchedAt)} · задержка API ≈ {analytics.reportingDelayDays}{' '}
                 дн.
               </p>
+
+              {analytics.connection && (
+                <p className="pw-analytics-hint">
+                  Google-аккаунт: {analytics.connection.googleAccountEmail} · статус:{' '}
+                  {analytics.connection.status} · yt-analytics.readonly:{' '}
+                  {analytics.connection.analyticsScopeGranted === true
+                    ? 'выдан'
+                    : analytics.connection.analyticsScopeGranted === false
+                      ? 'не выдан — нужен повторный read-only consent'
+                      : 'неизвестно (в сохранённом grant нет списка scopes)'}
+                </p>
+              )}
 
               <div className="pw-analytics-grid" aria-label="Метрики канала">
                 {(analytics.metrics ?? []).map((item) => (
@@ -1521,6 +1559,27 @@ export default function YouTubeProjectWorkspace({
                     <li key={limitation}>{limitation}</li>
                   ))}
                 </ul>
+
+                {(analytics.diagnostics ?? []).length > 0 && (
+                  <>
+                    <h4>Диагностика запросов Analytics</h4>
+                    <ul>
+                      {(analytics.diagnostics ?? []).map((item, index) => (
+                        <li key={`${item.group}-${index}`}>
+                          {item.label}: {item.status}
+                          {item.httpStatus ? ` · HTTP ${item.httpStatus}` : ''}
+                          {item.googleReason ? ` · Google: ${item.googleReason}` : ''}
+                          {item.stage ? ` · этап: ${item.stage}` : ''}
+                          {item.rowCount !== null ? ` · строк: ${item.rowCount}` : ''}
+                          {item.columnHeaders.length > 0
+                            ? ` · колонки: ${item.columnHeaders.join(', ')}`
+                            : ''}
+                          {item.message ? ` · ${item.message}` : ''}
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                )}
               </details>
             </>
           )}
@@ -1619,8 +1678,8 @@ export default function YouTubeProjectWorkspace({
           {!activeCanEdit && (
             <p className="pw-analytics-error" role="alert">
               У подключённого Google-аккаунта нет права <code>youtube.force-ssl</code>. Чтение,
-              анализ и diff работают, но запись метаданных недоступна: переподключите этот
-              аккаунт и подтвердите доступ к редактированию.
+              анализ и diff работают, но запись метаданных недоступна: переподключите этот аккаунт и
+              подтвердите доступ к редактированию.
             </p>
           )}
           <p className="pw-analytics-hint">

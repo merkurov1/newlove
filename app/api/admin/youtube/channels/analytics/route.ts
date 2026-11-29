@@ -33,6 +33,25 @@ function defaultPeriod(): { start: string; end: string } {
   return { start: isoDate(start), end: isoDate(end) };
 }
 
+/**
+ * Only the token-free diagnostic fields collected in `YouTubeError.details`
+ * are exposed. Tokens, cookies, ciphertext, request headers and account emails
+ * never reach this object.
+ */
+function safeErrorDiagnostics(error: YouTubeError) {
+  const details = error.details ?? {};
+
+  return {
+    httpStatus: details.httpStatus ?? error.status ?? null,
+    stage: details.stage ?? error.stage ?? null,
+    googleReason: details.googleReason ?? null,
+    googleMessage: details.googleMessage ?? null,
+    responseHeaders: details.responseHeaders ?? {},
+    rowCount: details.rowCount ?? null,
+    columnHeaders: details.columnHeaders ?? [],
+  };
+}
+
 export async function GET(request: Request) {
   let user;
   try {
@@ -87,14 +106,12 @@ export async function GET(request: Request) {
           error: error.code,
           message: error.message,
           requiredScopes: error.requiredScopes,
+          diagnostics: safeErrorDiagnostics(error),
         },
         status
       );
     }
 
-    return json(
-      { error: 'request_failed', message: 'Не удалось получить аналитику канала.' },
-      502
-    );
+    return json({ error: 'request_failed', message: 'Не удалось получить аналитику канала.' }, 502);
   }
 }

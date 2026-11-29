@@ -6,6 +6,7 @@ import {
   collectUploadPages,
   parseAnalyticsReport,
   parseIsoDuration,
+  runAnalyticsReport,
   validateAnalyticsQuery,
 } from '../api';
 import { YouTubeError } from '../types';
@@ -99,6 +100,163 @@ describe('YouTube Analytics query mapping', () => {
     expect(empty.rows).toHaveLength(0);
   });
 
+  it('sends the binding channel id, period and metric group exactly and records safe response metadata', async () => {
+    const fetchImpl = jest.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            columnHeaders: [{ name: 'views' }, { name: 'estimatedMinutesWatched' }],
+            rows: [[0, 0]],
+          }),
+          {
+            status: 200,
+            headers: {
+              'content-type': 'application/json',
+              'x-goog-request-id': 'safe-request-id',
+              'set-cookie': 'should-not-leak',
+            },
+          }
+        )
+    );
+
+    const report = await runAnalyticsReport(
+      { accessToken: 'secret-access-token' },
+      {
+        channelId: 'UC_unframed',
+        startDate: '2026-10-31',
+        endDate: '2026-11-27',
+        metrics: ['views', 'estimatedMinutesWatched'],
+        dimensions: ['day'],
+        sort: 'day',
+      },
+      { fetchImpl, retries: 0 }
+    );
+
+    const [calledUrl, calledInit] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    const url = new URL(calledUrl);
+    expect(url.searchParams.get('ids')).toBe('channel==UC_unframed');
+    expect(url.searchParams.get('startDate')).toBe('2026-10-31');
+    expect(url.searchParams.get('endDate')).toBe('2026-11-27');
+    expect(url.searchParams.get('metrics')).toBe('views,estimatedMinutesWatched');
+    expect(url.searchParams.get('dimensions')).toBe('day');
+    expect((calledInit.headers as Record<string, string>).Authorization).toBe(
+      'Bearer secret-access-token'
+    );
+    expect(calledUrl).not.toContain('secret-access-token');
+
+    expect(report.rows[0].metrics).toEqual({ views: 0, estimatedMinutesWatched: 0 });
+    expect(report.diagnostics).toMatchObject({
+      httpStatus: 200,
+      stage: 'analytics.reports',
+      rowCount: 1,
+      columnHeaders: ['views', 'estimatedMinutesWatched'],
+      responseHeaders: { 'content-type': 'application/json' },
+    });
+    expect(report.diagnostics?.responseHeaders).not.toHaveProperty('set-cookie');
+  });
+
+  it('preserves HTTP status, Google reason/message, stage and safe headers on permission denial', async () => {
+    const fetchImpl = jest.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            error: {
+              code: 403,
+              message: 'The caller does not have permission. Bearer ya29.secret-token-value',
+              errors: [{ reason: 'permissionDenied' }],
+            },
+          }),
+          {
+            status: 403,
+            headers: {
+              'content-type': 'application/json',
+              'x-goog-request-id': 'request-403',
+              'www-authenticate': 'Bearer error="invalid_token"',
+            },
+          }
+        )
+    );
+
+    await expect(
+      runAnalyticsReport(
+        { accessToken: 'secret-access-token' },
+        {
+          channelId: 'UC_unframed',
+          startDate: '2026-10-31',
+          endDate: '2026-11-27',
+          metrics: ['views'],
+        },
+        { fetchImpl, retries: 0 }
+      )
+    ).rejects.toMatchObject({
+      code: 'insufficient_permissions',
+      status: 403,
+      stage: 'analytics.reports',
+      details: {
+        httpStatus: 403,
+        stage: 'analytics.reports',
+        googleReason: 'permissionDenied',
+        responseHeaders: {
+          'content-type': 'application/json',
+          'x-goog-request-id': 'request-403',
+        },
+      },
+    });
+
+    const error = await runAnalyticsReport(
+      { accessToken: 'secret-access-token' },
+      {
+        channelId: 'UC_unframed',
+        startDate: '2026-10-31',
+        endDate: '2026-11-27',
+        metrics: ['views'],
+      },
+      { fetchImpl, retries: 0 }
+    ).catch((caught: YouTubeError) => caught);
+
+    expect(error).toBeInstanceOf(YouTubeError);
+    expect(error.details.googleMessage).toContain('[redacted');
+    expect(JSON.stringify(error.details)).not.toContain('secret-access-token');
+    expect(JSON.stringify(error.details)).not.toContain('ya29.');
+    expect(error.details.responseHeaders).not.toHaveProperty('www-authenticate');
+  });
+
+  it('preserves an invalid-metric 400 separately from empty rows', async () => {
+    const fetchImpl = jest.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            error: {
+              code: 400,
+              message: 'The query is not supported.',
+              details: [{ reason: 'invalidMetric' }],
+            },
+          }),
+          { status: 400, headers: { 'content-type': 'application/json' } }
+        )
+    );
+
+    await expect(
+      runAnalyticsReport(
+        { accessToken: 'token' },
+        {
+          channelId: 'UC_unframed',
+          startDate: '2026-10-31',
+          endDate: '2026-11-27',
+          metrics: ['videoThumbnailImpressions'],
+        },
+        { fetchImpl, retries: 0 }
+      )
+    ).rejects.toMatchObject({
+      code: 'invalid_request',
+      details: {
+        httpStatus: 400,
+        googleReason: 'invalidMetric',
+        googleMessage: 'The query is not supported.',
+      },
+    });
+  });
+
   it('classifies quota, permission and rate-limit failures explicitly', () => {
     const quotaBody = JSON.stringify({
       error: {
@@ -122,10 +280,22 @@ describe('YouTube Analytics query mapping', () => {
         details: [{ reason: 'forbidden' }],
       },
     });
+    const channelNotFoundBody = JSON.stringify({
+      error: {
+        code: 404,
+        message: 'The channel was not found.',
+        errors: [{ reason: 'channelNotFound' }],
+      },
+    });
 
     expect(classifyYouTubeFailure(403, quotaBody).code).toBe('quota_exceeded');
     expect(classifyYouTubeFailure(403, dataApiQuotaBody).code).toBe('quota_exceeded');
     expect(classifyYouTubeFailure(403, permissionBody).code).toBe('insufficient_permissions');
+    expect(classifyYouTubeFailure(404, channelNotFoundBody)).toMatchObject({
+      code: 'resource_not_found',
+      googleReason: 'channelNotFound',
+      googleMessage: 'The channel was not found.',
+    });
     expect(classifyYouTubeFailure(429, null).code).toBe('rate_limited');
     expect(classifyYouTubeFailure(401, null).code).toBe('needs_reauthorization');
   });

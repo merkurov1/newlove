@@ -4,15 +4,23 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   fetchChannelResource,
   fetchVideoResources,
+  listMyChannels,
   runAnalyticsReport,
+  type ParsedAnalyticsReport,
   type YouTubeAnalyticsMetric,
+  type YouTubeAnalyticsQuery,
   type YouTubeAnalyticsRow,
+  type YouTubeAuth,
+  type YouTubeChannelResource,
+  type YouTubeOwnedChannel,
 } from './api';
 import { createReportCache } from './cache';
 import {
+  YOUTUBE_ANALYTICS_READONLY_SCOPE,
   YOUTUBE_REPORTING_DELAY_DAYS,
   getYouTubeCacheTtlSeconds,
   getYouTubeTimezone,
+  missingYouTubeScopes,
 } from './config';
 import {
   loadChannelAccessToken,
@@ -21,7 +29,7 @@ import {
   type SafeOAuthConnection,
   type YouTubeChannelRecord,
 } from './channels';
-import { YouTubeError } from './types';
+import { YouTubeError, type YouTubeErrorDetails } from './types';
 
 assertServerOnly('lib/youtube/channelAnalytics');
 
@@ -84,6 +92,23 @@ export type ChannelAnalyticsSeriesPoint = {
   watchMinutes: number | null;
 };
 
+export type ChannelAnalyticsGroupStatus = 'ok' | 'empty' | 'partial' | 'error';
+
+export type ChannelAnalyticsGroupDiagnostic = {
+  group: 'channel_totals' | 'impressions' | 'top_videos' | 'daily_series';
+  label: string;
+  status: ChannelAnalyticsGroupStatus;
+  metrics: string[];
+  httpStatus: number | null;
+  googleReason: string | null;
+  googleMessage: string | null;
+  stage: string | null;
+  rowCount: number | null;
+  columnHeaders: string[];
+  responseHeaders: Record<string, string>;
+  message: string | null;
+};
+
 export type ChannelAnalyticsReport = {
   bound: true;
   projectSlug: string;
@@ -102,6 +127,8 @@ export type ChannelAnalyticsReport = {
     googleAccountEmail: string;
     status: string;
     connectedAt: string | null;
+    scopes: string[];
+    analyticsScopeGranted: boolean | null;
   };
   period: {
     start: string;
@@ -123,6 +150,7 @@ export type ChannelAnalyticsReport = {
     analyticsApi: string[];
     quotaStrategy: string;
   };
+  diagnostics: ChannelAnalyticsGroupDiagnostic[];
   limitations: string[];
 };
 
@@ -147,7 +175,9 @@ function assertDate(value: string, label: string): string {
 }
 
 function daysBetween(start: string, end: string): number {
-  return Math.round((Date.parse(`${end}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / 86_400_000);
+  return Math.round(
+    (Date.parse(`${end}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / 86_400_000
+  );
 }
 
 function metric(
@@ -197,9 +227,91 @@ export function mapTopVideos(
     .filter((item): item is ChannelAnalyticsTopVideo => Boolean(item));
 }
 
+function resourceFromOwnedChannel(channel: YouTubeOwnedChannel): YouTubeChannelResource {
+  return {
+    id: channel.channelId,
+    title: channel.title,
+    handle: channel.handle,
+    uploadsPlaylistId: channel.uploadsPlaylistId,
+    subscribers: channel.subscriberCount,
+    views: channel.viewCount,
+    videoCount: channel.videoCount,
+    hiddenSubscriberCount: channel.hiddenSubscriberCount,
+  };
+}
+
+/**
+ * Verifies that the active OAuth grant actually owns the bound channel before
+ * any Analytics request. `channels.list(id=...)` returns public metadata even
+ * for a channel the token cannot analyse, so it is not proof of ownership.
+ * `mine=true` is the same discovery call used when the binding was created.
+ *
+ * A truncated list cannot prove a negative: ownership stays `unverified` and
+ * the report continues. A complete list that does not contain the bound channel
+ * fails closed instead of querying another account's channel analytics.
+ */
+async function loadChannelResource(input: {
+  auth: YouTubeAuth;
+  channel: YouTubeChannelRecord;
+  limitations: string[];
+  dataApi: string[];
+}): Promise<YouTubeChannelResource | null> {
+  try {
+    const owned = await listMyChannels(input.auth, { maxPages: 10 });
+    input.dataApi.push('youtube.v3 channels.list (mine=true, ownership check)');
+
+    const match = owned.channels.find((item) => item.channelId === input.channel.channelId);
+    if (match) return resourceFromOwnedChannel(match);
+
+    if (!owned.truncated) {
+      throw new YouTubeError({
+        code: 'resource_not_found',
+        message:
+          'Google-аккаунт активного подключения не возвращает привязанный канал в channels.list(mine=true). ' +
+          'Вероятно, привязка указывает на канал другого Google-аккаунта. Перепривяжите канал; ' +
+          'запрос аналитики к чужому каналу не выполняется.',
+        stage: 'binding',
+        details: {
+          stage: 'binding',
+          googleReason: 'account_channel_mismatch',
+          googleMessage: `bound channel absent from ${owned.channels.length} owned channels`,
+          httpStatus: null,
+          responseHeaders: {},
+        },
+      });
+    }
+
+    input.limitations.push(
+      'Список каналов Google-аккаунта усечён; принадлежность канала проверена не полностью.'
+    );
+  } catch (error) {
+    if (
+      error instanceof YouTubeError &&
+      error.details.googleReason === 'account_channel_mismatch'
+    ) {
+      throw error;
+    }
+
+    input.limitations.push(
+      `Проверка владельца канала недоступна (${describeError(error)}); публичные счётчики запрошены отдельно.`
+    );
+  }
+
+  try {
+    const resource = await fetchChannelResource(input.auth, input.channel.channelId);
+    input.dataApi.push('youtube.v3 channels.list');
+    return resource;
+  } catch (error) {
+    input.limitations.push(
+      `Публичные счётчики канала недоступны (${describeError(error)}); приватная аналитика запрошена отдельно.`
+    );
+    return null;
+  }
+}
+
 function buildChannelBlock(
   channel: YouTubeChannelRecord,
-  resource: Awaited<ReturnType<typeof fetchChannelResource>> | null
+  resource: YouTubeChannelResource | null
 ): ChannelAnalyticsReport['channel'] {
   return {
     id: channel.channelId,
@@ -210,17 +322,267 @@ function buildChannelBlock(
     publicSubscribers: resource?.subscribers ?? channel.subscriberCount,
     publicViews: resource?.views ?? channel.viewCount,
     publicVideoCount: resource?.videoCount ?? channel.videoCount,
-    hiddenSubscriberCount:
-      resource?.hiddenSubscriberCount ?? channel.hiddenSubscriberCount,
+    hiddenSubscriberCount: resource?.hiddenSubscriberCount ?? channel.hiddenSubscriberCount,
   };
 }
 
 function connectionBlock(connection: SafeOAuthConnection): ChannelAnalyticsReport['connection'] {
+  const hasKnownScopes = connection.scopes.some((scope) => scope.includes('googleapis.com/auth/'));
+
   return {
     googleAccountEmail: connection.googleAccountEmail,
     status: connection.status,
     connectedAt: connection.connectedAt,
+    scopes: connection.scopes,
+    // An empty/legacy scope list is unknown, not proof of denial.
+    analyticsScopeGranted: hasKnownScopes
+      ? missingYouTubeScopes(connection.scopes, [YOUTUBE_ANALYTICS_READONLY_SCOPE]).length === 0
+      : null,
   };
+}
+
+function safeDetails(error: unknown): {
+  httpStatus: number | null;
+  googleReason: string | null;
+  googleMessage: string | null;
+  stage: string | null;
+  responseHeaders: Record<string, string>;
+} {
+  if (error instanceof YouTubeError) {
+    const details: YouTubeErrorDetails = error.details ?? {};
+
+    return {
+      httpStatus:
+        typeof details.httpStatus === 'number' ? details.httpStatus : (error.status ?? null),
+      googleReason: details.googleReason ?? null,
+      googleMessage: details.googleMessage ?? null,
+      stage: details.stage ?? error.stage ?? null,
+      responseHeaders: details.responseHeaders ?? {},
+    };
+  }
+
+  return {
+    httpStatus: null,
+    googleReason: null,
+    googleMessage: error instanceof Error ? error.message : null,
+    stage: null,
+    responseHeaders: {},
+  };
+}
+
+function describeError(error: unknown): string {
+  if (error instanceof YouTubeError) {
+    const details = safeDetails(error);
+    const parts = [error.message];
+
+    if (details.httpStatus !== null) parts.push(`HTTP ${details.httpStatus}`);
+    if (details.googleReason) parts.push(`Google reason: ${details.googleReason}`);
+    if (details.googleMessage && details.googleMessage !== error.message) {
+      parts.push(`Google: ${details.googleMessage}`);
+    }
+    if (details.stage) parts.push(`stage: ${details.stage}`);
+
+    return parts.join(' · ');
+  }
+
+  return error instanceof Error && error.message
+    ? error.message
+    : 'YouTube Analytics не вернул данные; это не ноль.';
+}
+
+function diagnosticFromReport(
+  report: ParsedAnalyticsReport,
+  group: ChannelAnalyticsGroupDiagnostic['group'],
+  label: string,
+  metrics: string[]
+): ChannelAnalyticsGroupDiagnostic {
+  const empty = metrics.every((key) => analyticsMetricValue(report.totals, key) === null);
+
+  return {
+    group,
+    label,
+    status: empty ? 'empty' : 'ok',
+    metrics,
+    httpStatus: report.diagnostics?.httpStatus ?? 200,
+    googleReason: null,
+    googleMessage: null,
+    stage: report.diagnostics?.stage ?? null,
+    rowCount: report.diagnostics?.rowCount ?? report.rows.length,
+    columnHeaders: report.diagnostics?.columnHeaders ?? report.headers,
+    responseHeaders: report.diagnostics?.responseHeaders ?? {},
+    message: empty ? 'API вернул 0 строк или пустые значения; это не ноль.' : null,
+  };
+}
+
+function diagnosticFromError(
+  error: unknown,
+  group: ChannelAnalyticsGroupDiagnostic['group'],
+  label: string,
+  metrics: string[],
+  status: ChannelAnalyticsGroupDiagnostic['status'] = 'error'
+): ChannelAnalyticsGroupDiagnostic {
+  const details = safeDetails(error);
+
+  return {
+    group,
+    label,
+    status,
+    metrics,
+    httpStatus: details.httpStatus,
+    googleReason: details.googleReason,
+    googleMessage: details.googleMessage,
+    stage: details.stage,
+    rowCount: null,
+    columnHeaders: [],
+    responseHeaders: details.responseHeaders,
+    message: describeError(error),
+  };
+}
+
+/**
+ * A 400 from Analytics can mean "one metric is not part of this report type".
+ * Splitting the request keeps the compatible metrics instead of turning the
+ * whole group into `null`. Permission/quota errors are never split: they apply
+ * to every metric and would waste quota.
+ */
+function shouldSplitMetricGroup(error: unknown): boolean {
+  if (!(error instanceof YouTubeError)) return false;
+  if (error.status !== 400 && error.code !== 'invalid_request') return false;
+
+  const details = safeDetails(error);
+  const probe = `${details.googleReason ?? ''} ${details.googleMessage ?? ''}`.toLowerCase();
+
+  return !/forbidden|permission|unauthori[sz]ed|channel[^.]*not\s*found|quota|ratelimit/.test(
+    probe
+  );
+}
+
+type MetricGroupResult = {
+  totals: Record<string, number | null>;
+  errors: Map<string, unknown>;
+  diagnostics: ChannelAnalyticsGroupDiagnostic[];
+};
+
+/**
+ * Runs one metric group and recursively narrows it only when Analytics rejects
+ * the metric combination (400/invalidMetric). The same fallback is used for
+ * channel totals and for the independent impressions/CTR group, so one
+ * unsupported thumbnail metric cannot hide the other one.
+ */
+async function runMetricGroupWithFallback(input: {
+  auth: YouTubeAuth;
+  base: Pick<YouTubeAnalyticsQuery, 'channelId' | 'startDate' | 'endDate'>;
+  metrics: YouTubeAnalyticsMetric[];
+  analyticsApi: string[];
+  group: ChannelAnalyticsGroupDiagnostic['group'];
+  label: string;
+  queryLabel: string;
+}): Promise<MetricGroupResult> {
+  const totals: Record<string, number | null> = {};
+  const errors = new Map<string, unknown>();
+  const diagnostics: ChannelAnalyticsGroupDiagnostic[] = [];
+
+  async function attempt(subset: YouTubeAnalyticsMetric[]): Promise<void> {
+    try {
+      const report = await runAnalyticsReport(input.auth, {
+        ...input.base,
+        metrics: subset,
+      });
+
+      input.analyticsApi.push(
+        subset.length === input.metrics.length
+          ? `youtubeanalytics.v2 reports.query (${input.queryLabel})`
+          : `youtubeanalytics.v2 reports.query (${input.queryLabel} fallback: ${subset.join(',')})`
+      );
+
+      for (const key of subset) totals[key] = analyticsMetricValue(report.totals, key);
+      diagnostics.push(diagnosticFromReport(report, input.group, input.label, subset));
+    } catch (error) {
+      if (subset.length > 1 && shouldSplitMetricGroup(error)) {
+        const middle = Math.ceil(subset.length / 2);
+        await attempt(subset.slice(0, middle));
+        await attempt(subset.slice(middle));
+        return;
+      }
+
+      for (const key of subset) errors.set(key, error);
+      diagnostics.push(diagnosticFromError(error, input.group, input.label, subset));
+    }
+  }
+
+  await attempt(input.metrics);
+
+  return { totals, errors, diagnostics };
+}
+
+function knownMissingAnalyticsScopes(connection: SafeOAuthConnection): string[] {
+  // An empty/legacy scope list is unknown, not proof of denial. Only an
+  // explicit Google scope list can prove that analytics consent is missing.
+  if (!connection.scopes.some((scope) => scope.includes('googleapis.com/auth/'))) return [];
+
+  return missingYouTubeScopes(connection.scopes, [YOUTUBE_ANALYTICS_READONLY_SCOPE]);
+}
+
+function assertBindingIntegrity(
+  resolved: ResolvedProjectChannel,
+  expectedProjectSlug: string
+): void {
+  const { binding, channel, connection } = resolved;
+  const mismatches: string[] = [];
+
+  if (!binding.isActive) mismatches.push('привязка проекта не активна');
+  if (binding.projectSlug !== expectedProjectSlug) {
+    mismatches.push('project_slug привязки не совпадает с запрошенным проектом');
+  }
+  if (!binding.channelRecordId) mismatches.push('channel_record_id привязки отсутствует');
+  if (!channel.id) mismatches.push('id записи канала отсутствует');
+  if (!channel.channelId) mismatches.push('channel_id отсутствует');
+  if (!binding.channelId) {
+    mismatches.push('channel_id привязки отсутствует');
+  } else if (binding.channelId !== channel.channelId) {
+    mismatches.push('channel_id привязки не совпадает с channel_id канала');
+  }
+  if (binding.channelRecordId !== channel.id) {
+    mismatches.push('channel_record_id не совпадает с выбранным каналом');
+  }
+  if (!channel.connectionId) mismatches.push('connection_id канала отсутствует');
+  if (channel.connectionId !== connection.id) {
+    mismatches.push('connection_id канала не совпадает с активным подключением');
+  }
+
+  if (mismatches.length > 0) {
+    throw new YouTubeError({
+      code: 'resource_not_found',
+      message:
+        'Привязка проекта к YouTube-каналу повреждена или устарела: ' +
+        `${mismatches.join('; ')}. Перепривяжите канал в workspace YouTube.`,
+      stage: 'binding',
+      details: {
+        stage: 'binding',
+        googleReason: 'binding_mismatch',
+        googleMessage: mismatches.join('; '),
+        httpStatus: null,
+        responseHeaders: {},
+      },
+    });
+  }
+
+  if (channel.status !== 'active') {
+    throw new YouTubeError({
+      code: 'not_connected',
+      message:
+        'Привязанный YouTube-канал больше не активен для текущего Google grant. ' +
+        'Обновите список каналов и привяжите доступный канал заново.',
+      stage: 'binding',
+      details: {
+        stage: 'binding',
+        googleReason: 'channel_inactive',
+        googleMessage: `channel status: ${channel.status}`,
+        httpStatus: null,
+        responseHeaders: {},
+      },
+    });
+  }
 }
 
 async function buildReport(input: {
@@ -233,141 +595,217 @@ async function buildReport(input: {
   now: Date;
 }): Promise<ChannelAnalyticsReport> {
   const { resolved } = input;
+
+  // A stale or cross-account binding must fail with an explicit reason before
+  // any Analytics request is made. Never silently query another channel.
+  assertBindingIntegrity(resolved, input.projectSlug);
+
+  const scopeMissing = knownMissingAnalyticsScopes(resolved.connection);
+  const scopeHint =
+    scopeMissing.length > 0
+      ? `Активному Google-подключению не хватает scope: ${scopeMissing.join(', ')}.`
+      : null;
+
   const { accessToken, channel } = await loadChannelAccessToken(input.store, {
     ownerId: input.ownerId,
     channelRecordId: resolved.channel.id,
   });
 
+  if (channel.id !== resolved.channel.id || channel.channelId !== resolved.channel.channelId) {
+    throw new YouTubeError({
+      code: 'resource_not_found',
+      message:
+        'Загруженный access token относится к другому каналу, чем активная привязка проекта. ' +
+        'Перепривяжите канал и повторите запрос.',
+      stage: 'binding',
+      details: {
+        stage: 'binding',
+        googleReason: 'channel_record_mismatch',
+        httpStatus: null,
+        responseHeaders: {},
+      },
+    });
+  }
+
   const auth = { accessToken };
   const limitations: string[] = [];
   const dataApi: string[] = [];
   const analyticsApi: string[] = [];
-  const unavailable =
-    'YouTube Analytics не вернул метрику за этот период. Это не ноль — данные недоступны.';
+  const diagnostics: ChannelAnalyticsGroupDiagnostic[] = [];
+  const emptyMetricReason =
+    'YouTube Analytics вернул 0 строк или пустое значение за этот период; это не ноль.';
 
-  let resource: Awaited<ReturnType<typeof fetchChannelResource>> | null = null;
-  try {
-    resource = await fetchChannelResource(auth, channel.channelId);
-    dataApi.push('youtube.v3 channels.list');
-  } catch {
+  let resource = await loadChannelResource({
+    auth,
+    channel,
+    limitations,
+    dataApi,
+  });
+
+  if (resource && resource.id !== channel.channelId) {
     limitations.push(
-      'Публичные счётчики канала временно недоступны; приватная аналитика может работать.'
+      'Data API вернул другой channel id, чем активная привязка; публичные счётчики не использованы.'
     );
+    resource = null;
   }
 
-  let totals: Record<string, number | null> | null = null;
-  try {
-    const report = await runAnalyticsReport(auth, {
+  const totalsResult = await runMetricGroupWithFallback({
+    auth,
+    base: {
       channelId: channel.channelId,
       startDate: input.start,
       endDate: input.end,
-      metrics: CHANNEL_METRICS,
-    });
-    totals = report.totals;
-    analyticsApi.push('youtubeanalytics.v2 reports.query (channel totals)');
-  } catch (error) {
-    limitations.push(
-      error instanceof YouTubeError
-        ? error.message
-        : 'YouTube Analytics не вернул итоговый отчёт за период.'
-    );
+    },
+    metrics: CHANNEL_METRICS,
+    analyticsApi,
+    group: 'channel_totals',
+    label: 'Канальные итоги',
+    queryLabel: 'channel totals',
+  });
+  diagnostics.push(...totalsResult.diagnostics);
+
+  if (totalsResult.diagnostics.some((item) => item.status === 'empty')) {
+    limitations.push('YouTube Analytics вернул пустой отчёт за этот период/фильтр; это не ноль.');
   }
 
-  if (totals && Object.values(totals).every((value) => value === null)) {
-    limitations.push(
-      'YouTube Analytics вернул пустой отчёт за этот период/фильтр; это не ноль.'
-    );
+  for (const item of totalsResult.diagnostics) {
+    if (item.status === 'error' && item.message) {
+      limitations.push(`Канальные итоги: ${item.message}`);
+      if (scopeHint) limitations.push(scopeHint);
+    }
   }
+
+  const reasonFor = (key: YouTubeAnalyticsMetric): string => {
+    const failed = totalsResult.errors.get(key);
+    if (failed) {
+      return scopeHint ? `${describeError(failed)} ${scopeHint}` : describeError(failed);
+    }
+
+    return emptyMetricReason;
+  };
 
   const metrics: ChannelAnalyticsMetric[] = [
-    metric('views', 'Просмотры за период', analyticsMetricValue(totals, 'views'), 'count', unavailable),
+    metric(
+      'views',
+      'Просмотры за период',
+      analyticsMetricValue(totalsResult.totals, 'views'),
+      'count',
+      reasonFor('views')
+    ),
     metric(
       'estimatedMinutesWatched',
       'Минуты просмотра',
-      analyticsMetricValue(totals, 'estimatedMinutesWatched'),
+      analyticsMetricValue(totalsResult.totals, 'estimatedMinutesWatched'),
       'count',
-      unavailable
+      reasonFor('estimatedMinutesWatched')
     ),
     metric(
       'averageViewDuration',
       'Средняя длительность просмотра',
-      analyticsMetricValue(totals, 'averageViewDuration'),
+      analyticsMetricValue(totalsResult.totals, 'averageViewDuration'),
       'seconds',
-      unavailable
+      reasonFor('averageViewDuration')
     ),
     metric(
       'averageViewPercentage',
       'Средний процент просмотра',
-      analyticsMetricValue(totals, 'averageViewPercentage'),
+      analyticsMetricValue(totalsResult.totals, 'averageViewPercentage'),
       'percent',
-      unavailable
+      reasonFor('averageViewPercentage')
     ),
     metric(
       'subscribersGained',
       'Подписчики пришли',
-      analyticsMetricValue(totals, 'subscribersGained'),
+      analyticsMetricValue(totalsResult.totals, 'subscribersGained'),
       'count',
-      unavailable
+      reasonFor('subscribersGained')
     ),
     metric(
       'subscribersLost',
       'Подписчики ушли',
-      analyticsMetricValue(totals, 'subscribersLost'),
+      analyticsMetricValue(totalsResult.totals, 'subscribersLost'),
       'count',
-      unavailable
+      reasonFor('subscribersLost')
     ),
-    metric('likes', 'Лайки', analyticsMetricValue(totals, 'likes'), 'count', unavailable),
-    metric('comments', 'Комментарии', analyticsMetricValue(totals, 'comments'), 'count', unavailable),
-    metric('shares', 'Репосты', analyticsMetricValue(totals, 'shares'), 'count', unavailable),
+    metric(
+      'likes',
+      'Лайки',
+      analyticsMetricValue(totalsResult.totals, 'likes'),
+      'count',
+      reasonFor('likes')
+    ),
+    metric(
+      'comments',
+      'Комментарии',
+      analyticsMetricValue(totalsResult.totals, 'comments'),
+      'count',
+      reasonFor('comments')
+    ),
+    metric(
+      'shares',
+      'Репосты',
+      analyticsMetricValue(totalsResult.totals, 'shares'),
+      'count',
+      reasonFor('shares')
+    ),
   ];
 
-  const impressions: ChannelAnalyticsMetric[] = [];
-  try {
-    const report = await runAnalyticsReport(auth, {
+  const impressionMetrics: YouTubeAnalyticsMetric[] = [
+    'videoThumbnailImpressions',
+    'videoThumbnailImpressionsClickRate',
+  ];
+  const impressionResult = await runMetricGroupWithFallback({
+    auth,
+    base: {
       channelId: channel.channelId,
       startDate: input.start,
       endDate: input.end,
-      metrics: ['videoThumbnailImpressions', 'videoThumbnailImpressionsClickRate'],
-    });
-    analyticsApi.push('youtubeanalytics.v2 reports.query (impressions/CTR)');
-    impressions.push(
-      metric(
-        'videoThumbnailImpressions',
-        'Показы превью',
-        analyticsMetricValue(report.totals, 'videoThumbnailImpressions'),
-        'count',
-        unavailable
-      ),
-      metric(
-        'videoThumbnailImpressionsClickRate',
-        'CTR превью',
-        analyticsMetricValue(report.totals, 'videoThumbnailImpressionsClickRate'),
-        'percent',
-        unavailable
-      )
-    );
+    },
+    metrics: impressionMetrics,
+    analyticsApi,
+    group: 'impressions',
+    label: 'Показы и CTR',
+    queryLabel: 'impressions/CTR',
+  });
+  diagnostics.push(...impressionResult.diagnostics);
 
-    if (impressions.every((item) => !item.available)) {
-      limitations.push(
-        'Показы/CTR недоступны для этого канала или периода. Значения не подменены нулями.'
-      );
+  const impressionReasonFor = (key: YouTubeAnalyticsMetric): string => {
+    const failed = impressionResult.errors.get(key);
+    if (failed) {
+      return scopeHint ? `${describeError(failed)} ${scopeHint}` : describeError(failed);
     }
-  } catch (error) {
-    impressions.push(
-      metric('videoThumbnailImpressions', 'Показы превью', null, 'count', unavailable),
-      metric(
-        'videoThumbnailImpressionsClickRate',
-        'CTR превью',
-        null,
-        'percent',
-        unavailable
-      )
-    );
+
+    return emptyMetricReason;
+  };
+
+  const impressions: ChannelAnalyticsMetric[] = [
+    metric(
+      'videoThumbnailImpressions',
+      'Показы превью',
+      analyticsMetricValue(impressionResult.totals, 'videoThumbnailImpressions'),
+      'count',
+      impressionReasonFor('videoThumbnailImpressions')
+    ),
+    metric(
+      'videoThumbnailImpressionsClickRate',
+      'CTR превью',
+      analyticsMetricValue(impressionResult.totals, 'videoThumbnailImpressionsClickRate'),
+      'percent',
+      impressionReasonFor('videoThumbnailImpressionsClickRate')
+    ),
+  ];
+
+  if (impressions.every((item) => !item.available)) {
     limitations.push(
-      error instanceof YouTubeError
-        ? `Показы/CTR недоступны: ${error.message}`
-        : 'Показы/CTR недоступны для этого канала. Значения не подменены нулями.'
+      'Показы/CTR недоступны для этого канала или периода. Значения не подменены нулями.'
     );
+  }
+
+  for (const item of impressionResult.diagnostics) {
+    if (item.status === 'error' && item.message) {
+      limitations.push(`Показы/CTR: ${item.message}`);
+      if (scopeHint) limitations.push(scopeHint);
+    }
   }
 
   let topVideos: ChannelAnalyticsTopVideo[] = [];
@@ -382,7 +820,18 @@ async function buildReport(input: {
       maxResults: 25,
     });
     analyticsApi.push('youtubeanalytics.v2 reports.query (top videos)');
-    const ids = report.rows.map((row) => row.dimensions.video).filter(Boolean).slice(0, 50);
+    diagnostics.push(
+      diagnosticFromReport(report, 'top_videos', 'Топ видео', [...TOP_VIDEO_METRICS])
+    );
+
+    if (report.rows.length === 0) {
+      limitations.push('YouTube Analytics вернул 0 видео за выбранный период; это не ноль.');
+    }
+
+    const ids = report.rows
+      .map((row) => row.dimensions.video)
+      .filter(Boolean)
+      .slice(0, 50);
     const titles = new Map<string, string | null>();
 
     if (ids.length > 0) {
@@ -397,11 +846,9 @@ async function buildReport(input: {
 
     topVideos = mapTopVideos(report.rows, titles);
   } catch (error) {
-    limitations.push(
-      error instanceof YouTubeError
-        ? error.message
-        : 'YouTube Analytics не вернул топ видео за период.'
-    );
+    const reason = scopeHint ? `${describeError(error)} ${scopeHint}` : describeError(error);
+    diagnostics.push(diagnosticFromError(error, 'top_videos', 'Топ видео', [...TOP_VIDEO_METRICS]));
+    limitations.push(`Топ видео недоступны: ${reason}`);
   }
 
   let series: ChannelAnalyticsSeriesPoint[] = [];
@@ -416,6 +863,12 @@ async function buildReport(input: {
       maxResults: 400,
     });
     analyticsApi.push('youtubeanalytics.v2 reports.query (daily series)');
+    diagnostics.push(
+      diagnosticFromReport(report, 'daily_series', 'Дневная динамика', [
+        'views',
+        'estimatedMinutesWatched',
+      ])
+    );
     series = report.rows
       .filter((row) => Boolean(row.date))
       .map((row) => ({
@@ -423,12 +876,19 @@ async function buildReport(input: {
         views: analyticsMetricValue(row.metrics, 'views'),
         watchMinutes: analyticsMetricValue(row.metrics, 'estimatedMinutesWatched'),
       }));
+
+    if (series.length === 0) {
+      limitations.push('Дневная динамика: API вернул 0 строк; это не ноль.');
+    }
   } catch (error) {
-    limitations.push(
-      error instanceof YouTubeError
-        ? error.message
-        : 'Дневная динамика недоступна за этот период.'
+    const reason = scopeHint ? `${describeError(error)} ${scopeHint}` : describeError(error);
+    diagnostics.push(
+      diagnosticFromError(error, 'daily_series', 'Дневная динамика', [
+        'views',
+        'estimatedMinutesWatched',
+      ])
     );
+    limitations.push(`Дневная динамика недоступна: ${reason}`);
   }
 
   limitations.push(
@@ -459,9 +919,10 @@ async function buildReport(input: {
       dataApi: Array.from(new Set(dataApi)),
       analyticsApi: Array.from(new Set(analyticsApi)),
       quotaStrategy:
-        'Project binding checked first; one channel per report; max 4 Analytics queries; in-process TTL cache; fresh=1 bypasses cache.',
+        'Project binding and channel id checked first; one channel per report; totals, impressions/CTR, top-video and daily-series groups are independent; a 400 invalid-metric group is split only to keep compatible metrics; in-process TTL cache; fresh=1 bypasses cache.',
     },
-    limitations: Array.from(new Set(limitations)).slice(0, 8),
+    diagnostics,
+    limitations: Array.from(new Set(limitations)).slice(0, 12),
   };
 }
 
