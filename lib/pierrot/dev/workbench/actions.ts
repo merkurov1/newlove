@@ -17,6 +17,7 @@ import {
   readQueuedTasksForDispatch,
   reserveTaskForActionsDispatch,
 } from './store';
+import { sortQueueFifo } from './queueOrder';
 import type { DevWorkbenchTask } from './types';
 
 assertServerOnly('lib/pierrot/dev/workbench/actions');
@@ -98,6 +99,85 @@ function skipped(
     requestedAt: null,
     ...extra,
   };
+}
+
+type ReservationRefusal = {
+  reservationCode: string;
+  code: string;
+  reason: string;
+  detail: Record<string, unknown>;
+};
+
+const RESERVATION_REFUSAL_CODES: Record<string, { code: string; reason: string }> = {
+  NOT_QUEUE_HEAD: {
+    code: 'ACTIONS_DISPATCH_NOT_QUEUE_HEAD',
+    reason:
+      'The selected task is not the FIFO queue head; an earlier queue_position task is still waiting. No dispatch was requested and the existing marker was not treated as an already-requested dispatch.',
+  },
+  ALREADY_REQUESTED: {
+    code: 'ACTIONS_DISPATCH_ALREADY_REQUESTED',
+    reason:
+      'A dispatch reservation already exists for this task; the duplicate launch was prevented.',
+  },
+  RESERVATION_CHANGED: {
+    code: 'ACTIONS_DISPATCH_RESERVATION_CHANGED',
+    reason:
+      'The dispatch reservation changed after it was read; this caller no longer owns that revision.',
+  },
+  RESERVATION_MISSING: {
+    code: 'ACTIONS_DISPATCH_RESERVATION_MISSING',
+    reason: 'The expected dispatch reservation is missing; the task was not dispatched again.',
+  },
+  ACTIVE_ATTEMPT: {
+    code: 'ACTIONS_DISPATCH_ACTIVE_ATTEMPT',
+    reason: 'An execution attempt is already active; no additional dispatch was requested.',
+  },
+  RETRY_EXHAUSTED: {
+    code: 'ACTIONS_DISPATCH_RETRY_EXHAUSTED',
+    reason: 'All bounded dispatch attempts were used; an explicit owner retry is required.',
+  },
+  TASK_NOT_QUEUED: {
+    code: 'ACTIONS_RETRY_NOT_QUEUED',
+    reason: 'The task is no longer queued; no dispatch was requested.',
+  },
+  TASK_NOT_FOUND: {
+    code: 'DEV_TASK_NOT_FOUND',
+    reason: 'The task no longer exists; no dispatch was requested.',
+  },
+};
+
+/**
+ * Recognise the reservation RPC's deterministic refusal without importing the
+ * store class at runtime (the store module is mocked in several tests).
+ */
+function reservationRefusal(caught: unknown): ReservationRefusal | null {
+  if (!caught || typeof caught !== 'object') return null;
+  const record = caught as {
+    name?: unknown;
+    code?: unknown;
+    detail?: unknown;
+    message?: unknown;
+  };
+  if (record.name !== 'ActionsDispatchReservationError') return null;
+  const reservationCode = typeof record.code === 'string' ? record.code : '';
+  if (!reservationCode) return null;
+  const detail =
+    record.detail && typeof record.detail === 'object'
+      ? (record.detail as Record<string, unknown>)
+      : {};
+  const mapped = RESERVATION_REFUSAL_CODES[reservationCode] || {
+    code: 'ACTIONS_DISPATCH_RESERVATION_REFUSED',
+    reason:
+      typeof record.message === 'string'
+        ? record.message
+        : 'The database refused the dispatch reservation.',
+  };
+  const headTaskId = typeof detail.head_task_id === 'string' ? detail.head_task_id : null;
+  const reason =
+    reservationCode === 'NOT_QUEUE_HEAD' && headTaskId
+      ? `${mapped.reason} Current FIFO head: ${headTaskId}.`
+      : mapped.reason;
+  return { reservationCode, code: mapped.code, reason, detail };
 }
 
 function retryDelayMs(attempts: number): number {
@@ -233,6 +313,29 @@ export async function dispatchTaskToActions(input: {
       maxAttempts: ACTIONS_DISPATCH_MAX_ATTEMPTS,
     });
   } catch (caught) {
+    const refusal = reservationRefusal(caught);
+    if (refusal) {
+      await appendEvent({
+        taskId: task.id,
+        type: 'task.actions_dispatch_refused',
+        level: refusal.reservationCode === 'NOT_QUEUE_HEAD' ? 'warn' : 'info',
+        message: `GitHub Actions dispatch was refused for task ${task.id}: ${refusal.reason}`,
+        payload: {
+          source: input.source,
+          code: refusal.code,
+          reservationCode: refusal.reservationCode,
+          detail: refusal.detail,
+          correlationId,
+        },
+        dedupeKey: `actions-dispatch-refused:${task.id}:${refusal.code}:${Math.floor(
+          Date.now() / 60_000
+        )}`,
+      }).catch(() => {});
+      return skipped(task.id, refusal.code, refusal.reason, task.repository, {
+        state: refusal.reservationCode,
+      });
+    }
+
     const message =
       caught instanceof Error ? caught.message.slice(0, 800) : 'The dispatch reservation failed.';
     await patchTask(task.id, {
@@ -965,7 +1068,7 @@ export async function dispatchNextQueuedTask(input: {
     }).catch(() => {});
     throw new ActionsDispatchError('QUEUE_READ_FAILED', listing.error, 503);
   }
-  let tasks = listing.tasks;
+  let tasks = sortQueueFifo(listing.tasks);
 
   // An approved standalone task is executable even if it predates the explicit
   // batch flow. When the queue is empty, promote it first so Admin/Cron never
@@ -979,7 +1082,7 @@ export async function dispatchNextQueuedTask(input: {
       if (refreshed.error) {
         throw new ActionsDispatchError('QUEUE_READ_FAILED', refreshed.error, 503);
       }
-      tasks = refreshed.tasks;
+      tasks = sortQueueFifo(refreshed.tasks);
     }
   }
 

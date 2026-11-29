@@ -9,6 +9,7 @@ import {
   truncateText,
 } from './state';
 import { estimateTaskCost } from './costs';
+import { sortQueueFifo } from './queueOrder';
 import { hasVerifiableAcceptanceCriteria } from '../acceptanceCriteria';
 import type {
   DevAttempt,
@@ -700,17 +701,19 @@ export async function listTaskRows(input: {
     if (input.statuses?.length) query = query.in('status', input.statuses);
     if (input.orderByQueue) {
       query = query
-        .order('priority', { ascending: false })
         .order('queue_position', { ascending: true, nullsFirst: false })
-        .order('queued_at', { ascending: true, nullsFirst: true });
+        .order('queued_at', { ascending: true, nullsFirst: true })
+        .order('created_at', { ascending: true, nullsFirst: false })
+        .order('id', { ascending: true, nullsFirst: false });
     } else {
       query = query.order('updated_at', { ascending: false });
     }
     const { data, error } = await query;
     if (error) return [];
-    return (Array.isArray(data) ? data : []).map((row) =>
+    const rows = (Array.isArray(data) ? data : []).map((row) =>
       mapTaskRow(row as unknown as Record<string, unknown>)
     );
+    return input.orderByQueue ? sortQueueFifo(rows) : rows;
   } catch {
     return [];
   }
@@ -812,9 +815,10 @@ export async function readQueuedTasksForDispatch(limit = 10): Promise<QueuedDisp
       .select(await taskColumns())
       .eq('status', 'queued')
       .is('blocked_reason', null)
-      .order('priority', { ascending: false })
       .order('queue_position', { ascending: true, nullsFirst: false })
       .order('queued_at', { ascending: true, nullsFirst: true })
+      .order('created_at', { ascending: true, nullsFirst: false })
+      .order('id', { ascending: true, nullsFirst: false })
       .limit(Math.min(Math.max(limit, 1), 20));
     if (error) {
       return {
@@ -827,8 +831,9 @@ export async function readQueuedTasksForDispatch(limit = 10): Promise<QueuedDisp
     if (!Array.isArray(data)) {
       return { tasks: [], error: 'QUEUE_READ_FAILED: The queued task page was not an array.' };
     }
+    const tasks = data.map((row) => mapTaskRow(row as unknown as Record<string, unknown>));
     return {
-      tasks: data.map((row) => mapTaskRow(row as unknown as Record<string, unknown>)),
+      tasks: sortQueueFifo(tasks),
       error: null,
     };
   } catch (error) {
@@ -853,6 +858,34 @@ export async function listQueuedTasksForDispatch(limit = 10): Promise<DevWorkben
   return (await readQueuedTasksForDispatch(limit)).tasks;
 }
 
+export type ActionsDispatchReservationRefusalCode =
+  | 'TASK_NOT_FOUND'
+  | 'TASK_NOT_QUEUED'
+  | 'RESERVATION_MISSING'
+  | 'ALREADY_REQUESTED'
+  | 'RESERVATION_CHANGED'
+  | 'ACTIVE_ATTEMPT'
+  | 'RETRY_EXHAUSTED'
+  | 'NOT_QUEUE_HEAD';
+
+/**
+ * A deterministic refusal from the reservation RPC. It is not a transport
+ * failure: the database answered, and the caller must map the code to a
+ * user-facing dispatch result (for example NOT_QUEUE_HEAD is not an
+ * already-requested dispatch and must never be reported as one).
+ */
+export class ActionsDispatchReservationError extends Error {
+  readonly code: ActionsDispatchReservationRefusalCode | string;
+  readonly detail: Record<string, unknown>;
+
+  constructor(code: string, detail: Record<string, unknown> = {}) {
+    super(`Actions dispatch reservation refused: ${code}`);
+    this.name = 'ActionsDispatchReservationError';
+    this.code = code;
+    this.detail = detail;
+  }
+}
+
 /**
  * Atomically reserve (or safely renew) a queued task for one Actions dispatch.
  *
@@ -861,6 +894,11 @@ export async function listQueuedTasksForDispatch(limit = 10): Promise<DevWorkben
  * marker so only the dispatcher that saw that exact reservation can renew it.
  * The database also refuses while any attempt is active, preserving the global
  * single-active-attempt guarantee.
+ *
+ * A first request is additionally refused unless the task is the FIFO queue
+ * head. The reservation raises `ActionsDispatchReservationError` with the real
+ * database code so callers can distinguish NOT_QUEUE_HEAD from an existing
+ * dispatch marker. `null` remains the legacy failure shape for narrow doubles.
  */
 export async function reserveTaskForActionsDispatch(
   taskId: string,
@@ -879,9 +917,31 @@ export async function reserveTaskForActionsDispatch(
       p_max_attempts: Math.min(Math.max(Math.trunc(options.maxAttempts || 5), 1), 20),
       p_expected_requested_at: options.expectedRequestedAt || null,
     });
-    if (error || !data || typeof data !== 'object') return null;
-    const record = data as { ok?: boolean; task?: Record<string, unknown> };
-    if (record.ok !== true || !record.task) return null;
+    if (error) {
+      throw new Error(
+        `pierrot_dev_reserve_actions_dispatch failed: ${String(
+          error.message || error.code || 'unknown error'
+        ).slice(0, 500)}`
+      );
+    }
+    if (!data || typeof data !== 'object') {
+      throw new Error('pierrot_dev_reserve_actions_dispatch returned an invalid response.');
+    }
+    const record = data as {
+      ok?: boolean;
+      code?: string;
+      task?: Record<string, unknown>;
+      [key: string]: unknown;
+    };
+    if (record.ok !== true) {
+      throw new ActionsDispatchReservationError(
+        String(record.code || 'RESERVATION_REFUSED'),
+        record as Record<string, unknown>
+      );
+    }
+    if (!record.task) {
+      throw new Error('pierrot_dev_reserve_actions_dispatch succeeded without a task.');
+    }
     return mapTaskRow(record.task);
   }
 
@@ -1722,8 +1782,7 @@ export async function startBatch(userId: string, batchId: string): Promise<Start
     .map((task) => ({
       id: String(task.id),
       title: truncateText(task.title, 200) || 'Задача',
-      reason:
-        'Add at least one measurable acceptance criterion before this batch can be started.',
+      reason: 'Add at least one measurable acceptance criterion before this batch can be started.',
     }));
   if (missingCriteria.length > 0) {
     return {
