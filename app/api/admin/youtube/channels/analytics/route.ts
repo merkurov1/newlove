@@ -76,17 +76,22 @@ export async function GET(request: Request) {
       const status =
         error.code === 'not_connected' || error.code === 'needs_reauthorization'
           ? 409
-          : error.code === 'invalid_request'
-            ? 400
-            : error.code === 'not_configured'
-              ? 503
-              : 502;
+          : error.code === 'resource_not_found'
+            ? 404
+            : error.code === 'invalid_request'
+              ? 400
+              : error.code === 'not_configured'
+                ? 503
+                : 502;
 
       return json(
         {
           error: error.code,
           message: error.message,
           requiredScopes: error.requiredScopes,
+          // Token-free upstream diagnostics: HTTP status, Google reason and
+          // message, stage and allowlisted response headers only.
+          diagnostics: error.details,
         },
         status
       );

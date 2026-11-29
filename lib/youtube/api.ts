@@ -13,12 +13,27 @@ export type YouTubeAuth = {
 
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
+type SafeResponseMeta = {
+  httpStatus: number;
+  responseHeaders: Record<string, string>;
+};
+
 type RequestOptions = {
   fetchImpl?: FetchLike;
   retries?: number;
   timeoutMs?: number;
   stage?: string;
+  onResponse?: (meta: SafeResponseMeta) => void;
 };
+
+/** Response headers safe to show an owner. Never includes cookies or tokens. */
+const SAFE_RESPONSE_HEADERS = [
+  'content-type',
+  'content-length',
+  'date',
+  'retry-after',
+  'x-goog-request-id',
+] as const;
 
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const VIDEO_ID_PATTERN = /^[A-Za-z0-9_-]{6,20}$/;
@@ -70,10 +85,19 @@ export type YouTubeAnalyticsRow = {
   metrics: Record<string, number | null>;
 };
 
+export type AnalyticsResponseDiagnostics = {
+  httpStatus: number;
+  stage: string;
+  responseHeaders: Record<string, string>;
+  rowCount: number;
+  columnHeaders: string[];
+};
+
 export type ParsedAnalyticsReport = {
   headers: string[];
   rows: YouTubeAnalyticsRow[];
   totals: Record<string, number | null>;
+  diagnostics?: AnalyticsResponseDiagnostics;
 };
 
 function assertDate(value: string, label: string): string {
@@ -316,10 +340,46 @@ function safeJson(body: string | null): Record<string, unknown> | null {
   }
 }
 
+/**
+ * Removes token-shaped values and email addresses from an upstream message
+ * before it is stored in diagnostics. The message is also length-bounded so a
+ * malformed response cannot bloat a report or a log line.
+ */
+export function redactYouTubeDiagnostic(value: unknown, maxLength = 500): string | null {
+  if (typeof value !== 'string' || !value.trim()) return null;
+
+  return value
+    .replace(/Bearer\s+[A-Za-z0-9._~+/-]+=*/gi, 'Bearer [redacted]')
+    .replace(/\b(?:ya29|1\/)[A-Za-z0-9._-]{10,}/g, '[redacted-token]')
+    .replace(
+      /\b(access_token|refresh_token|id_token|client_secret|code)=([^&\s]+)/gi,
+      '$1=[redacted]'
+    )
+    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[redacted-email]')
+    .slice(0, maxLength);
+}
+
+export function safeResponseHeaders(headers: Headers): Record<string, string> {
+  const safe: Record<string, string> = {};
+
+  for (const name of SAFE_RESPONSE_HEADERS) {
+    const value = headers.get(name);
+    if (!value) continue;
+
+    const redacted = redactYouTubeDiagnostic(value, 240);
+    if (redacted) safe[name] = redacted;
+  }
+
+  return safe;
+}
+
 export function classifyYouTubeFailure(
   status: number,
   body: string | null
-): Pick<YouTubeError, 'code' | 'message' | 'retryable'> {
+): Pick<YouTubeError, 'code' | 'message' | 'retryable'> & {
+  googleReason: string | null;
+  googleMessage: string | null;
+} {
   const parsed = safeJson(body);
   const errorValue = parsed?.error;
   const errorObject =
@@ -330,96 +390,91 @@ export function classifyYouTubeFailure(
   // `error.details[].reason`. Both must reach the quota/permission classifier.
   const details = Array.isArray(errorObject?.details) ? errorObject.details : [];
   const errors = Array.isArray(errorObject?.errors) ? errorObject.errors : [];
-  const reasons = [...details, ...errors]
+  const rawReasons = [...details, ...errors]
     .map((detail) =>
       detail && typeof detail === 'object'
-        ? String((detail as Record<string, unknown>).reason || '').toLowerCase()
+        ? String((detail as Record<string, unknown>).reason || '')
         : ''
     )
     .filter(Boolean);
-  const message = (
+  const reasons = rawReasons.map((reason) => reason.toLowerCase());
+  const rawMessage =
     (errorObject && typeof errorObject.message === 'string' && errorObject.message) ||
     (typeof errorValue === 'string' && errorValue) ||
-    ''
-  ).toLowerCase();
+    '';
+  const message = rawMessage.toLowerCase();
   const probe = `${reasons.join(' ')} ${message}`;
+  const googleReason = redactYouTubeDiagnostic(rawReasons[0] ?? null, 120);
+  const googleMessage = redactYouTubeDiagnostic(rawMessage);
+
+  let failure: Pick<YouTubeError, 'code' | 'message' | 'retryable'>;
 
   if (status === 401) {
-    return {
+    failure = {
       code: 'needs_reauthorization',
       message: 'YouTube authorization expired or was revoked. Reconnect the channel.',
       retryable: false,
     };
-  }
-
-  if (status === 403 && /quota|dailylimit|rateLimitExceeded/i.test(probe)) {
-    return {
+  } else if (status === 403 && /quota|dailylimit|rateLimitExceeded/i.test(probe)) {
+    failure = {
       code: /ratelimit|rateLimitExceeded/i.test(probe) ? 'rate_limited' : 'quota_exceeded',
       message: /ratelimit|rateLimitExceeded/i.test(probe)
         ? 'YouTube rate limit reached. Try again later or with a narrower date range.'
         : 'YouTube Analytics/Data API quota is exhausted. Try again after the quota resets.',
       retryable: /ratelimit|rateLimitExceeded/i.test(probe),
     };
-  }
-
-  if (status === 403) {
+  } else if (status === 403) {
     if (
       /accessnotconfigured|service_disabled|api_not_enabled|has not been used|is disabled/i.test(
         probe
       )
     ) {
-      return {
+      failure = {
         code: 'api_not_enabled',
         message: 'The required YouTube API is not enabled for this Google Cloud project.',
         retryable: false,
       };
+    } else {
+      failure = {
+        code: 'insufficient_permissions',
+        message:
+          'The Google account does not grant the required YouTube read-only access to this channel.',
+        retryable: false,
+      };
     }
-
-    return {
-      code: 'insufficient_permissions',
-      message:
-        'The Google account does not grant the required YouTube read-only access to this channel.',
-      retryable: false,
-    };
-  }
-
-  if (status === 404) {
-    return {
+  } else if (status === 404) {
+    failure = {
       code: 'resource_not_found',
       message: 'The requested YouTube channel or video was not found or is not accessible.',
       retryable: false,
     };
-  }
-
-  if (status === 429) {
-    return {
+  } else if (status === 429) {
+    failure = {
       code: 'rate_limited',
       message: 'YouTube rate limit reached. Try again later.',
       retryable: true,
     };
-  }
-
-  if (status === 400) {
-    return {
+  } else if (status === 400) {
+    failure = {
       code: 'invalid_request',
       message: 'YouTube rejected the report parameters.',
       retryable: false,
     };
-  }
-
-  if (status >= 500) {
-    return {
+  } else if (status >= 500) {
+    failure = {
       code: 'upstream_error',
       message: 'YouTube returned a temporary server error.',
       retryable: true,
     };
+  } else {
+    failure = {
+      code: 'request_failed',
+      message: `YouTube returned HTTP ${status}.`,
+      retryable: false,
+    };
   }
 
-  return {
-    code: 'request_failed',
-    message: `YouTube returned HTTP ${status}.`,
-    retryable: false,
-  };
+  return { ...failure, googleReason, googleMessage };
 }
 
 async function requestJson<T>(
@@ -438,8 +493,10 @@ async function requestJson<T>(
     try {
       const response = await fetchImpl(url, { ...init, signal: controller.signal });
       clearTimeout(timer);
+      const responseHeaders = safeResponseHeaders(response.headers);
 
       if (response.ok) {
+        options.onResponse?.({ httpStatus: response.status, responseHeaders });
         return (await response.json()) as T;
       }
 
@@ -447,9 +504,18 @@ async function requestJson<T>(
       const failure = classifyYouTubeFailure(response.status, body);
 
       lastError = new YouTubeError({
-        ...failure,
+        code: failure.code,
+        message: failure.message,
+        retryable: failure.retryable,
         status: response.status,
         stage: options.stage ?? null,
+        details: {
+          httpStatus: response.status,
+          stage: options.stage ?? null,
+          googleReason: failure.googleReason,
+          googleMessage: failure.googleMessage,
+          responseHeaders,
+        },
       });
 
       if (!failure.retryable || attempt === retries) throw lastError;
@@ -472,6 +538,13 @@ async function requestJson<T>(
           : 'YouTube API could not be reached.',
         retryable: true,
         stage: options.stage ?? null,
+        details: {
+          httpStatus: null,
+          stage: options.stage ?? null,
+          googleReason: aborted ? 'timeout' : 'network_error',
+          googleMessage: null,
+          responseHeaders: {},
+        },
       });
 
       if (attempt === retries) throw lastError;
@@ -513,13 +586,32 @@ export async function runAnalyticsReport(
 
   const params = buildAnalyticsQuery(query);
   const url = `${YOUTUBE_ANALYTICS_API}/reports?${params.toString()}`;
+  const stage = options.stage ?? 'analytics.reports';
+  const responseMeta: { value: SafeResponseMeta | null } = { value: null };
   const raw = await requestJson<unknown>(
     url,
     { method: 'GET', headers: authHeaders(auth), cache: 'no-store' },
-    { ...options, stage: options.stage ?? 'analytics.reports' }
+    {
+      ...options,
+      stage,
+      onResponse: (meta) => {
+        responseMeta.value = meta;
+        options.onResponse?.(meta);
+      },
+    }
   );
+  const parsed = parseAnalyticsReport(raw);
 
-  return parseAnalyticsReport(raw);
+  return {
+    ...parsed,
+    diagnostics: {
+      httpStatus: responseMeta.value?.httpStatus ?? 200,
+      stage,
+      responseHeaders: responseMeta.value?.responseHeaders ?? {},
+      rowCount: parsed.rows.length,
+      columnHeaders: parsed.headers,
+    },
+  };
 }
 
 export type YouTubeChannelResource = {

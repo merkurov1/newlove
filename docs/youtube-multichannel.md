@@ -116,10 +116,22 @@ the sealed token, marks channels disconnected and deactivates bindings.
 - Resolves the project binding first, then loads that channel's token.
 - Channel totals: views, watch minutes, average view duration/percentage,
   subscribers gained/lost, likes, comments, shares.
+- Channel totals are requested as one group. A `400` that rejects an
+  incompatible metric is split into smaller compatible groups so one bad metric
+  cannot hide the rest; permission/quota errors are not split.
 - Impressions and CTR are queried separately. If the channel/period/API does
   not support them, values stay `null` with an explicit reason — never `0`.
 - Top videos (25) and a daily series come from bounded Analytics queries.
-- At most four Analytics queries and one Data API title lookup per report.
+- One Data API title lookup per report; the number of Analytics queries depends
+  on whether a metric group needs a compatibility fallback.
+- Every response includes token-free `diagnostics` per group: status, HTTP
+  status, Google reason/message, stage, row count, column headers and an
+  allowlisted set of response headers. Tokens, cookies, ciphertext and account
+  emails are never included.
+- The stored connection must expose `yt-analytics.readonly`; if it does not,
+  the report keeps every metric `null` and names the missing scope. A stale
+  binding (`channel_record_id` / `channel_id` / `connection_id` mismatch) fails
+  closed instead of querying another channel.
 - In-process cache keyed by owner, project, active binding, channel record,
   connection and period. Rebinding a project therefore cannot serve another
   channel's cached report. Default TTL 300 seconds
@@ -274,6 +286,21 @@ The equivalent owner-only HTTP state is
 `GET /api/admin/youtube/channels?project=art-engine`. It returns
 `hasRefreshToken: true|false` per connection and never returns token values,
 cookies or OAuth state.
+
+For a fresh analytics response, use the owner-only smoke script. It prints
+metric values, per-group HTTP/Google diagnostics and row counts only; the admin
+session is read from an environment variable and never printed:
+
+```bash
+YOUTUBE_ANALYTICS_SMOKE_BEARER="<admin session>" \
+  node scripts/youtube/smoke-analytics-production.mjs
+node scripts/youtube/smoke-analytics-production.mjs --self-test
+```
+
+The smoke check accepts either real base metric values or a precise totals API
+error (HTTP status/Google reason). It fails if an unavailable metric is rendered
+as `0`, if the impressions group has no independent diagnostic, or if any token,
+cookie or ciphertext field appears in the response.
 
 ## Manual acceptance sequence (production, no metadata writes)
 

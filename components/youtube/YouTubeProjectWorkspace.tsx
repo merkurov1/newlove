@@ -119,6 +119,20 @@ type AnalyticsReport = {
   cacheTtlSeconds?: number;
   reportingDelayDays?: number;
   provenance?: { dataApi: string[]; analyticsApi: string[]; quotaStrategy: string };
+  diagnostics?: Array<{
+    group: string;
+    label: string;
+    status: string;
+    metrics: string[];
+    httpStatus: number | null;
+    googleReason: string | null;
+    googleMessage: string | null;
+    stage: string | null;
+    rowCount: number | null;
+    columnHeaders: string[];
+    responseHeaders: Record<string, string>;
+    message: string | null;
+  }>;
   limitations?: string[];
 };
 
@@ -1521,6 +1535,27 @@ export default function YouTubeProjectWorkspace({
                     <li key={limitation}>{limitation}</li>
                   ))}
                 </ul>
+
+                {(analytics.diagnostics ?? []).length > 0 && (
+                  <>
+                    <h4>Диагностика запросов Analytics</h4>
+                    <ul>
+                      {(analytics.diagnostics ?? []).map((item, index) => (
+                        <li key={`${item.group}-${index}`}>
+                          {item.label}: {item.status}
+                          {item.httpStatus ? ` · HTTP ${item.httpStatus}` : ''}
+                          {item.googleReason ? ` · Google: ${item.googleReason}` : ''}
+                          {item.stage ? ` · этап: ${item.stage}` : ''}
+                          {item.rowCount !== null ? ` · строк: ${item.rowCount}` : ''}
+                          {item.columnHeaders.length > 0
+                            ? ` · колонки: ${item.columnHeaders.join(', ')}`
+                            : ''}
+                          {item.message ? ` · ${item.message}` : ''}
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                )}
               </details>
             </>
           )}

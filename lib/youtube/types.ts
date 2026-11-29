@@ -27,12 +27,30 @@ export type YouTubeErrorCode =
   | 'request_failed'
   | 'unsupported_combination';
 
+/**
+ * Safe, token-free diagnostics for an upstream YouTube response.
+ *
+ * Only an allowlist of response headers is stored. The Google error message is
+ * redacted before it reaches this object, so it can be shown to the owner and
+ * returned by the admin API without exposing credentials or personal data.
+ */
+export type YouTubeErrorDetails = {
+  httpStatus?: number | null;
+  stage?: string | null;
+  googleReason?: string | null;
+  googleMessage?: string | null;
+  responseHeaders?: Record<string, string>;
+  rowCount?: number | null;
+  columnHeaders?: string[];
+};
+
 export class YouTubeError extends Error {
   code: YouTubeErrorCode;
   status: number | null;
   retryable: boolean;
   requiredScopes: string[];
   stage: string | null;
+  details: YouTubeErrorDetails;
 
   constructor(input: {
     code: YouTubeErrorCode;
@@ -41,6 +59,7 @@ export class YouTubeError extends Error {
     retryable?: boolean;
     requiredScopes?: string[];
     stage?: string | null;
+    details?: YouTubeErrorDetails;
   }) {
     super(input.message);
     this.name = 'YouTubeError';
@@ -49,6 +68,7 @@ export class YouTubeError extends Error {
     this.retryable = input.retryable ?? false;
     this.requiredScopes = input.requiredScopes ?? [];
     this.stage = input.stage ?? null;
+    this.details = input.details ?? {};
   }
 }
 
