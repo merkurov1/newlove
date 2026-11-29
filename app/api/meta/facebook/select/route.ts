@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import {
   decryptFacebookPageSelection,
   FACEBOOK_OAUTH_PAGES_COOKIE,
+  inspectFacebookToken,
   missingFacebookScopes,
   readFacebookOAuthConfig,
   verifyFacebookPageAccess,
@@ -130,6 +131,34 @@ export async function POST(request: NextRequest) {
     });
   }
 
+  const inspection = await inspectFacebookToken({
+    config,
+    token: selectedPage.accessToken,
+  });
+
+  if (inspection.ok && !inspection.inspection.valid) {
+    return redirectToAnalytics(request, {
+      facebook: 'error',
+      reason: 'page_token_invalid',
+    });
+  }
+
+  if (
+    inspection.ok &&
+    inspection.inspection.type &&
+    inspection.inspection.type.toUpperCase() !== 'PAGE'
+  ) {
+    return redirectToAnalytics(request, {
+      facebook: 'error',
+      reason: 'page_token_invalid',
+    });
+  }
+
+  const pageTokenExpiresAt =
+    inspection.ok && inspection.inspection.expiresAt
+      ? new Date(inspection.inspection.expiresAt * 1000).toISOString()
+      : null;
+
   try {
     await saveFacebookPageConnection(store, {
       pageId: access.id,
@@ -139,6 +168,9 @@ export async function POST(request: NextRequest) {
       tasks: access.tasks,
       permissions: selection.permissions,
       userId: selection.userId,
+      pageTokenExpiresAt,
+      pageTokenExpiryKnown: inspection.ok && inspection.inspection.expiryKnown,
+      pageTokenExpirySource: inspection.ok ? 'debug_token' : 'long_lived_user_token',
       connectedBy: adminId,
     });
   } catch {

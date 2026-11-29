@@ -46,6 +46,9 @@ export type FacebookConnectionState = {
   externalMeta: Record<string, unknown> | null;
   tokenExpiresAt: string | null;
   tokenExpiryKnown: boolean;
+  tokenExpirySource: string | null;
+  metaUserId: string | null;
+  metaUserName: string | null;
   storageAvailable: boolean;
   storageError: string | null;
 };
@@ -177,6 +180,9 @@ export async function loadFacebookConnectionState(
       externalMeta: null,
       tokenExpiresAt: null,
       tokenExpiryKnown: false,
+      tokenExpirySource: null,
+      metaUserId: null,
+      metaUserName: null,
       storageAvailable: false,
       storageError: null,
     };
@@ -201,7 +207,14 @@ export async function loadFacebookConnectionState(
   const hasExpiryKey = Boolean(
     externalMeta && Object.prototype.hasOwnProperty.call(externalMeta, 'token_expires_at')
   );
+  const tokenExpiryKnown =
+    typeof externalMeta?.token_expiry_known === 'boolean'
+      ? externalMeta.token_expiry_known
+      : hasExpiryKey;
   const tokenExpiresAt = hasExpiryKey ? readString(externalMeta?.token_expires_at) : null;
+  const tokenExpirySource = readString(externalMeta?.token_expiry_source);
+  const metaUserId = readString(externalMeta?.user_id);
+  const metaUserName = readString(externalMeta?.user_name);
 
   if (connection && connection.status === 'disabled') {
     return {
@@ -216,7 +229,10 @@ export async function loadFacebookConnectionState(
       lastErrorMessage: connection.last_error_message,
       externalMeta,
       tokenExpiresAt,
-      tokenExpiryKnown: hasExpiryKey,
+      tokenExpiryKnown,
+      tokenExpirySource,
+      metaUserId,
+      metaUserName,
       storageAvailable: !storageError,
       storageError,
     };
@@ -235,7 +251,10 @@ export async function loadFacebookConnectionState(
       lastErrorMessage: connection?.last_error_message ?? null,
       externalMeta,
       tokenExpiresAt,
-      tokenExpiryKnown: hasExpiryKey,
+      tokenExpiryKnown,
+      tokenExpirySource,
+      metaUserId,
+      metaUserName,
       storageAvailable: !storageError,
       storageError,
     };
@@ -259,7 +278,10 @@ export async function loadFacebookConnectionState(
       lastErrorMessage: connection.last_error_message,
       externalMeta,
       tokenExpiresAt,
-      tokenExpiryKnown: hasExpiryKey,
+      tokenExpiryKnown,
+      tokenExpirySource,
+      metaUserId,
+      metaUserName,
       storageAvailable: !storageError,
       storageError,
     };
@@ -278,9 +300,25 @@ export async function loadFacebookConnectionState(
     externalMeta: null,
     tokenExpiresAt: null,
     tokenExpiryKnown: false,
+    tokenExpirySource: null,
+    metaUserId: null,
+    metaUserName: null,
     storageAvailable: !storageError,
     storageError,
   };
+}
+
+/**
+ * `analytics_connections.connected_by` is a uuid column. Some administrator
+ * credentials (ADMIN_API_SECRET, Telegram Mini App) use a non-uuid identity,
+ * which must not turn a successful Meta connection into a storage failure.
+ */
+function asUuid(value: string | null | undefined): string | null {
+  if (!value) return null;
+
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)
+    ? value
+    : null;
 }
 
 export async function saveFacebookPageConnection(
@@ -293,7 +331,11 @@ export async function saveFacebookPageConnection(
     tasks?: string[];
     permissions?: string[];
     userId?: string | null;
+    userName?: string | null;
     userTokenExpiresAt?: string | null;
+    pageTokenExpiresAt?: string | null;
+    pageTokenExpiryKnown?: boolean;
+    pageTokenExpirySource?: string | null;
     connectedBy?: string | null;
     now?: Date;
   }
@@ -307,6 +349,7 @@ export async function saveFacebookPageConnection(
   const now = input.now ?? new Date();
   const obtainedAt = now.toISOString();
   const userTokenExpiresAt = input.userTokenExpiresAt ?? null;
+  const pageTokenExpiryKnown = input.pageTokenExpiryKnown ?? false;
 
   await upsertConnection(store, {
     provider: 'facebook',
@@ -314,16 +357,20 @@ export async function saveFacebookPageConnection(
     accountLabel: input.pageName,
     externalId: input.pageId,
     scopes: input.scopes,
-    connectedBy: input.connectedBy ?? null,
+    connectedBy: asUuid(input.connectedBy),
     sealed,
     externalMeta: {
       page_id: input.pageId,
       page_name: input.pageName,
       token_type: 'page',
-      token_expires_at: null,
-      token_expiry_source: 'long_lived_user_token',
+      token_expires_at: input.pageTokenExpiresAt ?? null,
+      token_expiry_source:
+        input.pageTokenExpirySource ??
+        (pageTokenExpiryKnown ? 'debug_token' : 'long_lived_user_token'),
+      token_expiry_known: pageTokenExpiryKnown,
       obtained_at: obtainedAt,
       user_id: input.userId ?? null,
+      user_name: input.userName ?? null,
       user_token_expires_at: userTokenExpiresAt,
       permissions: input.permissions ?? [],
       tasks: input.tasks ?? [],

@@ -18,7 +18,11 @@ function formatDate(value: string | null): string {
 function tokenExpiryLabel(state: FacebookConnectionState): string {
   if (state.source === 'environment') return 'не проверен (legacy env)';
   if (!state.tokenExpiryKnown) return 'не проверен';
-  if (!state.tokenExpiresAt) return 'без установленной даты истечения';
+  if (!state.tokenExpiresAt) {
+    return state.tokenExpirySource === 'debug_token'
+      ? 'без даты истечения · проверено Meta'
+      : 'без установленной даты истечения';
+  }
   return `истекает ${formatDate(state.tokenExpiresAt)}`;
 }
 
@@ -78,6 +82,14 @@ export default function FacebookPageManager({
           <dd>{tokenExpiryLabel(state)}</dd>
         </div>
         <div>
+          <dt>Facebook аккаунт</dt>
+          <dd>
+            {state.metaUserName || state.metaUserId
+              ? `${state.metaUserName ?? ''}${state.metaUserName && state.metaUserId ? ' · ' : ''}${state.metaUserId ?? ''}`
+              : '—'}
+          </dd>
+        </div>
+        <div>
           <dt>Подключён</dt>
           <dd>{formatDate(state.connectedAt)}</dd>
         </div>
@@ -115,6 +127,15 @@ export default function FacebookPageManager({
           . После добавления переменных deployment нужно перезапустить.
         </p>
       )}
+
+      <p className="pw-analytics-hint">
+        Диагностика без секретов:{' '}
+        {/* JSON diagnostics endpoint, not a Next.js page: a full navigation is intentional. */}
+        {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+        <a className="pw-analytics-link" href="/api/meta/facebook/status">
+          /api/meta/facebook/status
+        </a>
+      </p>
 
       {state.storageError && <p className="pw-analytics-error">{state.storageError}</p>}
 

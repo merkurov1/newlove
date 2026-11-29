@@ -8,6 +8,8 @@ import {
   exchangeFacebookLongLivedUserToken,
   fetchFacebookGrantedPermissions,
   fetchFacebookPages,
+  fetchFacebookUserProfile,
+  inspectFacebookToken,
   FACEBOOK_OAUTH_PAGES_COOKIE,
   FACEBOOK_OAUTH_PAGES_MAX_AGE_SECONDS,
   FACEBOOK_OAUTH_STATE_COOKIE,
@@ -188,6 +190,13 @@ export async function GET(request: NextRequest) {
     });
   }
 
+  // Identity is display metadata only. It never blocks an otherwise valid
+  // Page grant, but it lets the owner see which Facebook account connected.
+  const profile = await fetchFacebookUserProfile({
+    config,
+    userToken: longToken.token.accessToken,
+  });
+
   const permissions = await fetchFacebookGrantedPermissions({
     config,
     userToken: longToken.token.accessToken,
@@ -293,6 +302,39 @@ export async function GET(request: NextRequest) {
     });
   }
 
+  // Confirm the token Meta actually issued. `expires_at: 0` is the expected
+  // long-lived Page token; a positive value is recorded honestly instead of
+  // being presented as non-expiring.
+  const inspection = await inspectFacebookToken({
+    config,
+    token: selectedPage.accessToken,
+  });
+
+  if (inspection.ok && !inspection.inspection.valid) {
+    console.error('[meta/facebook/callback] Meta reported the Page token as invalid.');
+    return redirectToAnalytics(request, {
+      facebook: 'error',
+      reason: 'page_token_invalid',
+    });
+  }
+
+  if (
+    inspection.ok &&
+    inspection.inspection.type &&
+    inspection.inspection.type.toUpperCase() !== 'PAGE'
+  ) {
+    console.error('[meta/facebook/callback] Meta returned a non-Page token for a Page connection.');
+    return redirectToAnalytics(request, {
+      facebook: 'error',
+      reason: 'page_token_invalid',
+    });
+  }
+
+  const pageTokenExpiresAt =
+    inspection.ok && inspection.inspection.expiresAt
+      ? new Date(inspection.inspection.expiresAt * 1000).toISOString()
+      : null;
+
   const userTokenExpiresAt = longToken.token.expiresIn
     ? new Date(Date.now() + longToken.token.expiresIn * 1000).toISOString()
     : null;
@@ -305,8 +347,12 @@ export async function GET(request: NextRequest) {
       scopes: permissions.ok ? permissions.permissions : [],
       tasks: access.tasks,
       permissions: permissions.ok ? permissions.permissions : [],
-      userId: null,
+      userId: profile.ok ? profile.profile.id : null,
+      userName: profile.ok ? profile.profile.name : null,
       userTokenExpiresAt,
+      pageTokenExpiresAt,
+      pageTokenExpiryKnown: inspection.ok && inspection.inspection.expiryKnown,
+      pageTokenExpirySource: inspection.ok ? 'debug_token' : 'long_lived_user_token',
       connectedBy: adminId,
     });
   } catch {

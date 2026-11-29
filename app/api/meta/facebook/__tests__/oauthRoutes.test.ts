@@ -37,6 +37,9 @@ const { GET: callback } = require('../callback/route') as {
 const { POST: select } = require('../select/route') as {
   POST: (request: NextRequest) => Promise<Response>;
 };
+const { GET: status } = require('../status/route') as {
+  GET: (request: Request) => Promise<Response>;
+};
 
 const serverAuth = require('@/lib/serverAuth') as {
   requireAdminFromRequest: jest.Mock;
@@ -112,6 +115,7 @@ function successfulFetch() {
         expires_in: 5183944,
       })
     )
+    .mockResolvedValueOnce(jsonResponse({ id: 'meta-user-1', name: 'Owner Name' }))
     .mockResolvedValueOnce(
       jsonResponse({
         data: [
@@ -128,6 +132,18 @@ function successfulFetch() {
         name: 'Cute Kitten Page',
         tasks: ['CREATE_CONTENT'],
         perms: ['ADMINISTER'],
+      })
+    )
+    .mockResolvedValueOnce(
+      jsonResponse({
+        data: {
+          is_valid: true,
+          type: 'PAGE',
+          app_id: APP_ID,
+          user_id: 'meta-user-1',
+          scopes: ['pages_show_list', 'pages_read_engagement', 'pages_manage_posts'],
+          expires_at: 0,
+        },
       })
     );
 }
@@ -223,11 +239,59 @@ describe('GET /api/meta/facebook/callback', () => {
         pageName: 'Cute Kitten Page',
         pageToken: 'page-token-1',
         scopes: expect.arrayContaining(['pages_manage_posts']),
+        userId: 'meta-user-1',
+        userName: 'Owner Name',
+        pageTokenExpiresAt: null,
+        pageTokenExpiryKnown: true,
+        pageTokenExpirySource: 'debug_token',
         connectedBy: 'admin',
       })
     );
 
     expect(response.cookies.get(FACEBOOK_OAUTH_STATE_COOKIE)?.value).toBe('');
+  });
+
+  it('refuses to store a Page token that Meta reports as invalid', async () => {
+    const state = createFacebookOAuthState({
+      secret: APP_SECRET,
+      redirectUri: CALLBACK_URL,
+    });
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ access_token: 'short-lived-user-token' }))
+      .mockResolvedValueOnce(
+        jsonResponse({ access_token: 'long-lived-user-token', expires_in: 100 })
+      )
+      .mockResolvedValueOnce(jsonResponse({ id: 'meta-user-1', name: 'Owner Name' }))
+      .mockResolvedValueOnce(
+        jsonResponse({
+          data: [
+            { permission: 'pages_show_list', status: 'granted' },
+            { permission: 'pages_read_engagement', status: 'granted' },
+            { permission: 'pages_manage_posts', status: 'granted' },
+          ],
+        })
+      )
+      .mockResolvedValueOnce(pageListResponse())
+      .mockResolvedValueOnce(
+        jsonResponse({
+          id: 'page-1',
+          name: 'Cute Kitten Page',
+          tasks: ['CREATE_CONTENT'],
+          perms: ['ADMINISTER'],
+        })
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({ data: { is_valid: false, type: 'PAGE', expires_at: 0 } })
+      );
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    const response = await callback(callbackRequest({ code: 'authorization-code', state }, state));
+
+    const location = locationOf(response);
+    expect(location.searchParams.get('facebook')).toBe('error');
+    expect(location.searchParams.get('reason')).toBe('page_token_invalid');
+    expect(connection.saveFacebookPageConnection).not.toHaveBeenCalled();
   });
 
   it('requests an explicit Page choice when several Pages are accessible', async () => {
@@ -241,6 +305,7 @@ describe('GET /api/meta/facebook/callback', () => {
       .mockResolvedValueOnce(
         jsonResponse({ access_token: 'long-lived-user-token', expires_in: 100 })
       )
+      .mockResolvedValueOnce(jsonResponse({ id: 'meta-user-1', name: 'Owner Name' }))
       .mockResolvedValueOnce(
         jsonResponse({
           data: [
@@ -360,14 +425,26 @@ describe('POST /api/meta/facebook/select', () => {
       },
       APP_SECRET
     );
-    const fetchMock = jest.fn(async () =>
-      jsonResponse({
-        id: 'page-2',
-        name: 'Page Two',
-        tasks: ['CREATE_CONTENT'],
-        perms: ['ADMINISTER'],
-      })
-    );
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          id: 'page-2',
+          name: 'Page Two',
+          tasks: ['CREATE_CONTENT'],
+          perms: ['ADMINISTER'],
+        })
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          data: {
+            is_valid: true,
+            type: 'PAGE',
+            app_id: APP_ID,
+            expires_at: 0,
+          },
+        })
+      );
     global.fetch = fetchMock as unknown as typeof fetch;
 
     const form = new FormData();
@@ -389,7 +466,68 @@ describe('POST /api/meta/facebook/select', () => {
       expect.objectContaining({
         pageId: 'page-2',
         pageToken: 'page-token-2',
+        pageTokenExpiryKnown: true,
+        pageTokenExpirySource: 'debug_token',
       })
     );
+  });
+});
+
+describe('GET /api/meta/facebook/status', () => {
+  const STATUS_URL = 'https://www.merkurov.love/api/meta/facebook/status';
+
+  it('rejects unauthenticated requests', async () => {
+    serverAuth.requireAdminFromRequest.mockRejectedValueOnce(new Error('Unauthorized'));
+
+    const response = await status(new Request(STATUS_URL));
+
+    expect(response.status).toBe(401);
+  });
+
+  it('returns redacted diagnostics without any credential material', async () => {
+    connection.loadFacebookConnectionState.mockResolvedValueOnce({
+      connected: true,
+      source: 'database',
+      status: 'connected',
+      pageId: 'page-1',
+      pageName: 'Cute Kitten Page',
+      scopes: ['pages_show_list', 'pages_manage_posts'],
+      connectedAt: '2026-11-27T10:00:00.000Z',
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      externalMeta: null,
+      tokenExpiresAt: null,
+      tokenExpiryKnown: true,
+      tokenExpirySource: 'debug_token',
+      metaUserId: 'meta-user-1',
+      metaUserName: 'Owner Name',
+      storageAvailable: true,
+      storageError: null,
+    });
+
+    const response = await status(new Request(STATUS_URL));
+    const body = (await response.json()) as Record<string, any>;
+
+    expect(response.status).toBe(200);
+    expect(body).toMatchObject({
+      ok: true,
+      ownerOnly: true,
+      oauth: {
+        configured: true,
+        appIdConfigured: true,
+        appSecretConfigured: true,
+        callbackUrl: CALLBACK_URL,
+      },
+      connection: {
+        connected: true,
+        pageId: 'page-1',
+        tokenExpiryKnown: true,
+        tokenExpirySource: 'debug_token',
+        metaUserName: 'Owner Name',
+        tokenIncluded: false,
+      },
+    });
+    expect(JSON.stringify(body)).not.toContain('page-token-1');
+    expect(JSON.stringify(body)).not.toContain(APP_SECRET);
   });
 });

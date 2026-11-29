@@ -73,8 +73,12 @@ describe('Facebook connection storage', () => {
       tasks: ['CREATE_CONTENT'],
       permissions: ['pages_show_list', 'pages_manage_posts'],
       userId: 'user-1',
+      userName: 'Owner Name',
       userTokenExpiresAt: '2027-01-01T00:00:00.000Z',
-      connectedBy: 'admin',
+      pageTokenExpiresAt: null,
+      pageTokenExpiryKnown: true,
+      pageTokenExpirySource: 'debug_token',
+      connectedBy: '11111111-1111-4111-8111-111111111111',
       now: new Date('2026-11-26T12:00:00.000Z'),
     });
 
@@ -84,7 +88,15 @@ describe('Facebook connection storage', () => {
       status: 'connected',
       external_id: 'page-1',
       account_label: 'Cute Kitten Page',
+      connected_by: '11111111-1111-4111-8111-111111111111',
       token_key_version: expect.stringContaining('v1'),
+      external_meta: expect.objectContaining({
+        token_expires_at: null,
+        token_expiry_known: true,
+        token_expiry_source: 'debug_token',
+        user_id: 'user-1',
+        user_name: 'Owner Name',
+      }),
     });
     expect(JSON.stringify(rows[0])).not.toContain('page-token-1');
     expect(JSON.stringify(rows[0])).not.toContain('long-lived-user-token');
@@ -108,8 +120,25 @@ describe('Facebook connection storage', () => {
       pageName: 'Cute Kitten Page',
       tokenExpiresAt: null,
       tokenExpiryKnown: true,
+      tokenExpirySource: 'debug_token',
+      metaUserId: 'user-1',
+      metaUserName: 'Owner Name',
       storageAvailable: true,
     });
+  });
+
+  it('does not write a non-uuid administrator identity into connected_by', async () => {
+    const { client, rows } = fakeStore();
+
+    await saveFacebookPageConnection(client, {
+      pageId: 'page-1',
+      pageName: 'Cute Kitten Page',
+      pageToken: 'page-token-1',
+      scopes: [],
+      connectedBy: 'system-admin',
+    });
+
+    expect(rows[0]).toMatchObject({ connected_by: null });
   });
 
   it('prefers the database connection over a legacy environment token', async () => {

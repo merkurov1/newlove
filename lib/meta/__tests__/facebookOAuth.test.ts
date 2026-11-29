@@ -11,6 +11,8 @@ import {
   exchangeFacebookLongLivedUserToken,
   fetchFacebookGrantedPermissions,
   fetchFacebookPages,
+  fetchFacebookUserProfile,
+  inspectFacebookToken,
   FACEBOOK_OAUTH_SCOPE,
   FACEBOOK_OAUTH_STATE_MAX_AGE_MS,
   missingFacebookScopes,
@@ -306,6 +308,111 @@ describe('Facebook OAuth helpers', () => {
     const call = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(call[0]).not.toContain('page-token-1');
     expect((call[1].headers as Record<string, string>).Authorization).toBe('Bearer page-token-1');
+  });
+
+  it('reads the Facebook account identity with the User token in the header', async () => {
+    const fetchMock = jest.fn(async () => response({ id: 'user-1', name: 'Owner Name' }));
+
+    const result = await fetchFacebookUserProfile({
+      config: CONFIG,
+      userToken: 'long-lived-user-token',
+      fetch: fetchMock as unknown as typeof fetch,
+    });
+
+    expect(result).toEqual({ ok: true, profile: { id: 'user-1', name: 'Owner Name' } });
+
+    const call = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(call[0]).toContain('/me?fields=id,name');
+    expect(call[0]).not.toContain('long-lived-user-token');
+    expect((call[1].headers as Record<string, string>).Authorization).toBe(
+      'Bearer long-lived-user-token'
+    );
+  });
+
+  it('inspects a Page token without putting either token in the URL', async () => {
+    const fetchMock = jest.fn(async () =>
+      response({
+        data: {
+          is_valid: true,
+          type: 'PAGE',
+          app_id: 'facebook-app-id',
+          user_id: 'user-1',
+          scopes: ['pages_show_list', 'pages_manage_posts'],
+          expires_at: 0,
+          data_access_expires_at: 0,
+        },
+      })
+    );
+
+    const result = await inspectFacebookToken({
+      config: CONFIG,
+      token: 'page-token-1',
+      fetch: fetchMock as unknown as typeof fetch,
+    });
+
+    expect(result).toEqual({
+      ok: true,
+      inspection: {
+        valid: true,
+        type: 'PAGE',
+        appId: 'facebook-app-id',
+        userId: 'user-1',
+        scopes: ['pages_show_list', 'pages_manage_posts'],
+        expiresAt: null,
+        expiryKnown: true,
+        dataAccessExpiresAt: null,
+      },
+    });
+
+    const call = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(call[0]).toBe('https://graph.facebook.com/v26.0/debug_token');
+    expect(call[1].method).toBe('POST');
+    expect(call[0]).not.toContain('page-token-1');
+    expect(call[0]).not.toContain('facebook-app-secret');
+    expect((call[1].headers as Record<string, string>).Authorization).toBe(
+      'Bearer facebook-app-id|facebook-app-secret'
+    );
+    expect(new URLSearchParams(String(call[1].body)).get('input_token')).toBe('page-token-1');
+  });
+
+  it('reports an invalid Page token and a positive expiry without leaking secrets', async () => {
+    const invalidFetch = jest.fn(async () =>
+      response({ data: { is_valid: false, type: 'PAGE', expires_at: 1767225600 } })
+    );
+
+    const invalid = await inspectFacebookToken({
+      config: CONFIG,
+      token: 'page-token-1',
+      fetch: invalidFetch as unknown as typeof fetch,
+    });
+
+    expect(invalid).toMatchObject({
+      ok: true,
+      inspection: { valid: false, expiresAt: 1767225600 },
+    });
+
+    const errorFetch = jest.fn(async () =>
+      response(
+        {
+          error: {
+            message: 'Invalid token page-token-1 for app facebook-app-secret',
+          },
+        },
+        400
+      )
+    );
+
+    const failed = await inspectFacebookToken({
+      config: CONFIG,
+      token: 'page-token-1',
+      fetch: errorFetch as unknown as typeof fetch,
+    });
+
+    expect(failed.ok).toBe(false);
+    if (!failed.ok) {
+      expect(failed.error).not.toContain('page-token-1');
+      expect(failed.error).not.toContain('facebook-app-secret');
+    }
   });
 
   it('encrypts the multi-Page selection and rejects tampering or expiry', () => {

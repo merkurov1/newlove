@@ -3,10 +3,15 @@
 > Текущее состояние: кросспост в Facebook включён, Threads отключён.
 > Facebook: `META_FACEBOOK_CROSSPOST_ENABLED=true`.
 > Threads: `META_THREADS_CROSSPOST_ENABLED=false`.
+>
+> Facebook Page теперь подключается из `/admin/pierrot/analytics` через
+> официальный OAuth Meta. Ручное копирование токенов больше не требуется.
+> Подробности: `docs/audits/facebook-page-oauth-2026-11-29.md`.
 
 ## 1. Изменённые файлы
 
 **Новые адаптеры и общая логика**
+
 - `lib/meta/types.ts` — общие типы результата/возобновления Meta-публикации.
 - `lib/meta/http.ts` — таймауты, разбор ошибок Meta, редактирование токенов.
 - `lib/meta/content.ts` — адаптация текста для Facebook и Threads.
@@ -15,19 +20,23 @@
 - `lib/flow/distribution.ts` — чистые helpers чтения статусов для UI.
 
 **Движок и API**
+
 - `lib/flow/crosspost.ts` — расширены каналы, состояния, сохранение, retry, uncertain.
 - `app/api/flow/crosspost/route.ts` — приём `facebook`/`threads`, расширенный ответ.
 
 **Интерфейс**
+
 - `app/admin/items/[id]/page.tsx` — блок статусов четырёх каналов и безопасный retry.
 - `app/flow/page.tsx` — ссылки на Facebook/Threads в существующей социальной строке.
 - `app/flow/[slug]/page.tsx` — ссылки на Facebook/Threads в существующей шапке записи.
 
 **Конфигурация и миграция**
+
 - `.env.example` — новые переменные без секретов.
 - `migrations/2026-11-13_flow_crosspost_meta_channels.sql`.
 
 **Тесты**
+
 - `lib/meta/__tests__/facebook.test.ts`
 - `lib/meta/__tests__/threads.test.ts`
 - `lib/meta/__tests__/content.test.ts`
@@ -75,6 +84,12 @@
 
 Миграция написана идемпотентно, существующие строки не меняет. **Не применялась.**
 
+`migrations/2026-12-17_facebook_page_oauth.sql`
+
+Добавляет `facebook` в список допустимых provider для
+`analytics_connections`. Существующие соединения и токены не меняются.
+**Не применялась.**
+
 ## 4. Переменные окружения
 
 Добавлены в `.env.example`:
@@ -85,6 +100,9 @@ META_FACEBOOK_CROSSPOST_ENABLED=true
 META_THREADS_CROSSPOST_ENABLED=false
 
 META_GRAPH_API_VERSION=v26.0
+META_FACEBOOK_APP_ID=
+META_FACEBOOK_APP_SECRET=
+# Legacy fallback only; an OAuth connection in the database wins.
 META_FACEBOOK_PAGE_ID=
 META_FACEBOOK_PAGE_ACCESS_TOKEN=
 
@@ -98,15 +116,24 @@ META_THREADS_ACCESS_TOKEN=
 ## 5. Что нужно настроить в Meta Developer
 
 **Facebook Page**
-- Page ID страницы «Ретроградный Меркуров».
-- Page access token с правами на публикацию:
+
+- В Meta App включить Facebook Login и добавить Valid OAuth Redirect URI:
+  `https://<домен>/api/meta/facebook/callback`.
+- Задать `META_FACEBOOK_APP_ID` и `META_FACEBOOK_APP_SECRET` (server-side).
+- В `/admin/pierrot/analytics` нажать «Подключить Facebook» и подтвердить
+  доступ к Page. Запрашиваются:
   - `pages_show_list`
   - `pages_read_engagement`
   - `pages_manage_posts`
-- Приложение Meta должно иметь доступ к странице; токен — long-lived/System User token.
+- Сервер сам обменивает short-lived User token на long-lived User token,
+  получает Page token, проверяет его через `debug_token` и сохраняет
+  зашифрованным в `analytics_connections`.
+- Legacy-переменные `META_FACEBOOK_PAGE_ID` / `META_FACEBOOK_PAGE_ACCESS_TOKEN`
+  остаются только как fallback до первого OAuth-подключения.
 - Изображения должны быть доступны Meta по публичному HTTPS URL.
 
 **Threads**
+
 - Отдельный Threads access token, не равный Facebook Page token.
 - Threads user ID.
 - Права Threads API:
@@ -123,7 +150,9 @@ META_THREADS_ACCESS_TOKEN=
 - Threads OAuth-поток не реализован — предполагается ручная установка токена.
 - Facebook публикует только первое изображение; multi-image carousel не реализован.
 - Если Meta приняла запрос, но ответ потерян до сохранения ID, автоматически подтвердить результат невозможно — канал остаётся `uncertain`.
-- Автоматическое обновление/ротация токенов не реализованы.
+- Автоматическое обновление/ротация токенов не реализованы: long-lived Page
+  token не имеет даты истечения, но Meta может отозвать его. В этом случае
+  нужна повторная авторизация через «Переподключить Facebook».
 - Instagram не подключался.
 
 ## 7. Результаты тестов
@@ -136,6 +165,7 @@ Tests:       69 passed, 69 total
 ```
 
 Проверены:
+
 - успешная публикация в Facebook и Threads;
 - независимая ошибка одного канала;
 - retry только failed-канала;

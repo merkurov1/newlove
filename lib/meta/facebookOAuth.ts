@@ -8,9 +8,10 @@
  * - Page tokens: GET /{user-id}/accounts with a long-lived user token
  *
  * Token-bearing requests use the Authorization header wherever Meta supports
- * it. The two OAuth token endpoints are POSTed as a form first so the app
- * secret and authorization code never appear in a URL; a documented GET is
- * used only as a compatibility fallback for Meta versions that reject POST.
+ * it. The OAuth token endpoints are POSTed as form bodies so the app secret,
+ * authorization code and User token never appear in a request URL. Meta
+ * accepts POST on both `/oauth/access_token` and `/debug_token`; errors are
+ * sanitized because Meta sometimes echoes credentials in its messages.
  */
 
 import {
@@ -76,6 +77,24 @@ export type FacebookUserToken = {
   accessToken: string;
   tokenType: string;
   expiresIn: number | null;
+};
+
+export type FacebookUserProfile = {
+  id: string | null;
+  name: string | null;
+};
+
+export type FacebookTokenInspection = {
+  valid: boolean;
+  type: string | null;
+  appId: string | null;
+  userId: string | null;
+  scopes: string[];
+  /** Epoch seconds, or null when Meta reports no expiry (`expires_at: 0`). */
+  expiresAt: number | null;
+  /** True when Meta actually returned a numeric `expires_at`. */
+  expiryKnown: boolean;
+  dataAccessExpiresAt: number | null;
 };
 
 export type FacebookOAuthStateResult =
@@ -637,6 +656,144 @@ export async function fetchFacebookGrantedPermissions(input: {
 export function missingFacebookScopes(scopes: string[]): string[] {
   if (scopes.length === 0) return [];
   return FACEBOOK_REQUIRED_SCOPES.filter((scope) => !scopes.includes(scope));
+}
+
+/**
+ * Reads the Facebook account that granted the Page permissions. This is
+ * display metadata only: a failure must never block a valid Page connection.
+ */
+export async function fetchFacebookUserProfile(input: {
+  config: FacebookOAuthConfig;
+  userToken: string;
+  fetch?: typeof fetch;
+}): Promise<{ ok: true; profile: FacebookUserProfile } | { ok: false; error: string }> {
+  const fetcher = input.fetch ?? fetch;
+
+  try {
+    const response = await fetcher(graphUrl(input.config, 'me?fields=id,name'), {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${input.userToken}`,
+        Accept: 'application/json',
+      },
+      signal: AbortSignal.timeout(OAUTH_TIMEOUT_MS),
+    });
+    const payload = (await response.json()) as unknown;
+
+    if (!response.ok) {
+      return {
+        ok: false,
+        error: sanitizeMetaError(
+          metaErrorMessage(payload) ?? `Facebook profile request returned HTTP ${response.status}.`,
+          input.userToken
+        ),
+      };
+    }
+
+    const root = readRecord(payload);
+
+    return {
+      ok: true,
+      profile: {
+        id: readString(root?.id),
+        name: readString(root?.name),
+      },
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      error: isTimeoutError(error)
+        ? 'Facebook profile request timed out.'
+        : sanitizeMetaError(error, input.userToken),
+    };
+  }
+}
+
+function readEpochSeconds(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0
+    ? Math.round(value)
+    : null;
+}
+
+/**
+ * Inspects a Page token with the app access token. Meta reports
+ * `expires_at: 0` for long-lived Page tokens, which is exactly the target of
+ * this flow. The call is best-effort: Page access itself is verified
+ * separately, so an inspection outage must not block a valid connection.
+ */
+export async function inspectFacebookToken(input: {
+  config: FacebookOAuthConfig;
+  token: string;
+  fetch?: typeof fetch;
+}): Promise<{ ok: true; inspection: FacebookTokenInspection } | { ok: false; error: string }> {
+  if (!input.config.configured || !input.config.appId || !input.config.appSecret) {
+    return { ok: false, error: 'Facebook OAuth is not configured.' };
+  }
+
+  const token = input.token.trim();
+
+  if (!token) return { ok: false, error: 'Facebook access token is missing.' };
+
+  const fetcher = input.fetch ?? fetch;
+  const appToken = `${input.config.appId}|${input.config.appSecret}`;
+
+  try {
+    // POST keeps the inspected token out of the URL. The app access token is
+    // sent in the Authorization header, never as a query parameter.
+    const response = await fetcher(graphUrl(input.config, 'debug_token'), {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${appToken}`,
+        Accept: 'application/json',
+        'Content-Type': 'application/x-www-form-urlencoded',
+      },
+      body: new URLSearchParams({ input_token: token }).toString(),
+      signal: AbortSignal.timeout(OAUTH_TIMEOUT_MS),
+    });
+    const payload = (await response.json()) as unknown;
+
+    if (!response.ok) {
+      return {
+        ok: false,
+        error: redactOAuthError(
+          payload,
+          `Facebook token inspection returned HTTP ${response.status}.`,
+          [input.config.appSecret, input.config.appId, token]
+        ),
+      };
+    }
+
+    const data = readRecord(readRecord(payload)?.data);
+
+    if (!data) {
+      return { ok: false, error: 'Facebook returned no token inspection data.' };
+    }
+
+    return {
+      ok: true,
+      inspection: {
+        valid: data.is_valid === true,
+        type: readString(data.type),
+        appId: readString(data.app_id),
+        userId: readString(data.user_id),
+        scopes: stringArray(data.scopes),
+        expiresAt: readEpochSeconds(data.expires_at),
+        expiryKnown: typeof data.expires_at === 'number' && Number.isFinite(data.expires_at),
+        dataAccessExpiresAt: readEpochSeconds(data.data_access_expires_at),
+      },
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      error: isTimeoutError(error)
+        ? 'Facebook token inspection timed out.'
+        : redactOAuthError(error, 'Facebook token inspection failed.', [
+            input.config.appSecret,
+            input.config.appId,
+            token,
+          ]),
+    };
+  }
 }
 
 export async function verifyFacebookPageAccess(input: {
