@@ -11,6 +11,7 @@ import type {
   EditorialRunRecord,
   EditorialValidationViolation,
 } from '@/lib/telegram/ecosystem/editorial/types';
+import EditorialMessagePreview from './EditorialMessagePreview';
 import {
   copy,
   formatGate,
@@ -295,10 +296,7 @@ function DraftCard({
 
       <p className="pw-editorial-destination">{c.destination}</p>
 
-      <details className="pw-editorial-draft-body">
-        <summary>{c.inspect}</summary>
-        <pre>{draft.body}</pre>
-      </details>
+      <EditorialMessagePreview draft={draft} lang={lang} />
 
       {draft.sourceKeys.length > 0 && (
         <p className="pw-editorial-draft-sources">

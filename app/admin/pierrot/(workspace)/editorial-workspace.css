@@ -624,34 +624,177 @@
   line-height: 1.5;
 }
 
-.pw-editorial-draft-body {
-  margin-top: 12px;
-  border-top: 1px solid var(--pw-line);
-  border-bottom: 1px solid var(--pw-line);
+/* Telegram-like message preview. The same typed blocks feed both this surface
+ * and the actual HTML serializer, so layout may differ but content cannot. */
+.pw-editorial-preview {
+  margin-top: 14px;
+  overflow: hidden;
+  border: 1px solid var(--pw-line);
+  background: var(--pw-white);
 }
 
-.pw-editorial-draft-body summary {
-  padding: 10px 0;
+.pw-editorial-preview-chrome {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 16px;
+  padding: 9px 14px;
+  border-bottom: 1px solid var(--pw-line);
+  background: var(--pw-panel);
   color: var(--pw-muted);
-  cursor: pointer;
   font-family: var(--pw-mono);
-  font-size: 9px;
-  letter-spacing: 0.06em;
+  font-size: 8px;
+  letter-spacing: 0.08em;
+  line-height: 1.5;
   text-transform: uppercase;
 }
 
-.pw-editorial-draft-body pre {
-  max-height: 460px;
-  margin: 0;
-  padding: 0 0 14px;
-  overflow: auto;
+.pw-editorial-preview-message {
+  max-width: 44em;
+  padding: 20px 22px 22px;
   color: var(--pw-ink);
-  font-family: var(--pw-serif);
-  font-size: 16px;
-  line-height: 1.6;
-  white-space: pre-wrap;
+  font-size: 17px;
+  line-height: 1.62;
   overflow-wrap: anywhere;
-  -webkit-overflow-scrolling: touch;
+  text-wrap: pretty;
+}
+
+.pw-editorial-preview-message > :first-child {
+  margin-top: 0;
+}
+
+.pw-editorial-preview-message > :last-child {
+  margin-bottom: 0;
+}
+
+.pw-editorial-preview-heading {
+  margin: 1.25em 0 0.45em;
+  font-family: var(--pw-serif);
+  font-weight: 400;
+  line-height: 1.2;
+  text-wrap: balance;
+}
+
+.pw-editorial-preview-heading.is-level-1 {
+  margin-top: 0.8em;
+  font-size: 1.5em;
+  letter-spacing: -0.02em;
+}
+
+.pw-editorial-preview-heading.is-level-2 {
+  padding-top: 0.65em;
+  border-top: 1px solid var(--pw-line);
+  font-size: 1.16em;
+  letter-spacing: -0.01em;
+}
+
+.pw-editorial-preview-heading.is-level-3 {
+  font-size: 1em;
+}
+
+.pw-editorial-preview-heading b,
+.pw-editorial-preview-message b {
+  font-weight: 600;
+}
+
+.pw-editorial-preview-message i {
+  color: var(--pw-muted);
+  font-style: italic;
+}
+
+.pw-editorial-preview-paragraph {
+  margin: 0 0 1em;
+}
+
+.pw-editorial-preview-list {
+  margin: 0 0 1.1em;
+  padding-left: 1.35em;
+}
+
+.pw-editorial-preview-list li {
+  margin: 0.3em 0;
+  padding-left: 0.12em;
+}
+
+.pw-editorial-preview-list li::marker {
+  color: var(--pw-flow);
+}
+
+.pw-editorial-preview-quote {
+  margin: 1.2em 0;
+  padding: 0.15em 0 0.15em 16px;
+  border-left: 2px solid var(--pw-chip-line);
+  color: var(--pw-muted);
+}
+
+.pw-editorial-preview-quote p {
+  margin: 0;
+}
+
+.pw-editorial-preview-divider {
+  margin: 1.6em 0;
+  border: 0;
+  border-top: 1px solid var(--pw-line);
+}
+
+.pw-editorial-preview-meta {
+  margin: 0.75em 0 0;
+  color: var(--pw-muted);
+  font-family: var(--pw-mono);
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  line-height: 1.55;
+}
+
+.pw-editorial-preview-signature {
+  margin: 1.4em 0 0;
+  color: var(--pw-muted);
+  font-style: italic;
+}
+
+.pw-editorial-preview-item {
+  margin: 0 0 1.1em;
+  padding-bottom: 1.1em;
+  border-bottom: 1px solid var(--pw-line);
+}
+
+.pw-editorial-preview-item:last-of-type {
+  margin-bottom: 0.6em;
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.pw-editorial-preview-item-title {
+  margin: 0;
+  font-size: 1.02em;
+  line-height: 1.4;
+}
+
+.pw-editorial-preview-item-title a {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+.pw-editorial-preview-item-meta {
+  color: var(--pw-muted);
+  font-family: var(--pw-mono);
+  font-size: 10px;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.pw-editorial-preview-item-text {
+  margin: 0.35em 0 0;
+  color: var(--pw-ink);
+}
+
+.pw-editorial-preview-message a {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
 }
 
 .pw-editorial-draft-sources {
@@ -826,5 +969,15 @@
 
   .pw-editorial-draft {
     padding: 14px;
+  }
+
+  .pw-editorial-preview-message {
+    padding: 16px 15px 18px;
+    font-size: 16px;
+    line-height: 1.58;
+  }
+
+  .pw-editorial-preview-heading.is-level-1 {
+    font-size: 1.34em;
   }
 }

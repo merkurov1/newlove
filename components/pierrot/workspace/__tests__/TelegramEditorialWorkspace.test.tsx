@@ -128,6 +128,8 @@ const RUN_RESULT = {
 };
 
 function fetchMock() {
+  let currentDraft = DRAFT;
+
   const mock = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     const method = (init?.method ?? 'GET').toUpperCase();
@@ -147,7 +149,7 @@ function fetchMock() {
     }
 
     if (url === '/api/telegram/ecosystem/editorial/status') {
-      return response({ ok: true, snapshot: snapshot() });
+      return response({ ok: true, snapshot: snapshot({ drafts: [currentDraft] }) });
     }
 
     if (url === '/api/telegram/ecosystem/editorial/settings') {
@@ -155,9 +157,11 @@ function fetchMock() {
     }
 
     if (url.startsWith('/api/telegram/ecosystem/editorial/drafts/')) {
+      currentDraft = { ...DRAFT, body: 'Обновлённый текст.', status: 'draft' };
+
       return response({
         ok: true,
-        draft: { ...DRAFT, body: 'Обновлённый текст.', status: 'draft' },
+        draft: currentDraft,
         journal: {
           draftId: DRAFT.id,
           eventIds: [],
@@ -308,6 +312,8 @@ describe('TelegramEditorialWorkspace', () => {
     const fetch = fetchMock();
     render(<TelegramEditorialWorkspace initialSnapshot={snapshot()} lang="ru" />);
 
+    expect(screen.getByTestId(`editorial-preview-${DRAFT.id}`)).toHaveTextContent('Текст.');
+
     fireEvent.click(screen.getByRole('button', { name: 'Изменить' }));
 
     const textarea = screen.getByLabelText('Новая версия текста');
@@ -317,6 +323,10 @@ describe('TelegramEditorialWorkspace', () => {
     await waitFor(() => {
       expect(screen.getByText('Действие записано в аудит.')).toBeInTheDocument();
     });
+
+    expect(screen.getByTestId(`editorial-preview-${DRAFT.id}`)).toHaveTextContent(
+      'Обновлённый текст.'
+    );
 
     expect(fetch).toHaveBeenCalledWith(
       `/api/telegram/ecosystem/editorial/drafts/${DRAFT.id}`,
