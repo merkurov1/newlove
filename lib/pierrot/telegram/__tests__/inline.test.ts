@@ -75,6 +75,44 @@ describe('Telegram Inline Mode results', () => {
     expect(fallback.is_personal).toBe(true);
   });
 
+  it('keeps identifiers with underscores and link targets in the text fallback', () => {
+    const answer = buildInlineAnswer({
+      query: 'show config',
+      sourceText: 'show config',
+      reply:
+        'Set `pierrot_telegram_update_leases` in the worker.\nSee [the guide](https://example.test/guide) for details.',
+      richHtml:
+        '<p>Set <code>pierrot_telegram_update_leases</code> in the worker.</p><p>See <a href="https://example.test/guide">the guide</a> for details.</p>',
+    });
+
+    const fallback = textOnlyInlineAnswer(answer);
+    const content = fallback.results[0].input_message_content;
+    if (content.type !== 'text') throw new Error('Expected text content.');
+
+    expect(content.message_text).toContain('pierrot_telegram_update_leases');
+    expect(content.message_text).toContain('the guide (https://example.test/guide)');
+    expect(content.message_text).toContain('<blockquote>show config</blockquote>');
+  });
+
+  it('keeps headings and list structure when converting rich HTML to text', () => {
+    const answer = buildInlineAnswer({
+      query: 'summary',
+      sourceText: 'summary',
+      reply: '## Итог\n- Первый\n- Второй',
+      richHtml: '<h2>Итог</h2><ul><li>Первый</li><li>Второй</li></ul>',
+    });
+
+    const fallback = textOnlyInlineAnswer(answer);
+    const content = fallback.results[0].input_message_content;
+    if (content.type !== 'text') throw new Error('Expected text content.');
+
+    expect(content.message_text).toContain('Итог\n');
+    expect(content.message_text).toContain('Первый');
+    expect(content.message_text).toContain('Второй');
+    expect(content.message_text).not.toContain('<h2>');
+    expect(content.message_text).not.toContain('<ul>');
+  });
+
   it('keeps code block content in the text fallback', () => {
     const answer = buildInlineAnswer({
       query: 'show code',
@@ -294,6 +332,22 @@ describe('Telegram Inline Mode question context', () => {
     expect(content.message_text).toContain('<blockquote>Длинный вопрос?');
     expect(content.message_text).toContain('Длинный ответ.');
     expect(content.message_text).toContain('</blockquote>\n\n');
+  });
+
+  it('uses the markdown answer when rich HTML contains only media', () => {
+    const answer = buildInlineAnswer({
+      query: 'photo',
+      sourceText: 'photo',
+      reply: 'Подпись к фотографии.',
+      richHtml: '<tg-collage><img src="https://example.test/photo.jpg"/></tg-collage>',
+    });
+
+    const content = answer.results[0].input_message_content;
+    expect(content.type).toBe('text');
+    if (content.type !== 'text') throw new Error('Expected text content.');
+    expect(content.message_text).toContain('<blockquote>photo</blockquote>');
+    expect(content.message_text).toContain('Подпись к фотографии.');
+    expect(content.message_text).not.toContain('<img');
   });
 
   it('removes control characters and lone surrogates before building a result', () => {

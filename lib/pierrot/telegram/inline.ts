@@ -113,11 +113,12 @@ export function isInlineQueryReady(query: string): boolean {
 }
 
 function compact(value: string, max: number): string {
-  const text = String(value || '')
+  const text = sanitizeInlineText(value)
     .replace(/\s+/g, ' ')
     .trim();
-  if (text.length <= max) return text;
-  return `${text.slice(0, Math.max(1, max - 1)).trimEnd()}…`;
+  const characters = Array.from(text);
+  if (characters.length <= max) return text;
+  return `${characters.slice(0, Math.max(1, max - 1)).join('').trimEnd()}…`;
 }
 
 function plainFromReply(reply: string): string {
@@ -131,9 +132,12 @@ function plainFromReply(reply: string): string {
 }
 
 /**
- * Text fallback for a rejected rich payload. Unlike the compact description
- * helper above, it keeps every line and the content of code blocks so the user
+ * Last-resort text rendering of the Markdown answer when no rich HTML was
+ * produced. It keeps every line and the content of code blocks so the user
  * receives the full available answer, not a summary or a placeholder.
+ *
+ * Underscores are deliberately left alone: `snake_case` identifiers are common
+ * in answers and a Markdown italic pass would silently delete them.
  */
 function plainFallbackFromReply(reply: string): string {
   return String(reply || '')
@@ -148,8 +152,6 @@ function plainFallbackFromReply(reply: string): string {
     .replace(/\*\*(.+?)\*\*/g, '$1')
     .replace(/__(.+?)__/g, '$1')
     .replace(/~~(.+?)~~/g, '$1')
-    .replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, '$1$2')
-    .replace(/(^|[^_])_([^_\n]+)_(?!_)/g, '$1$2')
     .replace(/^\s*>\s?/gm, '')
     .replace(/^\s*[-*+]\s+/gm, '• ')
     .replace(/^\s*(\d+)[.)]\s+/gm, '$1. ')
@@ -166,35 +168,69 @@ function entityCodePoint(value: string, radix: number): string {
   }
 }
 
+const NAMED_HTML_ENTITIES: Record<string, string> = {
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+  nbsp: ' ',
+  hellip: '…',
+  mdash: '—',
+  ndash: '–',
+  lsquo: '‘',
+  rsquo: '’',
+  ldquo: '“',
+  rdquo: '”',
+};
+
 function decodeHtmlEntities(value: string): string {
   return value
     .replace(/&#x([0-9a-f]+);/gi, (_match, code: string) => entityCodePoint(code, 16))
     .replace(/&#(\d+);/g, (_match, code: string) => entityCodePoint(code, 10))
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'")
-    .replace(/&nbsp;/g, ' ')
+    .replace(/&([a-z]+);/gi, (match, name: string) => NAMED_HTML_ENTITIES[name.toLowerCase()] ?? match)
     .replace(/&amp;/g, '&');
 }
 
-function richHtmlToTextContent(html: string): InlineTextMessageContent {
-  const text = sanitizeInlineText(
+/**
+ * Converts the rich HTML that Telegram rejected into readable text. Links keep
+ * their target in parentheses and lists/headings/code blocks keep their line
+ * structure, so a fallback is a full rendering of the answer rather than a
+ * summary. The output is plain text and is escaped later by the caller.
+ */
+export function richHtmlToPlainText(html: unknown): string {
+  const source = sanitizeInlineText(html);
+  if (!source) return '';
+
+  const withLinks = source.replace(
+    /<a\b[^>]*\bhref="([^"]*)"[^>]*>([\s\S]*?)<\/a>/gi,
+    (_match, href: string, label: string) => {
+      const target = decodeHtmlEntities(href).trim();
+      const text = decodeHtmlEntities(sanitizeInlineText(label).replace(/<[^>]+>/g, '')).trim();
+      if (!target || /^(?:tg|mailto|tel):/i.test(target)) return text;
+      return text && !text.includes(target) ? `${text} (${target})` : text || target;
+    }
+  );
+
+  return sanitizeInlineText(
     decodeHtmlEntities(
-      sanitizeInlineText(html)
+      withLinks
         .replace(/<br\s*\/?>/gi, '\n')
-        .replace(/<\/(?:p|div|li|h[1-6]|blockquote|tr|pre)>/gi, '\n')
-        .replace(/<li[^>]*>/gi, '• ')
+        .replace(/<\/(?:p|div|li|h[1-6]|blockquote|tr|pre|figcaption|table|ul|ol)>/gi, '\n')
+        .replace(/<li\b[^>]*>/gi, '• ')
+        .replace(/<tr\b[^>]*>/gi, '\n')
+        .replace(/<h[1-6]\b[^>]*>/gi, '\n')
         .replace(/<[^>]+>/g, '')
     )
   )
     .replace(/[ \t]+\n/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
+}
 
+function richHtmlToTextContent(html: string): InlineTextMessageContent {
   return {
     type: 'text',
-    message_text: text.slice(0, INLINE_MAX_TEXT_MESSAGE_CHARS),
+    message_text: richHtmlToPlainText(html).slice(0, INLINE_MAX_TEXT_MESSAGE_CHARS),
   };
 }
 
@@ -268,6 +304,24 @@ function replyTextContent(
     parse_mode: 'HTML',
     link_preview_options: { is_disabled: false },
   };
+}
+
+/**
+ * The usable text counterpart of an answer. It is used both when rich inline
+ * messages are unavailable from the start and when Telegram rejects a rich
+ * payload. The body comes from the (rejected) rich HTML when possible so the
+ * fallback carries exactly the same content, then from the Markdown answer.
+ * The original question is prepended unchanged.
+ */
+export function inlineTextFallback(input: {
+  reply: string;
+  richHtml?: string | null;
+  sourceText?: string | null;
+}): InlineTextMessageContent {
+  const reply = sanitizeInlineText(input.reply).trim();
+  const fromRich = richHtmlToPlainText(input.richHtml);
+  const body = fromRich || plainFallbackFromReply(reply) || reply;
+  return replyTextContent(body, input.sourceText);
 }
 
 function resultId(prefix: string, value: string): string {
@@ -350,10 +404,11 @@ export function buildInlineAnswer(input: InlineAnswerInput): InlineAnswer {
     });
   } else if (reply) {
     const rich = richContent(input.richHtml, sourceText);
-    const fallbackText = replyTextContent(
-      plainFallbackFromReply(reply) || plain || reply,
-      sourceText
-    );
+    const fallbackText = inlineTextFallback({
+      reply,
+      richHtml: input.richHtml,
+      sourceText,
+    });
     results.push({
       type: 'article',
       id: resultId('a', `${query}:${plain.slice(0, 120)}`),

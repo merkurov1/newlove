@@ -37,20 +37,90 @@ function botToken(): string | null {
  * Telegram error descriptions are useful for diagnosis but must never leak
  * credentials, user content or identifiers into logs. Keep the wording, redact
  * token-like strings, URLs, usernames and long numeric ids, and bound the size.
+ *
+ * Short quoted technical tokens (`"blockquote"`, `"b"`, `"entities"`) are kept:
+ * they are the only part of a parse error that identifies the exact tag. Any
+ * other quoted fragment is redacted because it may echo user text.
  */
+const TECHNICAL_QUOTED_TOKENS = new Set([
+  'a',
+  'audio',
+  'b',
+  'blockquote',
+  'br',
+  'code',
+  'del',
+  'details',
+  'div',
+  'em',
+  'entities',
+  'entity',
+  'figure',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'html',
+  'i',
+  'img',
+  'ins',
+  'li',
+  'markdown',
+  'markdownv2',
+  'ol',
+  'p',
+  'parse_mode',
+  'pre',
+  's',
+  'span',
+  'strike',
+  'strong',
+  'summary',
+  'table',
+  'td',
+  'tg-collage',
+  'tg-document',
+  'tg-emoji',
+  'tg-map',
+  'tg-math',
+  'tg-reference',
+  'tg-slideshow',
+  'tg-spoiler',
+  'tg-time',
+  'th',
+  'tr',
+  'u',
+  'ul',
+  'video',
+]);
+
+function isTechnicalQuotedToken(value: string): boolean {
+  return TECHNICAL_QUOTED_TOKENS.has(value.toLowerCase());
+}
+
+function redactQuoted(description: string, quote: '"' | "'" | '`'): string {
+  const pattern = new RegExp(`${quote}([^${quote}]*)${quote}`, 'g');
+  return description.replace(pattern, (match, inner: string) =>
+    isTechnicalQuotedToken(inner) ? match : `${quote}<redacted>${quote}`
+  );
+}
+
 export function sanitizeTelegramDescription(value: unknown): string {
   const text = typeof value === 'string' ? value : 'Telegram API request failed';
-  return text
+  const sanitized = text
     .replace(/bot\d+:[A-Za-z0-9_-]+/gi, 'bot<redacted>')
+    .replace(/\b\d{6,12}:[A-Za-z0-9_-]{30,}\b/g, '<token>')
     .replace(/https?:\/\/\S+/gi, '<url>')
     .replace(/\b[\w.+-]+@[\w.-]+\.\w+\b/g, '<email>')
     .replace(/@[A-Za-z0-9_]{3,}/g, '@<redacted>')
-    .replace(/\b\d{5,}\b/g, '<number>')
+    .replace(/\b\d{7,}\b/g, '<number>')
     .replace(/\b[A-Fa-f0-9]{24,}\b/g, '<hex>')
-    .replace(/"[^"]*"/g, '"<redacted>"')
-    .replace(/'[^']*'/g, "'<redacted>'")
-    .replace(/`[^`]*`/g, '`<redacted>`')
-    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/\b[A-Za-z0-9_-]{32,}\b/g, '<id>')
+    .replace(/[\r\n\t]+/g, ' ');
+
+  return redactQuoted(redactQuoted(redactQuoted(sanitized, '"'), "'"), '`')
     .replace(/\s{2,}/g, ' ')
     .trim()
     .slice(0, 300);

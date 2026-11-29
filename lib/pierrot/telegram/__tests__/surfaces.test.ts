@@ -92,16 +92,25 @@ describe('Telegram surface handlers', () => {
     expect((telegram?.body.result as Record<string, unknown>).type).toBe('article');
   });
 
-  it('falls back to text when Telegram rejects a rich guest payload', async () => {
+  it('falls back to the full answer when Telegram rejects a rich guest payload', async () => {
     let guestCalls = 0;
-    const fetchImpl = jest.fn(async (input: RequestInfo | URL) => {
+    const guestBodies: Array<Record<string, unknown>> = [];
+    const fetchImpl = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       if (url.includes('/api/pierrot-web')) {
-        return jsonResponse({ reply: 'Rich answer', rich: null, provider: 'deepseek' });
+        return jsonResponse({
+          reply: 'Первая строка.\n\n**Вторая строка** с деталями.',
+          rich: null,
+          provider: 'deepseek',
+        });
       }
       guestCalls += 1;
+      guestBodies.push(init?.body ? JSON.parse(String(init.body)) : {});
       if (guestCalls === 1) {
-        return jsonResponse({ ok: false, error_code: 400, description: 'Bad Request' }, 400);
+        return jsonResponse(
+          { ok: false, error_code: 400, description: 'Bad Request: can not parse rich message' },
+          400
+        );
       }
       return jsonResponse({ ok: true, result: true });
     }) as unknown as typeof fetch;
@@ -115,6 +124,21 @@ describe('Telegram surface handlers', () => {
 
     expect(result.outcome).toBe('answered');
     expect(guestCalls).toBe(2);
+
+    const first = guestBodies[0].result as {
+      input_message_content: { type: string };
+    };
+    expect(first.input_message_content.type).toBe('rich_message');
+
+    const fallback = guestBodies[1].result as {
+      input_message_content: { type: string; message_text?: string };
+      title?: string;
+    };
+    expect(fallback.input_message_content.type).toBe('text');
+    expect(fallback.input_message_content.message_text).toContain('Первая строка.');
+    expect(fallback.input_message_content.message_text).toContain('Вторая строка с деталями.');
+    expect(fallback.input_message_content.message_text).not.toContain('Open the private chat');
+    expect(fallback.title).not.toBe('Open the private chat');
   });
 
   it('returns a valid personal inline result and never marks it shareable', async () => {
@@ -454,13 +478,14 @@ describe('Telegram surface handlers', () => {
       return jsonResponse({ ok: true, result: true });
     }) as unknown as typeof fetch;
 
-    const first = await handleInlineQueryUpdate(inlineUpdate('unique cache question 9911'), {
+    const cacheQuestion = 'unique cache question 9911\nвторая строка';
+    const first = await handleInlineQueryUpdate(inlineUpdate(cacheQuestion), {
       siteUrl: 'https://example.test',
       botUsername: 'PierrotAi_bot',
       webhookAuthentic: false,
       fetchImpl,
     });
-    const second = await handleInlineQueryUpdate(inlineUpdate('unique cache question 9911'), {
+    const second = await handleInlineQueryUpdate(inlineUpdate(cacheQuestion), {
       siteUrl: 'https://example.test',
       botUsername: 'PierrotAi_bot',
       webhookAuthentic: false,
@@ -478,7 +503,9 @@ describe('Telegram surface handlers', () => {
     const content = secondResults[0].input_message_content;
     const delivered = content.rich_message?.html || content.message_text || '';
     expect(delivered).toContain('Cached answer');
-    expect(delivered).toContain('unique cache question 9911');
+    expect(delivered).toContain(
+      '<blockquote>unique cache question 9911<br>вторая строка</blockquote>'
+    );
   });
 
   it('logs non-sensitive payload and timing diagnostics for a successful rich answer', async () => {

@@ -2,11 +2,13 @@ import { assertServerOnly } from '@/lib/serverOnly';
 
 assertServerOnly('lib/pierrot/telegram/surfaces');
 
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
   buildInlineAnswer,
   inlineResultsForTelegram,
+  inlineTextFallback,
   isInlineQueryReady,
+  isInlineRichHtmlSupported,
   normalizeInlineQuery,
   textOnlyInlineAnswer,
   type InlineAnswer,
@@ -53,19 +55,21 @@ export type TelegramSurfaceResult = {
  * must fit inside that window, otherwise both the rich attempt and the text
  * fallback fail with telegram_400 even though the answer was ready.
  *
- * 6s backend + 3s delivery leaves room for the webhook hop and still stays
- * well below the old 12s backend wait that regularly outlived the query id.
+ * Telegram clients discard an inline query id after roughly ten seconds. The
+ * handler itself must therefore finish well below that, leaving room for the
+ * webhook hop and the lease/idempotency queries that run before it. The old
+ * 12s backend wait regularly outlived the query id.
  */
-export const INLINE_BACKEND_TIMEOUT_MS = 6_000;
-export const INLINE_DELIVERY_TIMEOUT_MS = 3_000;
+export const INLINE_BACKEND_TIMEOUT_MS = 5_000;
+export const INLINE_DELIVERY_TIMEOUT_MS = 2_500;
 /**
  * Hard cap for one inline update, measured from the moment the handler starts.
  * It guarantees that a slow backend cannot consume the entire query lifetime
  * and leave no time for answerInlineQuery (or for its text fallback).
  */
-export const INLINE_TOTAL_BUDGET_MS = 9_000;
+export const INLINE_TOTAL_BUDGET_MS = 8_000;
 /** Time kept back for the answerInlineQuery request itself. */
-export const INLINE_DELIVERY_RESERVE_MS = 2_500;
+export const INLINE_DELIVERY_RESERVE_MS = 2_000;
 
 const inlineCache = new Map<string, InlineCacheEntry>();
 
@@ -94,6 +98,11 @@ function inlinePayloadKind(answer: InlineAnswer): InlinePayloadKind {
   return answer.results.some((result) => result.input_message_content.type === 'rich_message')
     ? 'rich_message'
     : 'text';
+}
+
+function guestPayloadKind(article: Record<string, unknown>): InlinePayloadKind {
+  const content = article.input_message_content as { type?: unknown } | undefined;
+  return content?.type === 'rich_message' ? 'rich_message' : 'text';
 }
 
 type SurfaceDiagnostics = {
@@ -139,8 +148,13 @@ function logSurface(
   );
 }
 
-function inlineCorrelationId(inlineQueryId: string): string {
-  return `tgq_${createHash('sha256').update(inlineQueryId).digest('hex').slice(0, 32)}`;
+/**
+ * A request-scoped, random diagnostic id. It is deliberately not derived from
+ * the inline query id or the sender: logs must not allow correlating a Telegram
+ * user or query back to a request.
+ */
+function requestCorrelationId(prefix: 'tgq' | 'tgg'): string {
+  return `${prefix}_${randomUUID().replace(/-/g, '').slice(0, 24)}`;
 }
 
 function richHtmlFor(answer: { reply: string; rich?: unknown }): string | null {
@@ -162,7 +176,7 @@ export async function handleInlineQueryUpdate(
   const remainingMs = (): number => Math.max(0, deadlineAt - Date.now());
   const deliveryTimeoutMs = (): number =>
     Math.max(500, Math.min(INLINE_DELIVERY_TIMEOUT_MS, remainingMs() - 50));
-  const correlationId = inlineCorrelationId(query.inlineQueryId);
+  const correlationId = requestCorrelationId('tgq');
   const ownerVerified = input.webhookAuthentic && isOwnerTelegramUser(query.senderId);
   const normalized = normalizeInlineQuery(query.query);
 
@@ -428,24 +442,46 @@ export async function handleInlineQueryUpdate(
   }
 }
 
+type GuestArticle = {
+  result: Record<string, unknown>;
+  /** Same answer and question as text; never sent unless rich is rejected. */
+  fallback: Record<string, unknown> | null;
+};
+
 function guestArticle(input: {
   reply: string;
   richHtml: string | null;
   id: string;
   title?: string;
   description?: string;
-}): Record<string, unknown> {
+}): GuestArticle {
   const plain = input.reply.replace(/\s+/g, ' ').trim().slice(0, 4096);
-  const html = input.richHtml && input.richHtml.length <= 30_000 ? input.richHtml : null;
-
-  return {
+  const html =
+    input.richHtml &&
+    input.richHtml.length <= 30_000 &&
+    isInlineRichHtmlSupported(input.richHtml)
+      ? input.richHtml
+      : null;
+  const base = {
     type: 'article',
     id: input.id.slice(0, 64),
     title: (input.title || 'Pierrot').slice(0, 64),
     description: (input.description || plain).slice(0, 160),
-    input_message_content: html
-      ? { type: 'rich_message', rich_message: { html } }
-      : { type: 'text', message_text: plain, parse_mode: 'HTML' },
+  };
+
+  return {
+    result: {
+      ...base,
+      input_message_content: html
+        ? { type: 'rich_message', rich_message: { html } }
+        : inlineTextFallback({ reply: input.reply, richHtml: null }),
+    },
+    fallback: html
+      ? {
+          ...base,
+          input_message_content: inlineTextFallback({ reply: input.reply, richHtml: html }),
+        }
+      : null,
   };
 }
 
@@ -457,40 +493,63 @@ export async function handleGuestMessageUpdate(
   if (!guest || guest.context.fromBot) return { handled: false, kind: 'none', outcome: 'skipped' };
 
   const startedAt = Date.now();
-  const correlationId = `tgg_${createHash('sha256')
-    .update(guest.guestQueryId)
-    .digest('hex')
-    .slice(0, 32)}`;
+  const correlationId = requestCorrelationId('tgg');
   const senderId = guest.context.senderId;
   const ownerVerified = input.webhookAuthentic && isOwnerTelegramUser(senderId);
   const prompt = guest.context.prompt;
   const contextualPrompt = buildGuestContext(guest.context);
 
-  const answer = async (article: Record<string, unknown>): Promise<boolean> => {
+  let payloadKind: InlinePayloadKind | null = null;
+  let fallbackUsed = false;
+  let backendDurationMs: number | null = null;
+  let deliveryDurationMs: number | null = null;
+  let queryExpired = false;
+  let richRejectionCode: string | null = null;
+  let richRejectionDescription: string | null = null;
+
+  const diagnostics = (): SurfaceDiagnostics => ({
+    payloadKind,
+    fallback: fallbackUsed,
+    backendDurationMs,
+    deliveryDurationMs,
+    queryExpired,
+    richRejectionCode,
+    richRejectionDescription,
+  });
+
+  const answer = async ({ result, fallback }: GuestArticle): Promise<void> => {
+    const deliveryStartedAt = Date.now();
+    payloadKind = guestPayloadKind(result);
+
     try {
       await answerGuestQuery({
         guestQueryId: guest.guestQueryId,
-        result: article,
+        result,
         fetchImpl: input.fetchImpl,
       });
-      return true;
     } catch (error) {
-      if (isRichContentRejected(error) && article.input_message_content) {
-        const content = article.input_message_content as Record<string, unknown>;
-        if (content.type === 'rich_message') {
-          const text = String(prompt || 'Pierrot').slice(0, 4_000);
-          return answer(
-            guestArticle({
-              reply: text,
-              richHtml: null,
-              id: String(article.id || 'guest').slice(0, 64),
-              title: 'Pierrot',
-              description: 'Open the private chat to continue.',
-            })
-          );
-        }
+      if (
+        payloadKind === 'rich_message' &&
+        fallback &&
+        isRichContentRejected(error) &&
+        !isInlineQueryExpired(error)
+      ) {
+        // answerGuestQuery is atomic: the rejected rich attempt sent nothing.
+        // Repeat the same answer and question as text instead of a placeholder.
+        richRejectionCode = safeErrorCode(error);
+        richRejectionDescription = safeErrorDescription(error);
+        fallbackUsed = true;
+        payloadKind = guestPayloadKind(fallback);
+        await answerGuestQuery({
+          guestQueryId: guest.guestQueryId,
+          result: fallback,
+          fetchImpl: input.fetchImpl,
+        });
+        return;
       }
       throw error;
+    } finally {
+      deliveryDurationMs = (deliveryDurationMs ?? 0) + (Date.now() - deliveryStartedAt);
     }
   };
 
@@ -531,6 +590,7 @@ export async function handleGuestMessageUpdate(
           stage: 'owner_media',
           outcome: 'success',
           durationMs: Date.now() - startedAt,
+          ...diagnostics(),
         });
         return { handled: true, kind: 'guest', outcome: 'answered', correlationId };
       }
@@ -564,6 +624,7 @@ export async function handleGuestMessageUpdate(
     }
 
     let assistant: Awaited<ReturnType<typeof requestTelegramAssistantReply>>;
+    const backendStartedAt = Date.now();
 
     try {
       assistant = await requestTelegramAssistantReply({
@@ -581,7 +642,9 @@ export async function handleGuestMessageUpdate(
         timeoutMs: 50_000,
         fetchImpl: input.fetchImpl,
       });
+      backendDurationMs = Date.now() - backendStartedAt;
     } catch (error) {
+      backendDurationMs = Date.now() - backendStartedAt;
       logSurface({
         correlationId,
         kind: 'guest',
@@ -589,6 +652,7 @@ export async function handleGuestMessageUpdate(
         outcome: 'failure',
         durationMs: Date.now() - startedAt,
         errorCode: safeErrorCode(error),
+        ...diagnostics(),
       });
       await answer(
         guestArticle({
@@ -618,9 +682,11 @@ export async function handleGuestMessageUpdate(
       stage: 'completed',
       outcome: 'success',
       durationMs: Date.now() - startedAt,
+      ...diagnostics(),
     });
     return { handled: true, kind: 'guest', outcome: 'answered', correlationId };
   } catch (error) {
+    queryExpired = isInlineQueryExpired(error);
     logSurface({
       correlationId,
       kind: 'guest',
@@ -628,6 +694,8 @@ export async function handleGuestMessageUpdate(
       outcome: 'failure',
       durationMs: Date.now() - startedAt,
       errorCode: safeErrorCode(error),
+      errorDescription: safeErrorDescription(error),
+      ...diagnostics(),
     });
     return { handled: true, kind: 'guest', outcome: 'failed', correlationId };
   }

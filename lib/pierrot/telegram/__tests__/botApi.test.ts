@@ -24,6 +24,20 @@ describe('Telegram API error diagnostics', () => {
     expect(sanitized).not.toContain('https://example.com');
   });
 
+  it('keeps a short technical tag but redacts a quoted user fragment', () => {
+    expect(
+      sanitizeTelegramDescription(
+        'Bad Request: can\'t parse entities: Unsupported start tag "blockquote" at byte offset 12'
+      )
+    ).toContain('"blockquote"');
+
+    const sanitized = sanitizeTelegramDescription(
+      'Bad Request: can\'t parse entities: Unsupported start tag "my secret question"'
+    );
+    expect(sanitized).not.toContain('my secret question');
+    expect(sanitized).toContain('"<redacted>"');
+  });
+
   it('detects an expired or invalid inline query id', () => {
     const expired = new TelegramApiError({
       errorCode: 400,

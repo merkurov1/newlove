@@ -95,12 +95,39 @@ function isMissingTable(error: { code?: string; message?: string } | null | unde
   );
 }
 
-export async function readTelegramUpdateLease(
+/**
+ * The lifecycle lease is optional. Until the focused additive migration is
+ * applied, every update used to take one failing INSERT and log PGRST205. Cache
+ * the missing state briefly so production keeps using the legacy idempotency
+ * path without noisy, repeated writes. A later migration is picked up within a
+ * minute, and an explicit reset keeps tests deterministic.
+ */
+const MISSING_TABLE_RETRY_MS = 60_000;
+let leaseTableMissingUntil = 0;
+
+export function resetTelegramLeaseTableCache(): void {
+  leaseTableMissingUntil = 0;
+}
+
+function isLeaseTableKnownMissing(now = Date.now()): boolean {
+  return leaseTableMissingUntil > now;
+}
+
+function markLeaseTableMissing(now = Date.now()): void {
+  leaseTableMissingUntil = now + MISSING_TABLE_RETRY_MS;
+}
+
+type LeaseRead = {
+  missingTable: boolean;
+  lease: TelegramUpdateLease | null;
+};
+
+async function readTelegramUpdateLeaseState(
   client: SupabaseClient,
   updateId: number | string
-): Promise<TelegramUpdateLease | null> {
+): Promise<LeaseRead> {
   const id = normalizeUpdateId(updateId);
-  if (!id) return null;
+  if (!id) return { missingTable: false, lease: null };
 
   const { data, error } = await client
     .from('telegram_update_leases')
@@ -109,11 +136,21 @@ export async function readTelegramUpdateLease(
     .maybeSingle();
 
   if (error) {
-    if (isMissingTable(error)) return null;
+    if (isMissingTable(error)) {
+      markLeaseTableMissing();
+      return { missingTable: true, lease: null };
+    }
     throw error;
   }
 
-  return rowFrom(data);
+  return { missingTable: false, lease: rowFrom(data) };
+}
+
+export async function readTelegramUpdateLease(
+  client: SupabaseClient,
+  updateId: number | string
+): Promise<TelegramUpdateLease | null> {
+  return (await readTelegramUpdateLeaseState(client, updateId)).lease;
 }
 
 export async function claimTelegramUpdateLease(
@@ -133,8 +170,12 @@ export async function claimTelegramUpdateLease(
 
   let existing: TelegramUpdateLease | null;
 
+  if (isLeaseTableKnownMissing()) return 'unavailable';
+
   try {
-    existing = await readTelegramUpdateLease(client, id);
+    const state = await readTelegramUpdateLeaseState(client, id);
+    if (state.missingTable) return 'unavailable';
+    existing = state.lease;
   } catch (error) {
     console.error(
       '[telegram-lifecycle] Could not read lease:',
@@ -170,8 +211,14 @@ export async function claimTelegramUpdateLease(
       }
     }
 
+    if (isMissingTable(error)) {
+      // Optional table: fall back to the legacy idempotency path silently.
+      markLeaseTableMissing(now);
+      return 'unavailable';
+    }
+
     console.error('[telegram-lifecycle] Could not create lease:', error.code || 'unknown');
-    return isMissingTable(error) ? 'unavailable' : 'unavailable';
+    return 'unavailable';
   }
 
   const decision = decideTelegramUpdateClaim({
@@ -198,6 +245,10 @@ export async function claimTelegramUpdateLease(
     .maybeSingle();
 
   if (error) {
+    if (isMissingTable(error)) {
+      markLeaseTableMissing(now);
+      return 'unavailable';
+    }
     console.error('[telegram-lifecycle] Could not reclaim lease:', error.code || 'unknown');
     return 'unavailable';
   }
@@ -267,6 +318,8 @@ export async function recoverExpiredTelegramLeases(
   client: SupabaseClient,
   now = Date.now()
 ): Promise<number> {
+  if (isLeaseTableKnownMissing(now)) return 0;
+
   const { data, error } = await client
     .from('telegram_update_leases')
     .update({
@@ -280,7 +333,9 @@ export async function recoverExpiredTelegramLeases(
     .select('update_id');
 
   if (error) {
-    if (!isMissingTable(error)) {
+    if (isMissingTable(error)) {
+      markLeaseTableMissing(now);
+    } else {
       console.error('[telegram-lifecycle] Could not recover leases:', error.code || 'unknown');
     }
     return 0;

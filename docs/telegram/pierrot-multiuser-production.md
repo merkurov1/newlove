@@ -17,9 +17,21 @@ access only to `service_role`. The older
 `2026-12-14_pierrot_personal_assistant.sql` remains in use for the existing
 isolated personal profile.
 
-Until the new migration is applied, the webhook falls back to the existing
-`ingest_log` deduplication. Multi-user memory/history profiles require the new
-migration.
+The update lease table alone has a focused, additive hotfix migration:
+
+```
+migrations/2026-12-20_pierrot_telegram_update_leases.sql
+```
+
+It creates only `telegram_update_leases` (plus index, RLS and service-role
+grant) so the lifecycle code can stop logging `PGRST205`. Apply it with a
+version greater than the current production maximum after review; it is safe to
+apply before or after the broad multi-user migration because every statement is
+idempotent.
+
+Until a lease migration is applied, the webhook falls back to the existing
+`ingest_log` deduplication and the missing-table state is cached to avoid noisy
+failing inserts. Multi-user memory/history profiles require the broad migration.
 
 ## 2. Environment
 
