@@ -62,6 +62,10 @@ jest.mock('@/components/useIsTelegram', () => ({
   default: jest.fn(() => false),
 }));
 
+jest.mock('@/components/telegram/useTelegramBottomButton', () => ({
+  useTelegramBottomButton: jest.fn(),
+}));
+
 const useIsTelegramMock = require('@/components/useIsTelegram')
   .default as jest.Mock;
 
@@ -329,6 +333,7 @@ beforeEach(() => {
   vigilSupporters.useVigilSupporters.mockReturnValue(vigilSnapshot());
   identityModule.default.mockReturnValue(templeIdentity());
   useIsTelegramMock.mockReturnValue(false);
+  delete (window as any).Telegram;
   fetchMock.mockReset();
   fetchMock.mockImplementation(defaultFetchMock);
   checkoutClient.createTributeCheckout.mockClear();
@@ -1155,5 +1160,96 @@ describe('Temple home composition', () => {
     expect(
       within(deTraces).queryByText('Released a burden and let it go.')
     ).toBeNull();
+  });
+});
+
+describe('Sanctuary header language control', () => {
+  function renderSanctuary(language: 'en' | 'ru' | 'de') {
+    return render(
+      <TempleLocaleProvider language={language}>
+        <TempleClient />
+      </TempleLocaleProvider>
+    );
+  }
+
+  function headerSwitcher() {
+    const header = screen.getByTestId('temple-topbar');
+
+    return {
+      header,
+      switcher: within(header).getByTestId('temple-language-switcher'),
+    };
+  }
+
+  it('renders EN/RU/DE in the browser header', () => {
+    renderSanctuary('en');
+
+    const { header, switcher } = headerSwitcher();
+
+    expect(within(switcher).getAllByRole('link')).toHaveLength(3);
+    expect(within(switcher).getByRole('link', { name: 'English (EN)' })).toHaveAttribute(
+      'href',
+      '/temple'
+    );
+    expect(within(switcher).getByRole('link', { name: 'Russian (RU)' })).toHaveAttribute(
+      'href',
+      '/ru/temple'
+    );
+    expect(within(switcher).getByRole('link', { name: 'German (DE)' })).toHaveAttribute(
+      'href',
+      '/de/temple'
+    );
+    expect(
+      within(header).getByRole('link', { name: 'Back to World' })
+    ).toBeInTheDocument();
+  });
+
+  it('keeps EN/RU/DE in the Telegram Mini App header', () => {
+    useIsTelegramMock.mockReturnValue(true);
+
+    renderSanctuary('ru');
+
+    const { header, switcher } = headerSwitcher();
+
+    expect(within(switcher).getAllByRole('link')).toHaveLength(3);
+    expect(within(switcher).getByRole('link', { name: 'English (EN)' })).toHaveAttribute(
+      'href',
+      '/temple'
+    );
+    expect(within(switcher).getByRole('link', { name: 'Russian (RU)' })).toHaveAttribute(
+      'href',
+      '/ru/temple'
+    );
+    expect(within(switcher).getByRole('link', { name: 'German (DE)' })).toHaveAttribute(
+      'href',
+      '/de/temple'
+    );
+
+    // The Telegram branch still omits the browser-only World link, and must
+    // not gain a second navigation row just to expose the language control.
+    expect(
+      within(header).queryByRole('link', { name: 'Назад в Мир' })
+    ).toBeNull();
+  });
+
+  it('keeps the language control beside the Telegram identity badge', async () => {
+    useIsTelegramMock.mockReturnValue(true);
+    (window as any).Telegram = {
+      WebApp: {
+        initDataUnsafe: {
+          user: { first_name: 'Pilgrim' },
+        },
+      },
+    };
+
+    renderSanctuary('de');
+
+    expect(await screen.findByText('@Pilgrim')).toBeInTheDocument();
+
+    const { switcher } = headerSwitcher();
+    expect(within(switcher).getByRole('link', { name: 'German (DE)' })).toHaveAttribute(
+      'aria-current',
+      'page'
+    );
   });
 });

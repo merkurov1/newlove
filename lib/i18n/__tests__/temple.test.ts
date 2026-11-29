@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   TEMPLE_LANGUAGES,
   equivalentTemplePath,
@@ -27,6 +29,25 @@ describe('Temple locale routing', () => {
     expect(localizedTemplePath('sanctuary', 'de')).toBe('/de/temple');
     expect(localizedTemplePath('cast', 'ru')).toBe('/ru/cast');
     expect(localizedTemplePath('calm', 'de')).toBe('/de/heartandangel/calm');
+  });
+
+  it('has a real page behind every EN/RU/DE ritual URL', () => {
+    for (const route of TEMPLE_ROUTE_KEYS) {
+      for (const language of TEMPLE_LANGUAGES) {
+        const url = localizedTemplePath(route, language);
+        const page = path.join(
+          process.cwd(),
+          'app',
+          ...url.split('/').filter(Boolean),
+          'page.tsx'
+        );
+
+        expect({ url, exists: fs.existsSync(page) }).toEqual({
+          url,
+          exists: true,
+        });
+      }
+    }
   });
 
   it('does not mistake a ritual path for the Sanctuary or support route', () => {

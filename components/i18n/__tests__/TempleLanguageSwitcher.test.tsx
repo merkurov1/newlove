@@ -2,6 +2,12 @@ import React from 'react';
 import { render, screen } from '@testing-library/react';
 import TempleLanguageSwitcher from '../TempleLanguageSwitcher';
 import { TempleLocaleProvider } from '@/components/temple/TempleLocaleProvider';
+import {
+  LANGUAGE_META,
+  TEMPLE_LANGUAGES,
+  localizedTemplePath,
+  type TempleRouteKey,
+} from '@/lib/i18n/config';
 
 const mockPathname = jest.fn<string | null, []>();
 let memory: Record<string, string> = {};
@@ -20,6 +26,9 @@ describe('TempleLanguageSwitcher', () => {
   beforeEach(() => {
     memory = {};
     mockPathname.mockReturnValue('/ru/cast');
+    window.history.replaceState({}, '', '/');
+    window.sessionStorage.clear();
+    delete (window as any).Telegram;
     Object.defineProperty(window, 'localStorage', {
       configurable: true,
       value: {
@@ -96,5 +105,113 @@ describe('TempleLanguageSwitcher', () => {
     screen.getByRole('link', { name: 'German (DE)' }).click();
 
     expect(memory['merkurov.language-choice']).toBe('de');
+  });
+
+  const RITUAL_ROUTES: TempleRouteKey[] = [
+    'sanctuary',
+    'calm',
+    'letitgo',
+    'absolution',
+    'cast',
+    'vigil',
+    'tribute',
+    'support',
+  ];
+
+  const ROUTE_CASES = RITUAL_ROUTES.flatMap((route) =>
+    TEMPLE_LANGUAGES.map((language) => [route, language] as const)
+  );
+
+  it.each(ROUTE_CASES)(
+    'maps the %s ritual from %s to all three real locales',
+    (route, language) => {
+      mockPathname.mockReturnValue(localizedTemplePath(route, language));
+
+      render(
+        <TempleLocaleProvider language={language}>
+          <TempleLanguageSwitcher />
+        </TempleLocaleProvider>
+      );
+
+      for (const target of TEMPLE_LANGUAGES) {
+        expect(
+          screen.getByRole('link', {
+            name: `${LANGUAGE_META[target].englishName} (${LANGUAGE_META[target].label})`,
+          })
+        ).toHaveAttribute('href', localizedTemplePath(route, target));
+      }
+    }
+  );
+
+  it('keeps every target same-origin so Telegram stays in its WebView', () => {
+    mockPathname.mockReturnValue('/ru/vigil');
+
+    render(
+      <TempleLocaleProvider language="ru">
+        <TempleLanguageSwitcher />
+      </TempleLocaleProvider>
+    );
+
+    for (const link of screen.getAllByRole('link')) {
+      expect(link).toHaveAttribute('href', expect.stringMatching(/^\//));
+      expect(link).not.toHaveAttribute('target');
+      expect(link).not.toHaveAttribute('rel');
+    }
+  });
+
+  it('keeps the live Telegram launch context on Mini App language targets', () => {
+    mockPathname.mockReturnValue('/temple');
+    (window as any).Telegram = {
+      WebApp: {
+        initData: 'signed-launch',
+        version: '8.0',
+        platform: 'ios',
+      },
+    };
+
+    render(
+      <TempleLocaleProvider language="en">
+        <TempleLanguageSwitcher />
+      </TempleLocaleProvider>
+    );
+
+    const german = screen.getByRole('link', { name: 'German (DE)' });
+    const href = german.getAttribute('href') ?? '';
+
+    expect(href.startsWith('/de/temple#')).toBe(true);
+    expect(href).toContain('tgWebAppData=signed-launch');
+    expect(href).toContain('tgWebAppVersion=8.0');
+    expect(href).not.toContain('tgWebAppStartParam');
+
+    german.click();
+
+    expect(
+      window.sessionStorage.getItem('merkurov.temple-language-switch')
+    ).toBe('/de/temple');
+  });
+
+  it('carries ordinary query state and the Telegram launch fragment, but not startapp', () => {
+    mockPathname.mockReturnValue('/ru/vigil');
+    window.history.replaceState(
+      {},
+      '',
+      '/ru/vigil?utm_source=telegram&startapp=temple#tgWebAppData=signed-launch&tgWebAppVersion=8.0&tgWebAppStartParam=temple'
+    );
+
+    render(
+      <TempleLocaleProvider language="ru">
+        <TempleLanguageSwitcher />
+      </TempleLocaleProvider>
+    );
+
+    const german = screen.getByRole('link', { name: 'German (DE)' });
+    const href = german.getAttribute('href') ?? '';
+
+    expect(href.startsWith('/de/vigil?')).toBe(true);
+    expect(href).toContain('utm_source=telegram');
+    expect(href).toContain('tgWebAppData=signed-launch');
+    expect(href).toContain('tgWebAppVersion=8.0');
+    expect(href).not.toContain('startapp');
+    expect(href).not.toContain('tgWebAppStartParam');
   });
 });

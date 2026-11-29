@@ -1,7 +1,7 @@
 'use client';
 
 import { usePathname } from 'next/navigation';
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   LANGUAGE_META,
   TEMPLE_LANGUAGES,
@@ -9,6 +9,10 @@ import {
   type TempleLanguage,
 } from '@/lib/i18n/config';
 import { useTempleLocale } from '@/components/temple/TempleLocaleProvider';
+import {
+  buildTempleLanguageContextSuffix,
+  markLanguageSwitchNavigation,
+} from '@/lib/telegram/launchContext';
 
 const LANGUAGE_CHOICE_KEY = 'merkurov.language-choice';
 
@@ -40,6 +44,19 @@ export default function TempleLanguageSwitcher({
 }) {
   const pathname = usePathname();
   const { language } = useTempleLocale();
+  const [contextSuffix, setContextSuffix] = useState('');
+
+  useEffect(() => {
+    // Read the live URL after hydration only: the server cannot know the
+    // Telegram launch fragment, and the plain path must stay the SSR fallback.
+    // This is external browser state feeding the rendered href, not derived
+    // React state, so the hydration-safe effect is intentional.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setContextSuffix(buildTempleLanguageContextSuffix(window.location.href));
+  }, [pathname]);
+
+  const languageHref = (target: TempleLanguage) =>
+    `${equivalentTemplePath(pathname, target)}${contextSuffix}`;
 
   return (
     <nav
@@ -61,11 +78,26 @@ export default function TempleLanguageSwitcher({
            */
           <a
             key={target}
-            href={equivalentTemplePath(pathname, target)}
+            href={languageHref(target)}
             hrefLang={target}
             aria-current={active ? 'page' : undefined}
             aria-label={`${LANGUAGE_META[target].englishName} (${LANGUAGE_META[target].label})`}
-            onClick={() => rememberLanguage(target)}
+            onClick={(event) => {
+              rememberLanguage(target);
+
+              // A modified click may open a separate tab, so the marker must
+              // only describe a same-document language change.
+              if (
+                !event.metaKey &&
+                !event.ctrlKey &&
+                !event.shiftKey &&
+                !event.altKey
+              ) {
+                markLanguageSwitchNavigation(
+                  equivalentTemplePath(pathname, target)
+                );
+              }
+            }}
             className={`rounded-full px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-wider transition-colors ${
               active
                 ? 'bg-[#1D1B18] text-[#F5F2EB]'

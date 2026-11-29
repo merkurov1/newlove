@@ -23,6 +23,10 @@ import {
 import { resolveTelegramChrome } from '@/lib/telegram/chrome';
 import { getTelegramWebApp, hapticSelection } from '@/lib/telegram/webApp';
 import { attachTelegramLifecycle } from '@/lib/telegram/lifecycle';
+import {
+  consumeLanguageSwitchNavigation,
+  isSameTempleSection,
+} from '@/lib/telegram/launchContext';
 
 const WORLD_ROUTE = '/heartandangel/world';
 
@@ -203,6 +207,19 @@ export default function TelegramMiniApp() {
     if (!isTelegram) return;
 
     const handleStartParam = () => {
+      // A Temple language change reloads the document with the Telegram launch
+      // fragment so signed initData survives. That load is an in-app choice,
+      // not a new deep link, and must not replay `startapp` back to the English
+      // entry route. Consume the one-shot marker for this pathname only.
+      if (startParamHandledRef.current?.startsWith('language-switch:')) {
+        return;
+      }
+
+      if (consumeLanguageSwitchNavigation(pathname)) {
+        startParamHandledRef.current = `language-switch:${pathname}`;
+        return;
+      }
+
       const tg = getTelegramWebApp();
       // The SDK is the primary source, but Telegram also passes the value as
       // `tgWebAppStartParam`. The URL fallback lets a deep link resolve before
@@ -221,7 +238,13 @@ export default function TelegramMiniApp() {
 
       // Unknown payloads are ignored: the current first-party route is already
       // a safe destination, and an external URL is never accepted here.
-      if (target && target !== pathname) {
+      // A Temple deep link that names the section already open in another
+      // language must also leave the localized page in place.
+      if (
+        target &&
+        target !== pathname &&
+        !isSameTempleSection(pathname, target)
+      ) {
         pendingReplaceRef.current = target;
         router.replace(target);
       }
