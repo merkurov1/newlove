@@ -108,6 +108,7 @@ import {
 import { requestPersonalAssistantReply } from '@/lib/pierrot/personalAssistant/gateway';
 import {
   handleEditorialEditCommand,
+  handleEditorialPublishCallback,
   handleEditorialReviewCallback,
 } from '@/lib/telegram/ecosystem/editorial/telegramReview.server';
 
@@ -2208,6 +2209,20 @@ bot.callbackQuery(/^hp:(accept|decline|status|end):([0-9a-fA-F-]{36})$/, async (
 
   await handleHumanCallback(ctx, action, requestId);
 });
+
+bot.callbackQuery(
+  /^ed:publish:([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$/,
+  async (ctx) => {
+    const draftId = ctx.match?.[1];
+
+    if (!draftId) {
+      await ctx.answerCallbackQuery({ text: 'Invalid draft' }).catch(() => undefined);
+      return;
+    }
+
+    await handleEditorialPublishCallback(ctx, draftId);
+  }
+);
 
 bot.callbackQuery(
   /^ed:(approve|edit|skip|delay):([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$/,

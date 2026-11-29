@@ -247,7 +247,7 @@ const SKIP_REASONS: Record<string, Bilingual> = {
 const DRAFT_STATUSES: Record<string, Bilingual> = {
   draft: { ru: 'черновик', en: 'draft' },
   edit_requested: { ru: 'запрошена правка', en: 'edit requested' },
-  approved: { ru: 'одобрен (не опубликован)', en: 'approved (not published)' },
+  approved: { ru: 'одобрен · ожидает публикации', en: 'approved · awaiting publication' },
   rejected: { ru: 'отклонён', en: 'rejected' },
   skipped: { ru: 'пропущен', en: 'skipped' },
   delayed: { ru: 'отложен', en: 'delayed' },
@@ -290,14 +290,14 @@ export function copy(lang: EditorialLang) {
   const ru = lang === 'ru';
 
   return {
-    kicker: ru ? 'TELEGRAM EDITORIAL · STAGE 2' : 'TELEGRAM EDITORIAL · STAGE 2',
+    kicker: ru ? 'TELEGRAM EDITORIAL · STAGE 3' : 'TELEGRAM EDITORIAL · STAGE 3',
     title: ru ? 'Редакционная комната.' : 'The editorial room.',
     lede: ru
-      ? 'Один owner-only раздел: состояние цикла, сбор публичных событий, черновики и личная проверка в Telegram. Публикация в канал не выполняется.'
-      : 'One owner-only room for cycle state, public-source ingestion, drafts and private Telegram review. Nothing here publishes to a channel.',
+      ? 'Один owner-only раздел: состояние цикла, сбор публичных событий, черновики и личная проверка в Telegram. Публикация в канал выполняется только отдельной кнопкой владельца в боте.'
+      : 'One owner-only room for cycle state, public-source ingestion, drafts and private Telegram review. The channel is reached only by a separate owner button in the bot.',
     langRu: 'RU',
     langEn: 'EN',
-    reviewBadge: ru ? 'review-only · без публикации' : 'review-only · no publishing',
+    reviewBadge: ru ? 'ручная публикация · только владелец' : 'manual publish · owner only',
     ownerBadge: ru ? 'только владелец' : 'owner only',
     live: ru ? 'Статус' : 'Status',
     settingsTitle: ru ? 'Редакционный цикл' : 'Editorial cycle',
@@ -383,11 +383,11 @@ export function copy(lang: EditorialLang) {
     runResultTitle: ru ? 'Результат запуска' : 'Run result',
     draftsTitle: ru ? 'Черновики' : 'Drafts',
     draftsHint: ru
-      ? 'Одобрение фиксирует решение, но не публикует. Итоговый текст и адресат видны до действия.'
-      : 'Approval records a decision but does not publish. The final text and destination are visible before acting.',
+      ? 'Одобрение отправляет точный финальный предпросмотр в личный Telegram. Публикация — только отдельной кнопкой «Опубликовать в канал» в боте.'
+      : 'Approval sends the exact final preview to the owner’s private Telegram. Publishing requires the separate “Publish to channel” button in the bot.',
     destination: ru
-      ? 'Куда: личный Telegram владельца · публичный канал не используется'
-      : 'Destination: owner’s private Telegram · no public channel',
+      ? 'Куда: личный Telegram владельца → канал только по отдельному подтверждению'
+      : 'Destination: owner’s private Telegram → channel only after separate confirmation',
     noDrafts: ru ? 'Нет новых значимых событий.' : 'No new significant events.',
     noDraftsHint: ru
       ? 'Соберите выпуск или откройте предпросмотр, чтобы увидеть причины пропуска.'
@@ -423,8 +423,8 @@ export function copy(lang: EditorialLang) {
     notPersisted: ru ? 'не сохранено' : 'not saved',
     persisted: ru ? 'сохранено' : 'saved',
     storageUnavailable: ru
-      ? 'Хранилище редакционных данных недоступно. Проверьте, применена ли миграция Stage 2, и повторите.'
-      : 'Editorial storage is unavailable. Check whether the Stage 2 migration is applied and try again.',
+      ? 'Хранилище редакционных данных недоступно. Проверьте, применены ли редакционные миграции, и повторите.'
+      : 'Editorial storage is unavailable. Check whether the editorial migrations are applied and try again.',
     refresh: ru ? 'Обновить статус' : 'Refresh status',
     refreshing: ru ? 'Обновляем…' : 'Refreshing…',
     lastEventNever: ru ? '—' : '—',

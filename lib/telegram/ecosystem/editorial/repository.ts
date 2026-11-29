@@ -9,6 +9,8 @@ import type {
   EditorialDraft,
   EditorialEvent,
   EditorialJournalEntry,
+  EditorialPublication,
+  EditorialPublicationClaim,
   EditorialRunLock,
   EditorialRunRecord,
   EditorialSettings,
@@ -41,6 +43,52 @@ export type EditorialRepository = {
   getRunLock(): Promise<EditorialRunLock | null>;
   getLastRun(): Promise<EditorialRunRecord | null>;
   setLastRun(record: EditorialRunRecord): Promise<void>;
+  /**
+   * Persist the exact rendered preview that the owner just received. Only a
+   * complete, confirmed delivery calls this; the stored hash must equal the
+   * draft content hash at publish time.
+   */
+  markDraftPreviewed(input: {
+    draftId: string;
+    previewHash: string;
+    previewParts: string[];
+    previewedAt: string;
+    reviewChatId?: number | null;
+    reviewMessageId?: number | null;
+    now: string;
+  }): Promise<EditorialDraft>;
+  /** Set only after Telegram returned a positive message id. */
+  markDraftPublished(draftId: string, now: string): Promise<EditorialDraft>;
+  getPublication(draftId: string): Promise<EditorialPublication | null>;
+  listPublications(draftIds: readonly string[]): Promise<EditorialPublication[]>;
+  /**
+   * Atomic one-sender claim. A sent row is never claimed again; a failed row
+   * may be retried explicitly; a fresh `sending` row blocks concurrent callers.
+   */
+  claimPublication(input: {
+    draftId: string;
+    channelKey: string;
+    channelTarget: string;
+    contentHash: string;
+    previewHash: string;
+    requestedBy: number | null;
+    now: string;
+    leaseTtlSeconds?: number;
+  }): Promise<EditorialPublicationClaim>;
+  markPublicationSent(input: {
+    draftId: string;
+    telegramChatId: number | null;
+    telegramMessageId: number;
+    telegramMessageIds: number[];
+    now: string;
+  }): Promise<EditorialPublication>;
+  markPublicationFailed(input: {
+    draftId: string;
+    error: string;
+    telegramChatId?: number | null;
+    telegramMessageIds?: number[];
+    now: string;
+  }): Promise<EditorialPublication>;
 };
 
 export class EditorialStorageError extends Error {

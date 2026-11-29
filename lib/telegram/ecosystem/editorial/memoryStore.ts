@@ -15,6 +15,8 @@ import {
   type EditorialDraft,
   type EditorialEvent,
   type EditorialJournalEntry,
+  type EditorialPublication,
+  type EditorialPublicationClaim,
   type EditorialRunLock,
   type EditorialRunRecord,
   type EditorialSettings,
@@ -35,6 +37,7 @@ export class InMemoryEditorialRepository implements EditorialRepository {
   private readonly drafts = new Map<string, EditorialDraft>();
   private readonly journal: EditorialJournalEntry[] = [];
   private readonly covered = new Map<string, ManualCoveredEvent>();
+  private readonly publications = new Map<string, EditorialPublication>();
   private settings: EditorialSettings = { ...DEFAULT_EDITORIAL_SETTINGS };
   private runLock: EditorialRunLock | null = null;
   private lastRun: EditorialRunRecord | null = null;
@@ -225,4 +228,188 @@ export class InMemoryEditorialRepository implements EditorialRepository {
   async setLastRun(record: EditorialRunRecord): Promise<void> {
     this.lastRun = { ...record, sources: { ...record.sources } };
   }
+
+  async markDraftPreviewed(input: {
+    draftId: string;
+    previewHash: string;
+    previewParts: string[];
+    previewedAt: string;
+    reviewChatId?: number | null;
+    reviewMessageId?: number | null;
+    now: string;
+  }): Promise<EditorialDraft> {
+    const draft = this.drafts.get(input.draftId);
+
+    if (!draft) throw new EditorialStorageError('Draft not found.');
+
+    const stored: EditorialDraft = {
+      ...draft,
+      previewHash: input.previewHash,
+      previewParts: [...input.previewParts],
+      previewedAt: input.previewedAt,
+      ...(input.reviewChatId !== undefined ? { reviewChatId: input.reviewChatId } : {}),
+      ...(input.reviewMessageId !== undefined ? { reviewMessageId: input.reviewMessageId } : {}),
+      updatedAt: input.now,
+    };
+
+    this.drafts.set(stored.id, stored);
+    return { ...stored };
+  }
+
+  async markDraftPublished(draftId: string, now: string): Promise<EditorialDraft> {
+    const draft = this.drafts.get(draftId);
+
+    if (!draft) throw new EditorialStorageError('Draft not found.');
+
+    const stored: EditorialDraft = { ...draft, publishedAt: now, updatedAt: now };
+    this.drafts.set(draftId, stored);
+    return { ...stored };
+  }
+
+  async getPublication(draftId: string): Promise<EditorialPublication | null> {
+    const publication = this.publications.get(draftId);
+    return publication ? clonePublication(publication) : null;
+  }
+
+  async listPublications(draftIds: readonly string[]): Promise<EditorialPublication[]> {
+    const wanted = new Set(draftIds);
+
+    return [...this.publications.values()]
+      .filter((publication) => wanted.has(publication.draftId))
+      .map(clonePublication);
+  }
+
+  async claimPublication(input: {
+    draftId: string;
+    channelKey: string;
+    channelTarget: string;
+    contentHash: string;
+    previewHash: string;
+    requestedBy: number | null;
+    now: string;
+    leaseTtlSeconds?: number;
+  }): Promise<EditorialPublicationClaim> {
+    const existing = this.publications.get(input.draftId);
+
+    if (existing) {
+      if (existing.status === 'sent') {
+        return { status: 'already_sent', publication: clonePublication(existing) };
+      }
+
+      const leaseMs = Math.max(30, input.leaseTtlSeconds ?? 120) * 1000;
+      const updatedMs = Date.parse(existing.updatedAt);
+      const nowMs = Date.parse(input.now);
+      const stale = Number.isFinite(updatedMs) && Number.isFinite(nowMs)
+        ? nowMs - updatedMs >= leaseMs
+        : false;
+
+      if (existing.status === 'sending' && !stale) {
+        return { status: 'in_progress', publication: clonePublication(existing) };
+      }
+
+      const retried: EditorialPublication = {
+        ...existing,
+        channelKey: input.channelKey,
+        channelTarget: input.channelTarget,
+        contentHash: input.contentHash,
+        previewHash: input.previewHash,
+        status: 'sending',
+        attempts: existing.attempts + 1,
+        requestedBy: input.requestedBy,
+        telegramChatId: null,
+        telegramMessageId: null,
+        telegramMessageIds: [],
+        error: null,
+        updatedAt: input.now,
+        sentAt: null,
+      };
+
+      this.publications.set(input.draftId, retried);
+      return { status: 'claimed', publication: clonePublication(retried) };
+    }
+
+    const publication: EditorialPublication = {
+      draftId: input.draftId,
+      channelKey: input.channelKey,
+      status: 'sending',
+      contentHash: input.contentHash,
+      previewHash: input.previewHash,
+      channelTarget: input.channelTarget,
+      telegramChatId: null,
+      telegramMessageId: null,
+      telegramMessageIds: [],
+      attempts: 1,
+      requestedBy: input.requestedBy,
+      error: null,
+      createdAt: input.now,
+      updatedAt: input.now,
+      sentAt: null,
+    };
+
+    this.publications.set(input.draftId, publication);
+    return { status: 'claimed', publication: clonePublication(publication) };
+  }
+
+  async markPublicationSent(input: {
+    draftId: string;
+    telegramChatId: number | null;
+    telegramMessageId: number;
+    telegramMessageIds: number[];
+    now: string;
+  }): Promise<EditorialPublication> {
+    const publication = this.publications.get(input.draftId);
+
+    if (!publication) throw new EditorialStorageError('Publication not found.');
+    if (!Number.isSafeInteger(input.telegramMessageId) || input.telegramMessageId <= 0) {
+      throw new EditorialStorageError('A positive Telegram message id is required.');
+    }
+
+    if (publication.status === 'sent') return clonePublication(publication);
+
+    const sent: EditorialPublication = {
+      ...publication,
+      status: 'sent',
+      telegramChatId: input.telegramChatId,
+      telegramMessageId: input.telegramMessageId,
+      telegramMessageIds: [...input.telegramMessageIds],
+      error: null,
+      updatedAt: input.now,
+      sentAt: input.now,
+    };
+
+    this.publications.set(input.draftId, sent);
+    return clonePublication(sent);
+  }
+
+  async markPublicationFailed(input: {
+    draftId: string;
+    error: string;
+    telegramChatId?: number | null;
+    telegramMessageIds?: number[];
+    now: string;
+  }): Promise<EditorialPublication> {
+    const publication = this.publications.get(input.draftId);
+
+    if (!publication) throw new EditorialStorageError('Publication not found.');
+    if (publication.status === 'sent') return clonePublication(publication);
+
+    const failed: EditorialPublication = {
+      ...publication,
+      status: 'failed',
+      error: input.error.slice(0, 500),
+      telegramChatId: input.telegramChatId ?? publication.telegramChatId,
+      telegramMessageIds: input.telegramMessageIds ?? publication.telegramMessageIds,
+      updatedAt: input.now,
+    };
+
+    this.publications.set(input.draftId, failed);
+    return clonePublication(failed);
+  }
+}
+
+function clonePublication(publication: EditorialPublication): EditorialPublication {
+  return {
+    ...publication,
+    telegramMessageIds: [...publication.telegramMessageIds],
+  };
 }

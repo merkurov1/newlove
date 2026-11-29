@@ -9,6 +9,7 @@ import {
   type EditorialDraft,
   type EditorialFormat,
   type EditorialJournalEntry,
+  type EditorialPublication,
   type EditorialRunRecord,
   type EditorialValidationViolation,
 } from '@/lib/telegram/ecosystem/editorial/types';
@@ -269,6 +270,7 @@ function ResultDetails({
 
 function DraftCard({
   draft,
+  publication,
   journal,
   lang,
   editing,
@@ -281,6 +283,7 @@ function DraftCard({
   onTestSend,
 }: {
   draft: EditorialDraft;
+  publication: EditorialPublication | null;
   journal: EditorialJournalEntry[];
   lang: EditorialLang;
   editing: { id: string; body: string } | null;
@@ -312,6 +315,26 @@ function DraftCard({
       </header>
 
       <p className="pw-editorial-destination">{c.destination}</p>
+
+      {publication && publication.status === 'sent' && (
+        <p className="pw-editorial-draft-note" data-publication-status="sent">
+          {lang === 'ru' ? 'Опубликовано в канал' : 'Published to channel'} · message_id:{' '}
+          <code>{publication.telegramMessageId ?? '—'}</code>
+        </p>
+      )}
+
+      {publication && publication.status === 'failed' && (
+        <p className="pw-editorial-draft-note" data-publication-status="failed" role="alert">
+          {lang === 'ru' ? 'Публикация не подтверждена' : 'Publication not confirmed'}
+          {publication.error ? `: ${publication.error}` : ''}
+        </p>
+      )}
+
+      {publication && publication.status === 'sending' && (
+        <p className="pw-editorial-draft-note" data-publication-status="sending">
+          {lang === 'ru' ? 'Публикация выполняется' : 'Publication in progress'}
+        </p>
+      )}
 
       <EditorialMessagePreview draft={draft} lang={lang} />
 
@@ -487,6 +510,16 @@ export default function TelegramEditorialWorkspace({
 
     return map;
   }, [snapshot.journal]);
+
+  const publicationByDraft = useMemo(() => {
+    const map = new Map<string, EditorialPublication>();
+
+    for (const publication of snapshot.publications ?? []) {
+      map.set(publication.draftId, publication);
+    }
+
+    return map;
+  }, [snapshot.publications]);
 
   async function refreshStatus() {
     setRefreshing(true);
@@ -1016,6 +1049,7 @@ export default function TelegramEditorialWorkspace({
                 <DraftCard
                   key={draft.id}
                   draft={draft}
+                  publication={publicationByDraft.get(draft.id) ?? null}
                   journal={journalByDraft.get(draft.id) ?? []}
                   lang={lang}
                   editing={editing}

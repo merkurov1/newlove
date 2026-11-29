@@ -1,15 +1,18 @@
 /**
- * Telegram DM review callbacks and the edit command.
+ * Telegram DM review callbacks, the edit command and the explicit publish
+ * callback.
  *
- * The callback payload carries only an action and a draft UUID. Identity is
- * always the server-derived Telegram sender plus the server-configured owner.
- * Every path here writes only the private owner DM; there is no channel send.
+ * Callback payloads carry only an action and a draft UUID. Identity is always
+ * the server-derived Telegram sender plus the server-configured owner. Approve
+ * writes only the private owner DM preview; the separate publish callback is
+ * the only path that sends to the registry-configured channel.
  */
 
 import type { Context } from 'grammy';
 
 import { assertServerOnly } from '@/lib/serverOnly';
 import { getServerSupabaseClient } from '@/lib/serverAuth';
+import { loadChannelRegistry } from '@/lib/telegram/ecosystem/channels.server';
 import { getNotificationOwnerId } from '@/lib/telegram/notifications';
 import { createEditorialStore } from './store.server';
 import { reviewStoredDraft } from './service.server';
@@ -18,6 +21,13 @@ import {
   parseEditorialReviewCallback,
   type ReviewAction,
 } from './review';
+import {
+  parseEditorialPublishCallback,
+} from './publication';
+import {
+  deliverApprovedPreviewToOwner,
+  publishEditorialDraft,
+} from './publication.server';
 import {
   buildEditInstruction,
   buildEditorialReviewKeyboard,
@@ -143,6 +153,43 @@ export async function handleEditorialReviewCallback(
       return;
     }
 
+    if (parsed.action === 'approve') {
+      const preview = await deliverApprovedPreviewToOwner(store, result.draft, {
+        ownerId,
+        resolveHref: resolveEditorialReviewHref,
+      });
+
+      if (!preview.ok) {
+        // Keep the original Approve button: the owner can retry the preview.
+        await ctx.answerCallbackQuery({ text: 'Preview failed' }).catch(() => undefined);
+        await ctx
+          .reply(
+            'Черновик одобрен, но финальный предпросмотр не доставлен. Публикация запрещена. Нажмите «Одобрить» ещё раз.'
+          )
+          .catch(() => undefined);
+        return;
+      }
+
+      await ctx.answerCallbackQuery({ text: 'Approved · preview sent' }).catch(() => undefined);
+      const outcome = [
+        '✅ Черновик одобрен.',
+        '',
+        'Ниже отправлен точный финальный предпросмотр. Публикация выполняется только отдельной кнопкой «Опубликовать в канал».',
+        `ID: ${result.draft.id}`,
+      ].join('\n');
+
+      try {
+        await ctx.editMessageText(outcome, {
+          parse_mode: 'HTML',
+          reply_markup: { inline_keyboard: [] },
+        });
+      } catch {
+        await ctx.reply(outcome, { parse_mode: 'HTML' }).catch(() => undefined);
+      }
+
+      return;
+    }
+
     await ctx.answerCallbackQuery({ text: 'Recorded' }).catch(() => undefined);
 
     const outcome = buildReviewOutcomeText(parsed.action, result.draft);
@@ -155,6 +202,103 @@ export async function handleEditorialReviewCallback(
     } catch {
       await ctx.reply(outcome, { parse_mode: 'HTML' }).catch(() => undefined);
     }
+  } catch {
+    await ctx.answerCallbackQuery({ text: 'Storage unavailable' }).catch(() => undefined);
+  }
+}
+
+async function clearPreviewKeyboard(ctx: Context): Promise<void> {
+  await ctx.editMessageReplyMarkup({ reply_markup: { inline_keyboard: [] } }).catch(() => undefined);
+}
+
+export async function handleEditorialPublishCallback(
+  ctx: Context,
+  draftId: string
+): Promise<void> {
+  const parsed = parseEditorialPublishCallback(`ed:publish:${draftId}`);
+  const ownerId = getNotificationOwnerId();
+  const fromUserId = ctx.from?.id;
+
+  if (!parsed || !authorizeEditorialReviewer({ fromUserId, ownerId })) {
+    await ctx.answerCallbackQuery({ text: 'Unauthorized' }).catch(() => undefined);
+    return;
+  }
+
+  if (!isPrivateOwnerContext(ctx)) {
+    await ctx.answerCallbackQuery({ text: 'Owner DM only' }).catch(() => undefined);
+    return;
+  }
+
+  let supabase: ReturnType<typeof getServerSupabaseClient>;
+
+  try {
+    supabase = getServerSupabaseClient({ useServiceRole: true });
+  } catch {
+    await ctx.answerCallbackQuery({ text: 'Storage unavailable' }).catch(() => undefined);
+    return;
+  }
+
+  try {
+    const store = createEditorialStore(supabase);
+    const registry = await loadChannelRegistry(supabase);
+    const result = await publishEditorialDraft(store, {
+      draftId: parsed.draftId,
+      ownerId,
+      actorUserId: fromUserId,
+      registry,
+      env: process.env,
+    });
+
+    if (result.ok) {
+      await clearPreviewKeyboard(ctx);
+      await ctx.answerCallbackQuery({
+        text: result.alreadyPublished ? 'Already published' : 'Published',
+      }).catch(() => undefined);
+
+      const messageId = result.publication.telegramMessageId;
+
+      await ctx
+        .reply(
+          [
+            result.alreadyPublished
+              ? 'ℹ️ Этот черновик уже опубликован. Повторная отправка не выполнялась.'
+              : '✅ Опубликовано в канал.',
+            messageId ? `message_id: ${messageId}` : '',
+            `ID: ${parsed.draftId}`,
+          ]
+            .filter(Boolean)
+            .join('\n')
+        )
+        .catch(() => undefined);
+      return;
+    }
+
+    await ctx
+      .answerCallbackQuery({ text: result.code === 'delivery_failed' ? 'Delivery failed' : 'Blocked' })
+      .catch(() => undefined);
+
+    if (
+      result.code === 'preview_stale' ||
+      result.code === 'preview_missing' ||
+      result.code === 'invalid_status' ||
+      result.code === 'already_published' ||
+      result.code === 'channel_not_allowed' ||
+      result.code === 'channel_unresolved'
+    ) {
+      await clearPreviewKeyboard(ctx);
+    }
+
+    const detail = result.publication?.error
+      ? ` Ошибка: ${result.publication.error}`
+      : '';
+
+    await ctx
+      .reply(
+        result.code === 'delivery_failed'
+          ? `❌ Публикация не подтверждена Telegram.${detail} Кнопка оставлена для повторной попытки.`
+          : `❌ Публикация не выполнена: ${result.code}. Текст не отправлен.`
+      )
+      .catch(() => undefined);
   } catch {
     await ctx.answerCallbackQuery({ text: 'Storage unavailable' }).catch(() => undefined);
   }

@@ -29,7 +29,7 @@ function sourceFiles(directory: string, skip: ReadonlySet<string>): string[] {
   return files;
 }
 
-describe('Stage 2 privacy and no-public-send guards', () => {
+describe('editorial privacy and gated-publication guards', () => {
   const skip = new Set(['__tests__', 'testing']);
   const files = [...sourceFiles(ROOT, skip), ...sourceFiles(ROUTES, new Set(['__tests__']))];
   const combined = files.map((path) => readFileSync(path, 'utf8')).join('\n');
@@ -49,16 +49,25 @@ describe('Stage 2 privacy and no-public-send guards', () => {
     expect(combined).not.toContain('publishVigilChannelPost');
   });
 
-  it('has no public channel send target or raw Telegram API call', () => {
-    expect(combined).not.toContain('api.telegram.org');
-    expect(combined).not.toContain('sendMessage(');
+  it('has only one gated channel sender, with no hardcoded recipient', () => {
+    const publisher = readFileSync(join(ROOT, 'publication.server.ts'), 'utf8');
+    const senderFiles = files.filter((path) => readFileSync(path, 'utf8').includes('api.telegram.org'));
+
+    expect(senderFiles).toEqual([join(ROOT, 'publication.server.ts')]);
+    expect(publisher).toContain('resolveEditorialPublishTarget');
+    expect(publisher).toContain('claimPublication');
+    expect(publisher).toContain('markPublicationSent');
+    expect(publisher).not.toContain('TELEGRAM_CHANNEL_ID');
+    expect(publisher).not.toContain('TEMPLE_CHANNEL_ID');
+    expect(publisher).not.toContain('merkurov_am');
+    expect(publisher).not.toContain('heartandangel');
     expect(combined).not.toMatch(/chat_id\s*:\s*['"`]@/);
     expect(combined).not.toMatch(
       /sendTelegramMessage\([^)]*(?:TELEGRAM_CHANNEL_ID|TEMPLE_CHANNEL_ID|merkurov_am|unframed_am|heartandangel)/
     );
   });
 
-  it('has no autonomous mode, cron route or publication/outbox table', () => {
+  it('has no autonomous mode, cron route or autopublish flag', () => {
     const vercel = readFileSync(join(process.cwd(), 'vercel.json'), 'utf8');
 
     expect(vercel).not.toContain('telegram-editorial');
@@ -66,8 +75,15 @@ describe('Stage 2 privacy and no-public-send guards', () => {
     expect(existsSync(join(process.cwd(), 'app/api/cron/telegram-editorial/route.ts'))).toBe(false);
     expect(combined).not.toContain('PIERROT_EDITORIAL_AUTOPUBLISH');
     expect(combined).not.toContain('PIERROT_GROUP_');
-    expect(combined).not.toContain('telegram_publications');
     expect(combined).not.toMatch(/create table[^;]*outbox/i);
+  });
+
+  it('registers a separate publish callback in addition to the four review actions', () => {
+    const route = readFileSync(join(process.cwd(), 'app/api/pierrot/route.ts'), 'utf8');
+
+    expect(route).toContain('handleEditorialPublishCallback');
+    expect(route).toMatch(/\/\^ed:publish:/);
+    expect(route).not.toMatch(/ed:publish:.*(?:owner|chat|user)/i);
   });
 
   it('only sends review messages to the server-derived owner id in the route', () => {
