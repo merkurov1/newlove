@@ -10,6 +10,8 @@ import {
   type EditorialDraft,
   type EditorialEvent,
   type EditorialJournalEntry,
+  type EditorialRunLock,
+  type EditorialRunRecord,
   type EditorialSettings,
   type ManualCoveredEvent,
 } from './types';
@@ -29,6 +31,8 @@ export class InMemoryEditorialRepository implements EditorialRepository {
   private readonly journal: EditorialJournalEntry[] = [];
   private readonly covered = new Map<string, ManualCoveredEvent>();
   private settings: EditorialSettings = { ...DEFAULT_EDITORIAL_SETTINGS };
+  private runLock: EditorialRunLock | null = null;
+  private lastRun: EditorialRunRecord | null = null;
   private eventSequence = 0;
   private draftSequence = 0;
 
@@ -117,6 +121,13 @@ export class InMemoryEditorialRepository implements EditorialRepository {
       .map((entry) => ({ ...entry, metadata: { ...entry.metadata } }));
   }
 
+  async listRecentJournal(limit: number): Promise<EditorialJournalEntry[]> {
+    return [...this.journal]
+      .sort((left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt))
+      .slice(0, Math.max(0, limit))
+      .map((entry) => ({ ...entry, metadata: { ...entry.metadata } }));
+  }
+
   async listManualCovered(channelKey?: string): Promise<ManualCoveredEvent[]> {
     return [...this.covered.values()].filter(
       (entry) => !channelKey || entry.channelKey === channelKey
@@ -140,5 +151,41 @@ export class InMemoryEditorialRepository implements EditorialRepository {
     if (key === 'manual_day') {
       this.settings = { ...this.settings, manualDay: settingEnabled(value) };
     }
+  }
+
+  async tryAcquireRunLock(input: {
+    token: string;
+    now: string;
+    ttlSeconds: number;
+  }): Promise<boolean> {
+    if (this.runLock) {
+      const startedMs = Date.parse(this.runLock.startedAt);
+      const nowMs = Date.parse(input.now);
+
+      if (Number.isFinite(startedMs) && Number.isFinite(nowMs)) {
+        if (nowMs - startedMs < input.ttlSeconds * 1000) return false;
+      } else {
+        return false;
+      }
+    }
+
+    this.runLock = { token: input.token, startedAt: input.now };
+    return true;
+  }
+
+  async releaseRunLock(token: string): Promise<void> {
+    if (this.runLock?.token === token) this.runLock = null;
+  }
+
+  async getRunLock(): Promise<EditorialRunLock | null> {
+    return this.runLock ? { ...this.runLock } : null;
+  }
+
+  async getLastRun(): Promise<EditorialRunRecord | null> {
+    return this.lastRun ? { ...this.lastRun, sources: { ...this.lastRun.sources } } : null;
+  }
+
+  async setLastRun(record: EditorialRunRecord): Promise<void> {
+    this.lastRun = { ...record, sources: { ...record.sources } };
   }
 }

@@ -20,11 +20,19 @@ jest.mock('@/lib/telegram/notifications', () => ({
   isNotificationOwner: jest.fn((userId: number) => userId === 42),
 }));
 
-jest.mock('@/lib/telegram/ecosystem/editorial/store.server', () => ({
-  createEditorialStore: jest.fn(() => ({
+jest.mock('@/lib/telegram/ecosystem/editorial/store.server', () => {
+  const store = {
     upsertEvents: jest.fn(async () => []),
-  })),
-}));
+    tryAcquireRunLock: jest.fn(async () => true),
+    releaseRunLock: jest.fn(async () => undefined),
+    setLastRun: jest.fn(async () => undefined),
+  };
+
+  return {
+    createEditorialStore: jest.fn(() => store),
+    __store: store,
+  };
+});
 
 jest.mock('@/lib/telegram/ecosystem/editorial/ingest.server', () => ({
   loadEditorialSourceEvents: jest.fn(async () => ({
@@ -64,6 +72,13 @@ const service = require('@/lib/telegram/ecosystem/editorial/service.server') as 
   generateEditorialDrafts: jest.Mock;
   persistEditorialGeneration: jest.Mock;
   attachReviewMessage: jest.Mock;
+};
+const editorialStore = require('@/lib/telegram/ecosystem/editorial/store.server') as {
+  __store: {
+    tryAcquireRunLock: jest.Mock;
+    releaseRunLock: jest.Mock;
+    setLastRun: jest.Mock;
+  };
 };
 
 const DRAFT = {
@@ -129,6 +144,9 @@ describe('/api/telegram/ecosystem/editorial', () => {
     });
     service.generateEditorialDrafts.mockResolvedValue(emptyPipeline());
     service.persistEditorialGeneration.mockResolvedValue([]);
+    editorialStore.__store.tryAcquireRunLock.mockResolvedValue(true);
+    editorialStore.__store.releaseRunLock.mockResolvedValue(undefined);
+    editorialStore.__store.setLastRun.mockResolvedValue(undefined);
   });
 
   it('rejects unauthenticated requests before reading or sending', async () => {
@@ -171,6 +189,8 @@ describe('/api/telegram/ecosystem/editorial', () => {
       published: false,
     });
     expect(telegram.sendTelegramMessage).not.toHaveBeenCalled();
+    expect(editorialStore.__store.tryAcquireRunLock).not.toHaveBeenCalled();
+    expect(editorialStore.__store.setLastRun).not.toHaveBeenCalled();
   });
 
   it('POST ignores body identity and sends only to the server owner', async () => {
@@ -228,5 +248,58 @@ describe('/api/telegram/ecosystem/editorial', () => {
     expect(json.published).toBe(false);
     expect(json.publicSend).toBe(false);
     expect(json.drafts[0]).not.toHaveProperty('publicSend', true);
+    expect(json.run).toMatchObject({
+      status: 'completed',
+      draftCount: 1,
+      mode: 'review',
+      publicSend: false,
+      published: false,
+    });
+  });
+
+  it('rejects a concurrent run with 409 before ingest, persist or send', async () => {
+    editorialStore.__store.tryAcquireRunLock.mockResolvedValue(false);
+
+    const response = await POST(request('/api/telegram/ecosystem/editorial'));
+    const json = await response.json();
+
+    expect(response.status).toBe(409);
+    expect(json).toMatchObject({
+      ok: false,
+      error: 'run_in_progress',
+      publicSend: false,
+      published: false,
+    });
+    expect(ingestion.loadEditorialSourceEvents).not.toHaveBeenCalled();
+    expect(service.persistEditorialGeneration).not.toHaveBeenCalled();
+    expect(telegram.sendTelegramMessage).not.toHaveBeenCalled();
+    expect(editorialStore.__store.releaseRunLock).not.toHaveBeenCalled();
+  });
+
+  it('releases the run lock after a completed run', async () => {
+    await POST(request('/api/telegram/ecosystem/editorial'));
+
+    expect(editorialStore.__store.tryAcquireRunLock).toHaveBeenCalledTimes(1);
+    expect(editorialStore.__store.releaseRunLock).toHaveBeenCalledTimes(1);
+    expect(editorialStore.__store.setLastRun).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 'completed', publicSend: false, published: false })
+    );
+  });
+
+  it('releases the run lock and records a failed run when generation throws', async () => {
+    service.persistEditorialGeneration.mockRejectedValueOnce(new Error('insert failed'));
+
+    const response = await POST(request('/api/telegram/ecosystem/editorial'));
+    const json = await response.json();
+
+    expect(response.status).toBe(503);
+    expect(json.run).toMatchObject({
+      status: 'failed',
+      error: 'editorial_generation_unavailable',
+      publicSend: false,
+      published: false,
+    });
+    expect(editorialStore.__store.releaseRunLock).toHaveBeenCalledTimes(1);
+    expect(telegram.sendTelegramMessage).not.toHaveBeenCalled();
   });
 });

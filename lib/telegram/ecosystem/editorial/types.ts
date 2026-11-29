@@ -183,6 +183,73 @@ export const DEFAULT_EDITORIAL_SETTINGS: EditorialSettings = {
   manualDay: false,
 };
 
+export const EDITORIAL_INGEST_SOURCES = ['flow', 'journal', 'temple'] as const;
+
+export type EditorialSourceKey = (typeof EDITORIAL_INGEST_SOURCES)[number];
+
+/** A run that crashes must not block the owner forever. */
+export const EDITORIAL_RUN_LOCK_TTL_SECONDS = 300;
+
+export type EditorialRunSources = Record<EditorialSourceKey, boolean>;
+
+/**
+ * Durable summary of one owner-triggered generation run. It is stored in the
+ * existing settings table under `last_run`, so the UI can show what happened
+ * without inventing a second source of truth. It never records secrets.
+ */
+export type EditorialRunRecord = {
+  id: string;
+  status: 'completed' | 'failed';
+  startedAt: string;
+  finishedAt: string;
+  actorTelegramId: number | null;
+  sources: EditorialRunSources;
+  draftCount: number;
+  blockedCount: number;
+  skippedCount: number;
+  delivered: number;
+  failures: number;
+  error: string | null;
+  mode: 'review';
+  publicSend: false;
+  published: false;
+};
+
+export type EditorialRunLock = {
+  token: string;
+  startedAt: string;
+};
+
+export type EditorialSourceState = {
+  key: EditorialSourceKey;
+  eventCount: number;
+  lastEventAt: string | null;
+  lastRunFoundEvents: boolean | null;
+};
+
+export type EditorialFormatState = {
+  format: EditorialFormat;
+  state: 'ready' | 'skipped' | 'blocked';
+  reason: string | null;
+  violations: EditorialValidationViolation[];
+};
+
+/**
+ * Read-only snapshot rendered by the owner workspace. It is assembled on the
+ * server and contains no tokens or private source payloads.
+ */
+export type EditorialDashboardSnapshot = {
+  generatedAt: string;
+  storage: 'available' | 'unavailable';
+  settings: EditorialSettings;
+  lastRun: EditorialRunRecord | null;
+  activeRun: EditorialRunLock | null;
+  drafts: EditorialDraft[];
+  journal: EditorialJournalEntry[];
+  sources: EditorialSourceState[];
+  formats: EditorialFormatState[];
+};
+
 export type RecentDraft = {
   id: string;
   format: EditorialFormat;

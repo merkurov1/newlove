@@ -7,6 +7,7 @@ import type { WorkspaceNavProject } from '@/lib/pierrot/workspace/navigation';
 import './workspace.css';
 import './memory.css';
 import './editorial.css';
+import './editorial-workspace.css';
 import './navigation.css';
 
 export const dynamic = 'force-dynamic';

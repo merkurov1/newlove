@@ -1,12 +1,10 @@
 import { NextResponse } from 'next/server';
 
+import { getServerSupabaseClient } from '@/lib/serverAuth';
 import {
-  getServerSupabaseClient,
-  isAuthenticationError,
-  requireAdminFromRequest,
-  type AuthenticatedUser,
-} from '@/lib/serverAuth';
-import { isNotificationOwner } from '@/lib/telegram/notifications';
+  authorizeEditorialRequest,
+  NO_STORE,
+} from '@/lib/telegram/ecosystem/editorial/access.server';
 import { updateEditorialSetting } from '@/lib/telegram/ecosystem/editorial/service.server';
 import { createEditorialStore } from '@/lib/telegram/ecosystem/editorial/store.server';
 
@@ -14,50 +12,40 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
 
-const NO_STORE = { 'Cache-Control': 'no-store' } as const;
-
-type AuthorizationResult =
-  | { ok: true; user: AuthenticatedUser }
-  | { ok: false; response: NextResponse };
-
-async function authorize(req: Request): Promise<AuthorizationResult> {
-  let user: AuthenticatedUser;
+/**
+ * GET — owner-only persisted settings. It reads the same two keys the pipeline
+ * consumes; there are no client-side defaults pretending to be saved state.
+ */
+export async function GET(req: Request) {
+  const auth = await authorizeEditorialRequest(req);
+  if (!auth.ok) return auth.response;
 
   try {
-    user = await requireAdminFromRequest(req);
+    const store = createEditorialStore(getServerSupabaseClient({ useServiceRole: true }));
+    const [settings, lastRun] = await Promise.all([store.getSettings(), store.getLastRun()]);
+
+    return NextResponse.json(
+      {
+        ok: true,
+        mode: 'review',
+        publicSend: false,
+        published: false,
+        settings,
+        lastRun,
+      },
+      { status: 200, headers: NO_STORE }
+    );
   } catch (error) {
-    if (isAuthenticationError(error)) {
-      return {
-        ok: false,
-        response: NextResponse.json(
-          { ok: false, error: 'Unauthorized' },
-          { status: 401, headers: NO_STORE }
-        ),
-      };
-    }
+    console.error(
+      'Telegram editorial settings read failed:',
+      error instanceof Error ? error.message : 'unknown error'
+    );
 
-    return {
-      ok: false,
-      response: NextResponse.json(
-        { ok: false, error: 'Authorization unavailable' },
-        { status: 503, headers: NO_STORE }
-      ),
-    };
+    return NextResponse.json(
+      { ok: false, error: 'editorial storage unavailable' },
+      { status: 503, headers: NO_STORE }
+    );
   }
-
-  const telegramId = Number(user.profile?.telegram_id);
-
-  if (Number.isSafeInteger(telegramId) && telegramId > 0 && !isNotificationOwner(telegramId)) {
-    return {
-      ok: false,
-      response: NextResponse.json(
-        { ok: false, error: 'Owner access required' },
-        { status: 403, headers: NO_STORE }
-      ),
-    };
-  }
-
-  return { ok: true, user };
 }
 
 /**
@@ -66,7 +54,7 @@ async function authorize(req: Request): Promise<AuthorizationResult> {
  * the owner runs the channel manually.
  */
 export async function POST(req: Request) {
-  const auth = await authorize(req);
+  const auth = await authorizeEditorialRequest(req);
   if (!auth.ok) return auth.response;
 
   let body: Record<string, unknown>;

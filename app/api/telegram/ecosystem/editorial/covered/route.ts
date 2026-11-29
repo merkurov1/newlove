@@ -1,64 +1,17 @@
 import { NextResponse } from 'next/server';
 
+import { getServerSupabaseClient } from '@/lib/serverAuth';
+import { getNotificationOwnerId } from '@/lib/telegram/notifications';
 import {
-  getServerSupabaseClient,
-  isAuthenticationError,
-  requireAdminFromRequest,
-  type AuthenticatedUser,
-} from '@/lib/serverAuth';
-import { getNotificationOwnerId, isNotificationOwner } from '@/lib/telegram/notifications';
+  authorizeEditorialRequest,
+  NO_STORE,
+} from '@/lib/telegram/ecosystem/editorial/access.server';
 import { markStoredEventCovered } from '@/lib/telegram/ecosystem/editorial/service.server';
 import { createEditorialStore } from '@/lib/telegram/ecosystem/editorial/store.server';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
-
-const NO_STORE = { 'Cache-Control': 'no-store' } as const;
-
-type AuthorizationResult =
-  | { ok: true; user: AuthenticatedUser }
-  | { ok: false; response: NextResponse };
-
-async function authorize(req: Request): Promise<AuthorizationResult> {
-  let user: AuthenticatedUser;
-
-  try {
-    user = await requireAdminFromRequest(req);
-  } catch (error) {
-    if (isAuthenticationError(error)) {
-      return {
-        ok: false,
-        response: NextResponse.json(
-          { ok: false, error: 'Unauthorized' },
-          { status: 401, headers: NO_STORE }
-        ),
-      };
-    }
-
-    return {
-      ok: false,
-      response: NextResponse.json(
-        { ok: false, error: 'Authorization unavailable' },
-        { status: 503, headers: NO_STORE }
-      ),
-    };
-  }
-
-  const telegramId = Number(user.profile?.telegram_id);
-
-  if (Number.isSafeInteger(telegramId) && telegramId > 0 && !isNotificationOwner(telegramId)) {
-    return {
-      ok: false,
-      response: NextResponse.json(
-        { ok: false, error: 'Owner access required' },
-        { status: 403, headers: NO_STORE }
-      ),
-    };
-  }
-
-  return { ok: true, user };
-}
 
 /**
  * POST — owner-only "already covered" control.
@@ -67,7 +20,7 @@ async function authorize(req: Request): Promise<AuthorizationResult> {
  * user/chat/owner id is ignored; the owner is resolved on the server.
  */
 export async function POST(req: Request) {
-  const auth = await authorize(req);
+  const auth = await authorizeEditorialRequest(req);
   if (!auth.ok) return auth.response;
 
   const ownerId = getNotificationOwnerId();
