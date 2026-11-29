@@ -47,6 +47,22 @@ beforeEach(async () => {
   ({ publishToBluesky, publishBlueskyPresentation } = await import('@/lib/bluesky'));
 });
 
+async function crosspostBlueskyOnly(item: Record<string, unknown>) {
+  const { crosspostFlowItem } = await import('@/lib/flow/crosspost');
+
+  return crosspostFlowItem(item as any, {
+    channels: ['bluesky'],
+    deps: {
+      supabase: null,
+      publishBluesky: publishToBluesky,
+    },
+  });
+}
+
+function publishedRecord() {
+  return mockPost.mock.calls[0][0] as any;
+}
+
 describe('Bluesky publication safety', () => {
   it('14. records a failed image upload and publishes the external-card fallback', async () => {
     // The image URL is valid, but the response is not an image. This reaches the
@@ -369,5 +385,289 @@ describe('Bluesky publication safety', () => {
 
     expect(result.attemptedChannels).toEqual([]);
     expect(publishBluesky).not.toHaveBeenCalled();
+  });
+
+  it('21. keeps a heading-derived Title on an image + text post through crossposting', async () => {
+    const png = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=',
+      'base64'
+    );
+    global.fetch = jest.fn(
+      async () =>
+        new Response(png, {
+          status: 200,
+          headers: { 'content-type': 'image/png' },
+        })
+    ) as unknown as typeof fetch;
+
+    const title = 'Акварель';
+    const body = 'Фрагмент серии о памяти.';
+    const result = await crosspostBlueskyOnly({
+      id: 'item-photo-heading-title',
+      slug: 'photo-heading-title',
+      title,
+      // The resolver promotes the leading Markdown heading to the item title
+      // and removes it from the display body. This is the production row shape
+      // that must survive the crosspost serialization step.
+      body_md: `# ${title}\n\n${body}`,
+      type: 'photo',
+      lang: 'ru',
+      metadata: {
+        title_source: 'heading',
+        generated_title: title,
+        images: [
+          {
+            url: 'https://cdn.example.com/heading-title.png',
+            alt: 'Первый кадр с синей линией.',
+          },
+        ],
+      },
+      published_at: '2026-11-10T10:00:00.000Z',
+      updated_at: '2026-11-10T11:00:00.000Z',
+    });
+
+    expect(result.bluesky?.uri).toBe('at://did:plc:test/app.bsky.feed.post/1');
+    const record = publishedRecord();
+    const label = 'Читать в Flow →';
+
+    expect(record.text).toBe(`${title}\n\n${body}\n\n${label}`);
+    expect(record.text.split(title)).toHaveLength(2);
+    expect(record.embed.$type).toBe('app.bsky.embed.images');
+    expect(record.embed.images[0].alt).toBe('Первый кадр с синей линией.');
+  });
+
+  it('22. keeps an explicit Title on an image + text post through crossposting', async () => {
+    const png = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=',
+      'base64'
+    );
+    global.fetch = jest.fn(
+      async () =>
+        new Response(png, {
+          status: 200,
+          headers: { 'content-type': 'image/png' },
+        })
+    ) as unknown as typeof fetch;
+
+    const title = 'Ручной заголовок';
+    const body = 'Фотография с авторским названием.';
+    const result = await crosspostBlueskyOnly({
+      id: 'item-photo-manual-title',
+      slug: 'photo-manual-title',
+      title,
+      body_md: body,
+      type: 'photo',
+      lang: 'ru',
+      metadata: {
+        title_source: 'manual',
+        images: [
+          {
+            url: 'https://cdn.example.com/manual-title.png',
+            alt: 'Кадр с тёплым светом.',
+          },
+        ],
+      },
+      published_at: '2026-11-10T10:00:00.000Z',
+      updated_at: '2026-11-10T11:00:00.000Z',
+    });
+
+    expect(result.bluesky?.uri).toBe('at://did:plc:test/app.bsky.feed.post/1');
+    const record = publishedRecord();
+
+    expect(record.text).toContain(title);
+    expect(record.text).toContain(body);
+    expect(record.embed.$type).toBe('app.bsky.embed.images');
+  });
+
+  it('23. leaves a text-only note unchanged through crossposting', async () => {
+    // A generated card image may be attempted; keep the test fully offline.
+    global.fetch = jest.fn(
+      async () =>
+        new Response('not an image', {
+          status: 200,
+          headers: { 'content-type': 'text/plain' },
+        })
+    ) as unknown as typeof fetch;
+
+    const body = 'Короткая заметка о памяти и сетях.';
+    const result = await crosspostBlueskyOnly({
+      id: 'item-text-note',
+      slug: 'text-note',
+      title: null,
+      body_md: body,
+      type: 'note',
+      lang: 'ru',
+      metadata: {},
+      published_at: '2026-11-10T10:00:00.000Z',
+      updated_at: '2026-11-10T11:00:00.000Z',
+    });
+
+    expect(result.bluesky?.uri).toBe('at://did:plc:test/app.bsky.feed.post/1');
+    const record = publishedRecord();
+
+    expect(record.text).toContain(body);
+    expect(record.embed.$type).toBe('app.bsky.embed.external');
+    expect(record.embed.external.uri).toBe('https://www.merkurov.love/flow/text-note');
+  });
+
+  it('24. leaves a link card and its authored Title unchanged through crossposting', async () => {
+    const sourceUrl = 'https://example.com/city-memory';
+    const result = await crosspostBlueskyOnly({
+      id: 'item-link-title',
+      slug: 'link-title',
+      title: 'Мой комментарий',
+      body_md: '',
+      source_url: sourceUrl,
+      type: 'link',
+      lang: 'ru',
+      metadata: {
+        title_source: 'manual',
+        link_preview: {
+          url: sourceUrl,
+          title: 'Источник о городской памяти',
+          description: 'Как улицы сохраняют воспоминания.',
+          site_name: 'Example',
+        },
+      },
+      published_at: '2026-11-10T10:00:00.000Z',
+      updated_at: '2026-11-10T11:00:00.000Z',
+    });
+
+    expect(result.bluesky?.uri).toBe('at://did:plc:test/app.bsky.feed.post/1');
+    const record = publishedRecord();
+    const label = 'Читать в Flow →';
+
+    expect(record.text).toContain('Мой комментарий');
+    expect(record.text.endsWith(label)).toBe(true);
+    expect(record.text).not.toMatch(/https?:\/\//i);
+    expect(record.embed.$type).toBe('app.bsky.embed.external');
+    expect(record.embed.external.uri).toBe(sourceUrl);
+    expect(record.embed.external.title).toBe('Источник о городской памяти');
+    expect(record.facets[0].features[0].uri).toBe(
+      'https://www.merkurov.love/flow/link-title'
+    );
+  });
+
+  it('25. does not promote image ALT text into a visible title through crossposting', async () => {
+    const png = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=',
+      'base64'
+    );
+    global.fetch = jest.fn(
+      async () =>
+        new Response(png, {
+          status: 200,
+          headers: { 'content-type': 'image/png' },
+        })
+    ) as unknown as typeof fetch;
+
+    const body = 'Фрагмент серии о памяти.';
+    const alt = 'Акварельный фрагмент с синей линией.';
+    const result = await crosspostBlueskyOnly({
+      id: 'item-photo-alt',
+      slug: 'photo-alt-only',
+      title: null,
+      body_md: body,
+      type: 'photo',
+      lang: 'ru',
+      metadata: {
+        images: [
+          {
+            url: 'https://cdn.example.com/alt-only.png',
+            alt,
+          },
+        ],
+      },
+      published_at: '2026-11-10T10:00:00.000Z',
+      updated_at: '2026-11-10T11:00:00.000Z',
+    });
+
+    expect(result.bluesky?.uri).toBe('at://did:plc:test/app.bsky.feed.post/1');
+    const record = publishedRecord();
+    const label = 'Читать в Flow →';
+
+    expect(record.text).toBe(`${body}\n\n${label}`);
+    expect(record.text).not.toContain(alt);
+    expect(record.embed.$type).toBe('app.bsky.embed.images');
+    expect(record.embed.images[0].alt).toBe(alt);
+  });
+
+  it('26. leaves an article Title on the external card through crossposting', async () => {
+    global.fetch = jest.fn(
+      async () =>
+        new Response('not an image', {
+          status: 200,
+          headers: { 'content-type': 'text/plain' },
+        })
+    ) as unknown as typeof fetch;
+
+    const title = 'Городской аргумент';
+    const result = await crosspostBlueskyOnly({
+      id: 'item-article-title',
+      slug: 'article-title',
+      title,
+      body_md: [
+        'Городская память перестаёт быть архивом и становится протоколом.',
+        'Инфраструктура определяет, какие истории вообще могут быть услышаны.',
+        'Третье предложение добавляет детали о скорости и доступе.',
+      ].join(' '),
+      type: 'article',
+      lang: 'ru',
+      metadata: { title_source: 'manual' },
+      published_at: '2026-11-10T10:00:00.000Z',
+      updated_at: '2026-11-10T11:00:00.000Z',
+    });
+
+    expect(result.bluesky?.uri).toBe('at://did:plc:test/app.bsky.feed.post/1');
+    const record = publishedRecord();
+
+    expect(record.text).toContain('Городская память');
+    expect(record.embed.$type).toBe('app.bsky.embed.external');
+    expect(record.embed.external.uri).toBe('https://www.merkurov.love/flow/article-title');
+    expect(record.embed.external.title).toBe(title);
+  });
+
+  it('27. leaves a video card and its Title unchanged through crossposting', async () => {
+    const png = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=',
+      'base64'
+    );
+    global.fetch = jest.fn(
+      async () =>
+        new Response(png, {
+          status: 200,
+          headers: { 'content-type': 'image/png' },
+        })
+    ) as unknown as typeof fetch;
+
+    const title = 'Видео о городе';
+    const body = 'Комментарий к видео.';
+    const result = await crosspostBlueskyOnly({
+      id: 'item-video-title',
+      slug: 'video-title',
+      title,
+      body_md: body,
+      type: 'video',
+      lang: 'ru',
+      metadata: {
+        title_source: 'manual',
+        youtube: {
+          video_id: 'dQw4w9WgXcQ',
+          title,
+          thumbnail_url: 'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg',
+        },
+      },
+      published_at: '2026-11-10T10:00:00.000Z',
+      updated_at: '2026-11-10T11:00:00.000Z',
+    });
+
+    expect(result.bluesky?.uri).toBe('at://did:plc:test/app.bsky.feed.post/1');
+    const record = publishedRecord();
+
+    expect(record.text).toContain(body);
+    expect(record.text).not.toContain(title);
+    expect(record.embed.$type).toBe('app.bsky.embed.external');
+    expect(record.embed.external.uri).toBe('https://www.merkurov.love/flow/video-title');
+    expect(record.embed.external.title).toBe(title);
   });
 });

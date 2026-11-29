@@ -5,6 +5,7 @@ import {
   graphemeLength,
   normalizeFlowItem,
   truncateGraphemes,
+  type FlowContent,
   type FlowItemInput,
 } from '@/lib/flow/content';
 import {
@@ -129,6 +130,12 @@ type PublishInput = FlowItemInput & {
   imageUrls?: string[] | null;
   youtubeUrl?: string | null;
   description?: string | null;
+  /**
+   * Item already resolved by the crosspost service. It carries the title,
+   * title source, display body and media relationship that a second
+   * normalization pass cannot reconstruct from the serialized payload.
+   */
+  normalizedContent?: FlowContent | null;
 };
 
 async function getBlueskyAgent(): Promise<BskyAgent> {
@@ -622,6 +629,11 @@ export async function publishBlueskyPresentation(
 /**
  * Publish one short Bluesky post. The complete presentation is built and
  * validated before any upload or network publication happens.
+ *
+ * Callers that already resolved the item (the crosspost service) pass the
+ * normalized content back in. Re-normalizing a resolved payload is lossy: the
+ * resolved body may have its title heading removed, so the second resolver
+ * cannot recover the same title source and can silently replace or drop it.
  */
 export async function publishToBluesky(input: PublishInput): Promise<BlueskyPublishResult> {
   let presentation: BlueskyPresentation | undefined;
@@ -639,9 +651,13 @@ export async function publishToBluesky(input: PublishInput): Promise<BlueskyPubl
             .map((url) => ({ url: url.trim() }))
         : []),
     ];
-    const normalized = normalizeFlowItem(input, {
-      media: explicitMedia,
-    });
+    // A normalized item carries titleSource/showTitle/body together. Rebuilding
+    // it from the serialized payload would lose those relationships.
+    const normalized =
+      input.normalizedContent ??
+      normalizeFlowItem(input, {
+        media: explicitMedia,
+      });
     const inputDescription = typeof input.description === 'string' ? input.description.trim() : '';
     const content = inputDescription
       ? {
