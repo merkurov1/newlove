@@ -13,6 +13,12 @@
 
 import { FLOW_SELECTION_MAX_LENGTH, FORMAT_LABELS, PIERROT_SIGNATURE } from './constants';
 import {
+  DEFAULT_DAILY_SUMMARY_TEMPLATE,
+  type DailySummaryFallbackTitles,
+  type DailySummaryTemplate,
+  type DailySummaryTemplateBlock,
+} from './dailySummaryTemplate';
+import {
   serializeEditorialContent,
   type EditorialBlock,
   type EditorialContent,
@@ -58,6 +64,8 @@ export type ComposeInput = {
   channelKey?: string;
   events: readonly EditorialEvent[];
   now: string;
+  /** Active DB template for the Daily Summary; omitted means built-in default. */
+  dailySummaryTemplate?: DailySummaryTemplate;
 };
 
 function str(payload: Record<string, unknown>, keys: readonly string[]): string | null {
@@ -123,24 +131,27 @@ function sourceLabel(event: EditorialEvent): string {
   return SOURCE_LABELS[event.source] ?? event.source;
 }
 
-function eventTitle(event: EditorialEvent): string {
+function eventTitle(event: EditorialEvent, fallbacks?: DailySummaryFallbackTitles): string {
   const direct = str(event.payload, ['title', 'headline', 'name', 'project']);
 
   if (direct) return direct;
 
   // A format label is not a new fact. It lets a metrics-only event lead a
   // summary when it is the strongest verified event of the day.
-  if (event.source === 'temple' || event.source === 'vigil') return 'Неделя в Храме';
-  if (event.source === 'flow') return 'Новое в Flow';
-  if (event.source === 'journal') return 'Новый выпуск Journal';
-  if (event.source === 'owner') return 'Заметка о проекте';
+  if (event.source === 'temple' || event.source === 'vigil') {
+    return fallbacks?.temple ?? 'Неделя в Храме';
+  }
+  if (event.source === 'flow') return fallbacks?.flow ?? 'Новое в Flow';
+  if (event.source === 'journal') return fallbacks?.journal ?? 'Новый выпуск Journal';
+  if (event.source === 'owner') return fallbacks?.owner ?? 'Заметка о проекте';
 
   throw new ComposeError('Source payload has no usable headline.', 'missing_fact');
 }
 
-function eventSummary(event: EditorialEvent): string {
+function eventSummary(event: EditorialEvent, fallbacks?: DailySummaryFallbackTitles): string {
   return (
-    str(event.payload, ['summary', 'description', 'excerpt', 'detail', 'why']) ?? eventTitle(event)
+    str(event.payload, ['summary', 'description', 'excerpt', 'detail', 'why']) ??
+    eventTitle(event, fallbacks)
   );
 }
 
@@ -192,6 +203,21 @@ function material(
   };
 }
 
+function dailyBlock<T extends DailySummaryTemplateBlock['type']>(
+  template: DailySummaryTemplate,
+  type: T
+): Extract<DailySummaryTemplateBlock, { type: T }> | null {
+  return (
+    (template.blocks.find((block) => block.type === type) as
+      | Extract<DailySummaryTemplateBlock, { type: T }>
+      | undefined) ?? null
+  );
+}
+
+function applyTitleTemplate(titleTemplate: string, title: string): string {
+  return titleTemplate.split('{title}').join(title);
+}
+
 function composeDailySummary(input: ComposeInput): EditorialContent {
   const events = [...input.events];
 
@@ -199,80 +225,128 @@ function composeDailySummary(input: ComposeInput): EditorialContent {
     throw new ComposeError('Daily Summary requires at least one event.', 'missing_fact');
   }
 
+  const template = input.dailySummaryTemplate ?? DEFAULT_DAILY_SUMMARY_TEMPLATE;
+  const fallbackTitles = template.fallbackTitles;
   const headline = events[0];
   const supporting = events.filter((event) => event.identityKey !== headline.identityKey);
   const headlineUrl = eventUrl(headline);
   const headlineIsLinkedFlow = headline.source === 'flow' && Boolean(headlineUrl);
-  const flow = flowItems(supporting).slice(0, headlineIsLinkedFlow ? 2 : 3);
+  const flowBlock = dailyBlock(template, 'flow');
+  const templeBlock = dailyBlock(template, 'temple');
+  const projectsBlock = dailyBlock(template, 'projects');
+  const flowLimit = flowBlock
+    ? headlineIsLinkedFlow
+      ? flowBlock.maxItemsWhenHeadlineLinked
+      : flowBlock.maxItems
+    : 0;
+  const flow = flowBlock?.enabled ? flowItems(supporting).slice(0, flowLimit) : [];
   const currentDay = displayDate(input.now);
   const dailyTemple = dailyTempleEvents(events).find(
     (event) => templeEventDay(event) === currentDay
   );
-  const templeBlocks = dailyTemple ? buildTempleDailyBlocksFromPayload(dailyTemple.payload) : [];
-  const projects = projectEvents(supporting).slice(0, 2);
-  const headlineTitle = eventTitle(headline);
-  const blocks: EditorialBlock[] = [
-    {
-      kind: 'heading',
-      level: 1,
-      text: headlineIsLinkedFlow ? `[${headlineTitle}](${headlineUrl})` : headlineTitle,
-    },
-    { kind: 'paragraph', text: `Контекст: ${eventSummary(headline)}` },
-  ];
-
-  if (flow.length > 0) {
-    blocks.push({ kind: 'heading', level: 2, text: 'Flow' });
-
-    for (const event of flow) {
-      const title = eventTitle(event);
-      const type = str(event.payload, ['type', 'kind']) ?? 'материал';
-      const summary = str(event.payload, ['summary', 'description', 'excerpt']) ?? '';
-      const url = eventUrl(event);
-      const detail = summary && summary !== title ? summary : null;
-
-      blocks.push(material(`«${title}»`, type, detail, url));
-    }
-  }
-
-  if (templeBlocks.length > 0) {
-    blocks.push(...templeBlocks);
-  }
-
-  if (projects.length > 0) {
-    blocks.push({ kind: 'heading', level: 2, text: 'Проекты' });
-
-    for (const event of projects) {
-      const title = eventTitle(event);
-      const summary = (str(event.payload, ['summary', 'detail', 'why']) ?? '').replace(
-        /[.!?]+$/u,
-        ''
-      );
-
-      blocks.push({
-        kind: 'bullets',
-        items: [`${title}${summary ? `: ${summary}` : ''}.`],
-      });
-    }
-  }
-
+  const templeBlocks =
+    templeBlock?.enabled && dailyTemple
+      ? buildTempleDailyBlocksFromPayload(dailyTemple.payload, {
+          heading: templeBlock.heading,
+          headingLevel: templeBlock.headingLevel,
+          paragraphPrefix: templeBlock.paragraphPrefix,
+          factSeparator: templeBlock.factSeparator,
+          sentenceEnd: templeBlock.sentenceEnd,
+        })
+      : [];
+  const projects = projectsBlock?.enabled
+    ? projectEvents(supporting).slice(0, projectsBlock.maxItems)
+    : [];
   const totalFacts = flow.length + (templeBlocks.length > 0 ? 1 : 0) + projects.length;
+  const blocks: EditorialBlock[] = [];
 
-  blocks.push({
-    kind: 'quote',
-    text:
-      totalFacts > 1
-        ? 'Наблюдение: это не рейтинг и не отчёт о качестве, а срез того, что произошло в разных частях экосистемы за один период.'
-        : 'Наблюдение: одного события достаточно, чтобы отметить день, но не достаточно, чтобы делать вывод о динамике.',
-  });
+  for (const block of template.blocks) {
+    if (!block.enabled) continue;
 
-  const sources = uniqueStrings(events.map(sourceLabel));
-  const start = str(headline.payload, ['windowStart']) ?? headline.occurredAt;
-  const end = str(headline.payload, ['windowEnd']) ?? headline.occurredAt;
+    switch (block.type) {
+      case 'headline': {
+        const headlineTitle = eventTitle(headline, fallbackTitles);
 
-  blocks.push({
-    kind: 'meta',
-    text: `Источники: ${sources.join(', ')}. Период: ${displayDate(start)} — ${displayDate(end)} UTC.`,
-  });
+        blocks.push({
+          kind: 'heading',
+          level: block.level,
+          text:
+            block.linkFlowHeadline && headlineIsLinkedFlow
+              ? `[${headlineTitle}](${headlineUrl})`
+              : headlineTitle,
+        });
+        break;
+      }
+
+      case 'context':
+        blocks.push({
+          kind: 'paragraph',
+          text: `${block.prefix}${eventSummary(headline, fallbackTitles)}`,
+        });
+        break;
+
+      case 'flow':
+        if (flow.length === 0) break;
+
+        blocks.push({ kind: 'heading', level: block.headingLevel, text: block.heading });
+
+        for (const event of flow) {
+          const title = eventTitle(event, fallbackTitles);
+          const type = str(event.payload, ['type', 'kind']) ?? block.defaultType;
+          const summary = str(event.payload, ['summary', 'description', 'excerpt']) ?? '';
+          const url = eventUrl(event);
+          const detail = summary && summary !== title ? summary : null;
+
+          blocks.push(material(applyTitleTemplate(block.titleTemplate, title), type, detail, url));
+        }
+        break;
+
+      case 'temple':
+        if (templeBlocks.length > 0) blocks.push(...templeBlocks);
+        break;
+
+      case 'projects': {
+        if (projects.length === 0) break;
+
+        blocks.push({ kind: 'heading', level: block.headingLevel, text: block.heading });
+
+        for (const event of projects) {
+          const title = eventTitle(event, fallbackTitles);
+          const summary = (str(event.payload, ['summary', 'detail', 'why']) ?? '').replace(
+            /[.!?]+$/u,
+            ''
+          );
+
+          blocks.push({
+            kind: 'bullets',
+            items: [
+              `${title}${summary ? `${block.summaryPrefix}${summary}` : ''}${block.sentenceEnd}`,
+            ],
+          });
+        }
+        break;
+      }
+
+      case 'observation':
+        blocks.push({
+          kind: 'quote',
+          text: `${block.prefix}${totalFacts > 1 ? block.multipleFacts : block.singleFact}`,
+        });
+        break;
+
+      case 'sources': {
+        const sources = uniqueStrings(events.map(sourceLabel));
+        const start = str(headline.payload, ['windowStart']) ?? headline.occurredAt;
+        const end = str(headline.payload, ['windowEnd']) ?? headline.occurredAt;
+
+        blocks.push({
+          kind: 'meta',
+          text: `${block.prefix}${sources.join(block.listSeparator)}${block.sourcesSuffix}${block.periodPrefix}${displayDate(start)}${block.periodSeparator}${displayDate(end)}${block.timezoneSuffix}`,
+        });
+        break;
+      }
+    }
+  }
 
   return content('daily_summary', blocks);
 }
@@ -465,10 +539,7 @@ function composeFlowSelection(input: ComposeInput): EditorialContent {
     if (textIndex >= 0) {
       const overflow = length - FLOW_SELECTION_MAX_LENGTH;
       const current = items[textIndex].text ?? '';
-      const next = truncateFlowSelectionText(
-        current,
-        Math.max(0, current.length - overflow - 1)
-      );
+      const next = truncateFlowSelectionText(current, Math.max(0, current.length - overflow - 1));
 
       items = items.map((item, index) =>
         index === textIndex ? { ...item, text: next || null } : item
@@ -480,10 +551,7 @@ function composeFlowSelection(input: ComposeInput): EditorialContent {
 
     if (quote) {
       const overflow = length - FLOW_SELECTION_MAX_LENGTH;
-      const next = truncateFlowSelectionText(
-        quote,
-        Math.max(0, quote.length - overflow - 1)
-      );
+      const next = truncateFlowSelectionText(quote, Math.max(0, quote.length - overflow - 1));
 
       quote = next && next !== '…' ? next : null;
       blocks = flowSelectionBlocks({ items, includeIntro, quote });
@@ -511,16 +579,11 @@ function composeFlowSelection(input: ComposeInput): EditorialContent {
 
     const overflow = length - FLOW_SELECTION_MAX_LENGTH;
     const current = items[titleIndex].title;
-    const next = truncateFlowSelectionText(
-      current,
-      Math.max(0, current.length - overflow - 1)
-    );
+    const next = truncateFlowSelectionText(current, Math.max(0, current.length - overflow - 1));
 
     if (!next || next.length >= current.length) break;
 
-    items = items.map((item, index) =>
-      index === titleIndex ? { ...item, title: next } : item
-    );
+    items = items.map((item, index) => (index === titleIndex ? { ...item, title: next } : item));
     blocks = flowSelectionBlocks({ items, includeIntro, quote });
     length = flowSelectionBodyLength(blocks);
   }

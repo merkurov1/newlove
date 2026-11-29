@@ -8,6 +8,7 @@
 import { randomUUID } from 'crypto';
 
 import { assertServerOnly } from '@/lib/serverOnly';
+import type { DailySummaryTemplate } from './dailySummaryTemplate';
 import { hashFingerprint } from './fingerprint';
 import { journalPipelineOutcomes, runEditorialPipeline } from './pipeline';
 import type { EditorialRepository } from './repository';
@@ -65,6 +66,7 @@ export type EditorialContext = {
   recentDrafts: RecentDraft[];
   manualCovered: ManualCoveredEvent[];
   settings: EditorialSettings;
+  dailySummaryTemplate: DailySummaryTemplate;
 };
 
 export async function loadEditorialContext(
@@ -74,11 +76,12 @@ export async function loadEditorialContext(
   const channelKey = input.channelKey ?? EDITORIAL_CHANNEL_KEY;
   const since = daysAgo(input.now, Math.max(DRAFT_HISTORY_DAYS, EVENT_HISTORY_DAYS));
 
-  const [events, drafts, manualCovered, settings] = await Promise.all([
+  const [events, drafts, manualCovered, settings, dailySummaryTemplate] = await Promise.all([
     repository.listEvents({ since, channelKey }),
     repository.listRecentDrafts({ since, channelKey }),
     repository.listManualCovered(channelKey),
     repository.getSettings(),
+    repository.getActiveDailySummaryTemplate(),
   ]);
 
   return {
@@ -86,6 +89,7 @@ export async function loadEditorialContext(
     recentDrafts: drafts.map(toRecentDraft),
     manualCovered,
     settings,
+    dailySummaryTemplate: dailySummaryTemplate.template,
   };
 }
 
@@ -108,6 +112,7 @@ export async function generateEditorialDrafts(
     recentDrafts: context.recentDrafts,
     manualCovered: context.manualCovered,
     settings: context.settings,
+    dailySummaryTemplate: context.dailySummaryTemplate,
     createDraftId: input.createDraftId ?? randomUUID,
   });
 

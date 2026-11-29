@@ -8,6 +8,7 @@
  */
 
 import { ComposeError, composeDraft } from './compose';
+import type { DailySummaryTemplate } from './dailySummaryTemplate';
 import { normalizeEvents } from './events';
 import { mergeRelatedEvents, partitionCandidates, scoreClusters, selectFormats } from './select';
 import {
@@ -36,6 +37,8 @@ export type EditorialPipelineInput = {
   recentDrafts?: readonly RecentDraft[];
   manualCovered?: readonly ManualCoveredEvent[];
   settings?: EditorialSettings;
+  /** Active DB template for the Daily Summary. Formatters keep their built-in template. */
+  dailySummaryTemplate?: DailySummaryTemplate;
   createDraftId: () => string;
 };
 
@@ -160,9 +163,7 @@ export function runEditorialPipeline(input: EditorialPipelineInput): EditorialPi
   // sources. Skipped, rejected and cancelled drafts are terminal decisions that
   // the material was not used, so they must not block a fresh composition.
   const sourceConsumingDrafts = recentDrafts.filter((draft) => draftConsumesSource(draft));
-  const recentSourceKeys = [
-    ...new Set(sourceConsumingDrafts.flatMap((draft) => draft.sourceKeys)),
-  ];
+  const recentSourceKeys = [...new Set(sourceConsumingDrafts.flatMap((draft) => draft.sourceKeys))];
   const recentSourceKeySet = new Set(recentSourceKeys);
   const usedEvents = channelEvents.filter((event) => recentSourceKeySet.has(event.identityKey));
   const freshEvents = channelEvents.filter((event) => !recentSourceKeySet.has(event.identityKey));
@@ -238,6 +239,7 @@ export function runEditorialPipeline(input: EditorialPipelineInput): EditorialPi
         channelKey,
         events: selectedEvents,
         now: input.now,
+        ...(input.dailySummaryTemplate ? { dailySummaryTemplate: input.dailySummaryTemplate } : {}),
       });
       const draftId = input.createDraftId();
       const validation = validateDraft({

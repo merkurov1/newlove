@@ -282,12 +282,36 @@ function identityLabel(value: number): string {
 }
 
 /**
+ * Presentation strings for the compact daily Temple block. They are supplied
+ * by the database-editable Daily Summary template; the counts, plural forms and
+ * the decision to omit an empty block stay in code.
+ */
+export type TempleDailyBlockStyle = {
+  heading: string;
+  headingLevel: 1 | 2 | 3;
+  paragraphPrefix: string;
+  factSeparator: string;
+  sentenceEnd: string;
+};
+
+export const DEFAULT_TEMPLE_DAILY_BLOCK_STYLE: TempleDailyBlockStyle = {
+  heading: 'Сегодня в Храме',
+  headingLevel: 2,
+  paragraphPrefix: 'За сегодня: ',
+  factSeparator: ', ',
+  sentenceEnd: '.',
+};
+
+/**
  * Renders the short daily block: the heading plus one line of current-day
  * aggregate metrics. Per-ritual completions and lifetime/cumulative totals are
  * deliberately not rendered, including when an older stored payload still
  * carries them.
  */
-export function buildTempleDailyBlocks(snapshot: TempleDailySnapshot): EditorialBlock[] {
+export function buildTempleDailyBlocks(
+  snapshot: TempleDailySnapshot,
+  style: TempleDailyBlockStyle = DEFAULT_TEMPLE_DAILY_BLOCK_STYLE
+): EditorialBlock[] {
   const dailyFacts: string[] = [];
 
   if (snapshot.dailyAvailable) {
@@ -303,15 +327,19 @@ export function buildTempleDailyBlocks(snapshot: TempleDailySnapshot): Editorial
   if (dailyFacts.length === 0) return [];
 
   return [
-    { kind: 'heading', level: 2, text: 'Сегодня в Храме' },
-    { kind: 'paragraph', text: `За сегодня: ${dailyFacts.join(', ')}.` },
+    { kind: 'heading', level: style.headingLevel, text: style.heading },
+    {
+      kind: 'paragraph',
+      text: `${style.paragraphPrefix}${dailyFacts.join(style.factSeparator)}${style.sentenceEnd}`,
+    },
   ];
 }
 
 export function buildTempleDailyBlocksFromPayload(
-  payload: Record<string, unknown>
+  payload: Record<string, unknown>,
+  style: TempleDailyBlockStyle = DEFAULT_TEMPLE_DAILY_BLOCK_STYLE
 ): EditorialBlock[] {
   const snapshot = parseTempleDailyPayload(payload);
 
-  return snapshot ? buildTempleDailyBlocks(snapshot) : [];
+  return snapshot ? buildTempleDailyBlocks(snapshot, style) : [];
 }

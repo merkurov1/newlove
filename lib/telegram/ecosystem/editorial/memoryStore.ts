@@ -4,6 +4,11 @@
  * path.
  */
 
+import {
+  fallbackDailySummaryTemplate,
+  normalizeDailySummaryTemplate,
+  type DailySummaryTemplateResolution,
+} from './dailySummaryTemplate';
 import { EditorialStorageError, type EditorialRepository } from './repository';
 import {
   DEFAULT_EDITORIAL_SETTINGS,
@@ -33,11 +38,35 @@ export class InMemoryEditorialRepository implements EditorialRepository {
   private settings: EditorialSettings = { ...DEFAULT_EDITORIAL_SETTINGS };
   private runLock: EditorialRunLock | null = null;
   private lastRun: EditorialRunRecord | null = null;
+  private dailySummaryTemplate: DailySummaryTemplateResolution =
+    fallbackDailySummaryTemplate('not_configured');
   private eventSequence = 0;
   private draftSequence = 0;
 
   constructor(settings: Partial<EditorialSettings> = {}) {
     this.settings = { ...DEFAULT_EDITORIAL_SETTINGS, ...settings };
+  }
+
+  /**
+   * Test and local-dry-run helper that mirrors activating a database version.
+   * Invalid config is stored exactly as the server loader would resolve it:
+   * the built-in fallback, never a partially applied template.
+   */
+  useDailySummaryTemplate(config: unknown, version = 1): void {
+    const validation = normalizeDailySummaryTemplate(config);
+
+    if (!validation.ok) {
+      this.dailySummaryTemplate = fallbackDailySummaryTemplate('invalid_config', validation.issues);
+      return;
+    }
+
+    this.dailySummaryTemplate = {
+      template: validation.template,
+      source: 'database',
+      version,
+      issues: [],
+      reason: null,
+    };
   }
 
   async upsertEvents(events: readonly EditorialEvent[]): Promise<EditorialEvent[]> {
@@ -151,6 +180,14 @@ export class InMemoryEditorialRepository implements EditorialRepository {
     if (key === 'manual_day') {
       this.settings = { ...this.settings, manualDay: settingEnabled(value) };
     }
+  }
+
+  async getActiveDailySummaryTemplate(): Promise<DailySummaryTemplateResolution> {
+    return {
+      ...this.dailySummaryTemplate,
+      template: JSON.parse(JSON.stringify(this.dailySummaryTemplate.template)),
+      issues: [...this.dailySummaryTemplate.issues],
+    };
   }
 
   async tryAcquireRunLock(input: {

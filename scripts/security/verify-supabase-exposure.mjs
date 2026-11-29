@@ -45,6 +45,7 @@ const PRIVATE_TABLES = [
   'casts',
   'distributions',
   'flow_issue_template_versions',
+  'telegram_editorial_templates',
   'ingest_log',
   'item_versions',
   'knowledge_documents',
