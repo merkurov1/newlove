@@ -231,7 +231,13 @@ async function expectLightCanvas(page: Page) {
   expect(theme.bodyColor).toBe('rgb(246, 241, 232)');
   expect(theme.bodyImage).toContain('rgba(124, 84, 214, 0.16)');
   expect(theme.bodyImage).toContain('rgba(200, 32, 43, 0.12)');
-  expect(theme.bodyAttachment).toBe('fixed');
+  // Chromium expands one `fixed` value across every background layer.
+  expect(
+    theme.bodyAttachment.split(',').map((value) => value.trim())
+  ).toEqual(expect.arrayContaining(['fixed']));
+  expect(
+    theme.bodyAttachment.split(',').every((value) => value.trim() === 'fixed')
+  ).toBe(true);
 }
 
 test.describe('Temple Sanctuary', () => {
@@ -354,6 +360,8 @@ test.describe('Temple Sanctuary', () => {
       await expect(page.getByTestId('temple-left-panel')).toBeVisible();
       await expect(page.getByTestId('temple-right-panel')).toBeVisible();
       await expect(page.getByTestId('temple-heart')).toBeVisible();
+      await expect(page.getByTestId('temple-vigil-ring')).toBeVisible();
+      await expect(page.getByTestId('temple-pierrot-cta')).toBeVisible();
       await expect(page.getByText('Vigil · Tap the heart to keep watch')).toBeVisible();
 
       await expectNoHorizontalOverflow(page);
@@ -444,6 +452,8 @@ test.describe('Temple Sanctuary', () => {
 
     await expect(page.locator('body')).toHaveClass(/telegram-app/);
     await expect(page.getByText('Vigil · Tap the heart to keep watch')).toBeVisible();
+    await expect(page.getByTestId('temple-vigil-ring')).toBeVisible();
+    await expect(page.getByTestId('temple-pierrot-cta')).toBeVisible();
     await expectNoHorizontalOverflow(page);
     await expectLightCanvas(page);
 
@@ -535,14 +545,53 @@ test.describe('Temple Sanctuary', () => {
     await heartLink.hover();
     await page.waitForTimeout(300);
 
-    expect(
-      await pulse.evaluate((element) => getComputedStyle(element).boxShadow)
-    ).toContain('rgba(200, 32, 43, 0.5)');
+    const hoverShadow = await pulse.evaluate(
+      (element) => getComputedStyle(element).boxShadow
+    );
+    const glowAlpha = Number(
+      hoverShadow.match(/rgba\(200, 32, 43, ([\d.]+)\)/)?.[1] ?? 0
+    );
+
+    // The shared flame adds a warm halo on hover; its alpha is data-driven,
+    // so assert the halo is present rather than freezing today's supporter
+    // count into the test.
+    expect(glowAlpha).toBeGreaterThan(0.5);
 
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await expect
       .poll(async () => (await animation()).name)
       .toBe('none');
+  });
+
+  test('Vigil ring follows the shared flame and Pierrot opens the existing dialog', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openTemple(page);
+
+    const ring = page.getByTestId('temple-vigil-ring');
+
+    await expect(ring).toHaveAttribute('data-vigil-ring-state', 'lit');
+
+    const progress = Number(
+      await ring.getAttribute('data-vigil-ring-progress')
+    );
+
+    expect(progress).toBeGreaterThan(0.99);
+    expect(progress).toBeLessThanOrEqual(1);
+
+    const arcOffset = Number(
+      await ring.locator('circle').last().getAttribute('stroke-dashoffset')
+    );
+
+    expect(arcOffset).toBeLessThan(0.01);
+
+    await page.getByTestId('temple-pierrot-cta').click();
+
+    await expect(
+      page.getByRole('dialog', { name: 'Pierrot conversation' })
+    ).toBeVisible();
+    await expect(page).toHaveURL(/\/temple$/);
   });
 
   test('anonymous heart tap enters the Vigil without claiming a spark', async ({
@@ -903,7 +952,8 @@ test.describe('Temple Sanctuary', () => {
     expect(checkoutBodies[0]).toMatchObject({
       amount: 5,
       currency: 'usd',
-      message: 'Tribute to the Digital Temple',
+      // The amount button carries the current Sanctuary tribute copy.
+      message: 'The Vigil keeps the flame. Tribute keeps the Temple open.',
     });
 
     await expect(

@@ -78,6 +78,25 @@ jest.mock('@/hooks/useTempleIdentity', () => ({
   default: jest.fn(),
 }));
 
+/*
+ * TempleClient only needs the single existing Pierrot entry point. Using the
+ * real provider here would boot the whole conversation runtime (network,
+ * onboarding, storage) inside a composition test, so the optional hook is
+ * replaced with a spy while keeping the same public shape.
+ */
+jest.mock('@/components/pierrot/PierrotContext', () => {
+  const openConversation = jest.fn();
+
+  return {
+    usePierrotOptional: () => ({ openConversation }),
+    __mockOpenConversation: openConversation,
+  };
+});
+
+const pierrotModule = require('@/components/pierrot/PierrotContext') as {
+  __mockOpenConversation: jest.Mock;
+};
+
 const vigilSupporters = require('@/hooks/useVigilSupporters') as {
   useVigilSupporters: jest.Mock;
 };
@@ -338,6 +357,7 @@ beforeEach(() => {
   fetchMock.mockImplementation(defaultFetchMock);
   checkoutClient.createTributeCheckout.mockClear();
   checkoutClient.openSecureCheckout.mockClear();
+  pierrotModule.__mockOpenConversation.mockClear();
   global.fetch = fetchMock as unknown as typeof fetch;
   window.sessionStorage.clear();
   window.localStorage.clear();
@@ -362,6 +382,75 @@ describe('Temple home composition', () => {
     expect(screen.getByAltText('Stained-glass Angel')).toBeInTheDocument();
     expect(screen.getByAltText('Stained-glass Demon')).toBeInTheDocument();
     expect(screen.getByAltText('Shared Temple heart')).toBeInTheDocument();
+  });
+
+  it('draws the Vigil ring from the authoritative remaining window', () => {
+    const { unmount } = render(<TempleClient />);
+
+    const ring = screen.getByTestId('temple-vigil-ring');
+    const litProgress = Number(
+      ring.getAttribute('data-vigil-ring-progress')
+    );
+
+    expect(ring).toHaveAttribute('data-vigil-ring-state', 'lit');
+    expect(litProgress).toBeGreaterThan(0.99);
+    expect(litProgress).toBeLessThanOrEqual(1);
+
+    const arc = ring.querySelector('circle:last-of-type');
+
+    expect(arc).not.toBeNull();
+    expect(Number(arc!.getAttribute('stroke-dashoffset'))).toBeCloseTo(
+      1 - litProgress,
+      3
+    );
+
+    unmount();
+
+    vigilSupporters.useVigilSupporters.mockReturnValue(
+      vigilSnapshot({
+        flameLit: false,
+        lastLitAt: null,
+        flameExpiresAt: null,
+      })
+    );
+
+    render(<TempleClient />);
+
+    expect(screen.getByTestId('temple-vigil-ring')).toHaveAttribute(
+      'data-vigil-ring-state',
+      'extinguished'
+    );
+    expect(
+      screen.getByTestId('temple-vigil-ring')
+    ).toHaveAttribute('data-vigil-ring-progress', '0.0000');
+  });
+
+  it('shows no active ring while the server state is still unknown', () => {
+    vigilSupporters.useVigilSupporters.mockReturnValue({
+      ...vigilSnapshot(),
+      status: 'loading',
+      flameLit: false,
+      lastLitAt: null,
+      flameExpiresAt: null,
+    });
+
+    render(<TempleClient />);
+
+    expect(screen.getByTestId('temple-vigil-ring')).toHaveAttribute(
+      'data-vigil-ring-state',
+      'unknown'
+    );
+    expect(
+      screen.getByTestId('temple-vigil-ring')
+    ).toHaveAttribute('data-vigil-ring-progress', '0.0000');
+  });
+
+  it('opens the existing Pierrot conversation from the Sanctuary', () => {
+    render(<TempleClient />);
+
+    fireEvent.click(screen.getByTestId('temple-pierrot-cta'));
+
+    expect(pierrotModule.__mockOpenConversation).toHaveBeenCalledTimes(1);
   });
 
   it('renders the exact Vigil caption, hierarchy and authoritative count', () => {
@@ -1089,6 +1178,9 @@ describe('Temple home composition', () => {
     const chambers = screen.getByRole('region', { name: 'Залы' });
     expect(within(chambers).getByText('Наследие')).toBeInTheDocument();
     expect(within(chambers).getByText('Медиаархив')).toBeInTheDocument();
+    expect(
+      screen.getByTestId('temple-pierrot-cta')
+    ).toHaveTextContent('Поговорить с Пьеро');
   });
 
   it('translates public Chronicles wording without touching visitor names', async () => {
@@ -1121,6 +1213,9 @@ describe('Temple home composition', () => {
     );
     expect(screen.getByRole('heading', { name: 'Rituale' })).toBeInTheDocument();
     expect(screen.getByText('Das Heiligtum · Digitaler Tempel')).toBeInTheDocument();
+    expect(
+      screen.getByTestId('temple-pierrot-cta')
+    ).toHaveTextContent('Mit Pierrot sprechen');
   });
 
   it('translates the server trace wording for RU and DE', () => {

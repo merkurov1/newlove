@@ -329,7 +329,8 @@
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 0 clamp(1.25rem, 3vw, 2.75rem) 4rem;
+  padding: 0 clamp(1.25rem, 3vw, 2.75rem)
+    max(4rem, env(safe-area-inset-bottom), var(--tg-safe-area-bottom, 0px));
   scrollbar-gutter: stable;
   -webkit-overflow-scrolling: touch;
 }
@@ -654,6 +655,57 @@
   transition: filter 600ms ease, transform 600ms ease;
 }
 
+/*
+ * The Vigil ring is drawn from the same server-derived remaining fraction as
+ * the flame. It is decorative: the accessible duration already exists in the
+ * caption and in the heart's spoken label. An SVG stroke keeps the hairline
+ * precise at every size and avoids relying on CSS mask support in WebViews.
+ */
+.vigilRing {
+  position: absolute;
+  z-index: 4;
+  inset: -7.5%;
+  width: auto;
+  height: auto;
+  overflow: visible;
+  opacity: 0.92;
+  pointer-events: none;
+  transition: opacity 600ms ease;
+}
+
+.vigilRingTrack,
+.vigilRingArc {
+  fill: none;
+  stroke-width: 1.25;
+}
+
+.vigilRingTrack {
+  stroke: rgba(125, 94, 44, 0.2);
+}
+
+.vigilRingArc {
+  stroke: rgba(176, 56, 48, 0.72);
+  stroke-linecap: round;
+  filter: drop-shadow(0 0 3px rgba(176, 56, 48, 0.34));
+  transition: stroke-dashoffset 600ms linear;
+}
+
+.vigilRing[data-vigil-ring-state='unknown'] {
+  opacity: 0.34;
+}
+
+.vigilRing[data-vigil-ring-state='unknown'] .vigilRingArc {
+  stroke: transparent;
+}
+
+.vigilRing[data-vigil-ring-state='extinguished'] {
+  opacity: 0.52;
+}
+
+.vigilRing[data-vigil-ring-state='extinguished'] .vigilRingArc {
+  stroke: rgba(125, 94, 44, 0.28);
+}
+
 .heartLink:hover .heartPulse,
 .heartLink:focus .heartPulse,
 .heartLink:focus-visible .heartPulse {
@@ -789,6 +841,58 @@
   font-weight: 400;
   letter-spacing: 0.005em;
   line-height: 1.55;
+}
+
+/* --- Pierrot entrance --------------------------------------------------- */
+
+.inscriptionCta {
+  display: flex;
+  justify-content: center;
+  margin-top: clamp(0.85rem, 2.6vh, 1.5rem);
+}
+
+.pierrotCta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  padding: 0.45rem 0.15rem;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--font-label);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.26em;
+  line-height: 1;
+  text-transform: uppercase;
+  transition: color 180ms ease, border-color 180ms ease;
+}
+
+.pierrotCta:hover,
+.pierrotCta:focus-visible {
+  border-bottom-color: var(--line-strong);
+  color: var(--ink);
+}
+
+.pierrotMark {
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: #8ca18a;
+  box-shadow: 0 0 0 3px rgba(140, 161, 138, 0.16);
+}
+
+.pierrotArrow {
+  font-size: 11px;
+  line-height: 1;
+  transition: transform 180ms ease;
+}
+
+.pierrotCta:hover .pierrotArrow,
+.pierrotCta:focus-visible .pierrotArrow {
+  transform: translateX(2px);
 }
 
 /* --- Shared sections ---------------------------------------------------- */
@@ -2211,7 +2315,7 @@
   }
 
   .panel {
-    max-width: min(34vw, 12rem);
+    max-width: min(38vw, 13rem);
   }
 
   .panelImage {
@@ -2264,6 +2368,19 @@
 
   .heartStage {
     width: min(62%, 230px);
+  }
+
+  .vigilRing {
+    inset: -9%;
+  }
+
+  .inscriptionCta {
+    margin-top: 0.8rem;
+  }
+
+  .pierrotCta {
+    font-size: 10px;
+    letter-spacing: 0.22em;
   }
 
   .title {
@@ -2354,6 +2471,39 @@
 /* --- Desktop chamber wall ---------------------------------------------- */
 
 @media (min-width: 1024px) {
+  /*
+   * Keep the first ritual row inside the 900px desktop fold. The altar loses
+   * only vertical air, not its tap target or the ring, so the heart still
+   * reads as the centre of the composition.
+   */
+  .hero {
+    padding-top: clamp(0.6rem, 2vh, 1.2rem);
+    padding-bottom: clamp(1.1rem, 2.6vh, 1.9rem);
+  }
+
+  .heartStage {
+    width: min(42%, clamp(12rem, 23vh, 14.375rem));
+    margin-top: 0;
+    margin-bottom: clamp(0.45rem, 1.4vh, 0.8rem);
+  }
+
+  /*
+   * The shelf is the heart's seat. At the compact desktop height it must sit
+   * under the medallion and above the Vigil caption, not cross the text.
+   */
+  .altarShelf {
+    bottom: 25%;
+    height: 1.7rem;
+  }
+
+  .eyebrow {
+    margin-top: clamp(0.85rem, 1.9vh, 1.3rem);
+  }
+
+  .inscriptionCta {
+    margin-top: clamp(0.55rem, 1.4vh, 0.85rem);
+  }
+
   .ritualGrid {
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 0.55rem;

@@ -42,8 +42,12 @@ import { consumeLeftWithoutTrace } from '@/lib/temple/visitTrace';
 import { TEMPLE_RITUAL_LINKS } from '@/lib/temple/ritualMenu';
 import { TEMPLE_HOME_ASSETS } from '@/lib/temple/homeAssets';
 import { resolveTempleHeartGlow } from './heartGlow';
+import { vigilRingProgress } from './vigilRing';
 import { VIGIL_COOLDOWN_MS } from '@/lib/vigil/cooldown';
-import { resolveVigilFlame } from '@/lib/vigil/flame';
+import {
+  resolveVigilFlame,
+  VIGIL_FLAME_WINDOW_MS,
+} from '@/lib/vigil/flame';
 import { VIGIL_CANONICAL_HEART_ID } from '@/lib/vigil/heart';
 import { useVigilSupporters } from '@/hooks/useVigilSupporters';
 import useTempleIdentity from '@/hooks/useTempleIdentity';
@@ -62,6 +66,7 @@ import {
   openSecureCheckout,
 } from '@/lib/tributes/checkoutClient';
 import { useTempleLocale } from '@/components/temple/TempleLocaleProvider';
+import { usePierrotOptional } from '@/components/pierrot/PierrotContext';
 import TempleLanguageSwitcher from '@/components/i18n/TempleLanguageSwitcher';
 import type { TempleCopy } from '@/lib/i18n/temple';
 import { templeRouteFromPath } from '@/lib/i18n/config';
@@ -328,6 +333,7 @@ export default function TempleClient({
   const chroniclesDialogRef = useRef<HTMLDivElement>(null);
   const chroniclesCloseRef = useRef<HTMLButtonElement>(null);
   const closeChronicles = useCallback(() => setIsChroniclesOpen(false), []);
+  const pierrot = usePierrotOptional();
   const [tgUser, setTgUser] = useState<any>(null);
   const [pendingAmount, setPendingAmount] = useState<number | null>(null);
   const [paymentError, setPaymentError] = useState<string | null>(null);
@@ -575,6 +581,14 @@ export default function TempleClient({
   const flameActive = hasVigilState && heartVisuals.active;
   const heartGlow = resolveTempleHeartGlow(heartVisuals);
   const vigilRemaining = heartVisuals.remainingMs;
+  const vigilRing = hasVigilState
+    ? vigilRingProgress(vigilRemaining, VIGIL_FLAME_WINDOW_MS)
+    : 0;
+  const vigilRingState = !hasVigilState
+    ? 'unknown'
+    : flameActive
+      ? 'lit'
+      : 'extinguished';
   const vigilLabel = !hasVigilState
     ? vigilStatus === 'error'
       ? t.vigils.resting
@@ -1062,6 +1076,40 @@ export default function TempleClient({
                       priority
                     />
                   </span>
+
+                  {/*
+                   * The ring is a projection of the authoritative shared
+                   * flame, not an independent countdown. `pathLength=1` lets
+                   * the server-derived remaining fraction drive the stroke
+                   * directly, so the ring and the heart's glow always agree.
+                   */}
+                  <svg
+                    aria-hidden="true"
+                    focusable="false"
+                    viewBox="0 0 100 100"
+                    className={styles.vigilRing}
+                    data-testid="temple-vigil-ring"
+                    data-vigil-ring-state={vigilRingState}
+                    data-vigil-ring-progress={vigilRing.toFixed(4)}
+                    data-vigil-ring-remaining-ms={Math.floor(vigilRemaining)}
+                  >
+                    <circle
+                      className={styles.vigilRingTrack}
+                      cx="50"
+                      cy="50"
+                      r="47"
+                    />
+                    <circle
+                      className={styles.vigilRingArc}
+                      cx="50"
+                      cy="50"
+                      r="47"
+                      pathLength={1}
+                      strokeDasharray="1 1"
+                      strokeDashoffset={1 - vigilRing}
+                      transform="rotate(-90 50 50)"
+                    />
+                  </svg>
                 </span>
 
                 <span className={styles.vigilCaption}>
@@ -1128,6 +1176,58 @@ export default function TempleClient({
                 <p className={styles.eyebrow}>{t.sanctuaryEyebrow}</p>
                 <h1 className={styles.title}>{t.title}</h1>
                 <p className={styles.lede}>{t.lede}</p>
+
+                {/*
+                 * The Sanctuary hides the global header, so it carries one
+                 * quiet entrance to the same Pierrot conversation that every
+                 * other page opens from the header. In a browser without the
+                 * provider the CTA remains a real link to the existing
+                 * /question surface rather than a dead button.
+                 */}
+                <div className={styles.inscriptionCta}>
+                  {pierrot ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        hapticSelection();
+                        pierrot.openConversation();
+                      }}
+                      className={styles.pierrotCta}
+                      data-testid="temple-pierrot-cta"
+                      aria-haspopup="dialog"
+                    >
+                      <span
+                        className={styles.pierrotMark}
+                        aria-hidden="true"
+                      />
+                      <span>{t.pierrotCta}</span>
+                      <span
+                        className={styles.pierrotArrow}
+                        aria-hidden="true"
+                      >
+                        →
+                      </span>
+                    </button>
+                  ) : (
+                    <Link
+                      href="/question"
+                      className={styles.pierrotCta}
+                      data-testid="temple-pierrot-cta"
+                    >
+                      <span
+                        className={styles.pierrotMark}
+                        aria-hidden="true"
+                      />
+                      <span>{t.pierrotCta}</span>
+                      <span
+                        className={styles.pierrotArrow}
+                        aria-hidden="true"
+                      >
+                        →
+                      </span>
+                    </Link>
+                  )}
+                </div>
               </div>
             </section>
 

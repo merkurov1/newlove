@@ -104,6 +104,8 @@ export type TempleCopy = {
       string
     >;
     footerMark: string;
+    /** Opens the existing Pierrot conversation from the Sanctuary altar. */
+    pierrotCta: string;
     enterVigil: string;
     addToHome: {
       title: string;
@@ -540,6 +542,7 @@ export const TEMPLE_COPY = {
         journal: 'Journal',
       },
       footerMark: 'The Sanctuary · Digital Temple',
+      pierrotCta: 'Speak with Pierrot',
       enterVigil: 'ENTER THE VIGIL',
       addToHome: {
         title: 'Add to Home',
@@ -995,6 +998,7 @@ export const TEMPLE_COPY = {
         journal: 'Журнал',
       },
       footerMark: 'Святилище · Цифровой храм',
+      pierrotCta: 'Поговорить с Пьеро',
       enterVigil: 'ВОЙТИ В БДЕНИЕ',
       addToHome: {
         title: 'Добавить на экран',
@@ -1449,6 +1453,7 @@ export const TEMPLE_COPY = {
         journal: 'Journal',
       },
       footerMark: 'Das Heiligtum · Digitaler Tempel',
+      pierrotCta: 'Mit Pierrot sprechen',
       enterVigil: 'VIGIL BETRETEN',
       addToHome: {
         title: 'Zum Startbildschirm',
