@@ -9,6 +9,8 @@ export type YouTubeMetadata = {
   provider_name?: string;
 };
 
+export type LinkPreviewStatus = "complete" | "partial" | "unavailable";
+
 export type LinkPreview = {
   url?: string;
   title?: string;
@@ -17,6 +19,8 @@ export type LinkPreview = {
   site_name?: string;
   favicon?: string;
   domain?: string;
+  canonical_url?: string;
+  preview_status?: LinkPreviewStatus;
 };
 
 export type FlowImageAttachment = {
