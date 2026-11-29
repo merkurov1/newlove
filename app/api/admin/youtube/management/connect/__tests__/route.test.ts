@@ -48,8 +48,9 @@ describe('GET /api/admin/youtube/management/connect', () => {
       'https://www.merkurov.love/api/auth/youtube-management/callback'
     );
     expect(location.searchParams.get('scope')).toContain(
-      'https://www.googleapis.com/auth/youtube.upload'
+      'https://www.googleapis.com/auth/youtube.force-ssl'
     );
+    expect(location.searchParams.get('scope')).not.toContain('youtube.upload');
     expect(location.searchParams.get('scope')).not.toContain('yt-analytics.readonly');
 
     const cookie = String(response.headers.get('set-cookie'));

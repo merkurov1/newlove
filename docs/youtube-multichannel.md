@@ -85,8 +85,12 @@ read-only fallback for historical analytics. Rollback:
    `{uid, purpose, project, nonce, exp}` and sets an httpOnly nonce cookie for
    `/api/auth` so the management callback can receive it.
 3. Google consent requests only:
-   `openid email`, `youtube.readonly`, `yt-analytics.readonly`,
-   `youtube.upload`. `youtube.force-ssl` (comments/captions) is not requested.
+   `openid email`, `youtube.readonly`, `yt-analytics.readonly`, and
+   `youtube.force-ssl`. `youtube.force-ssl` is Google's narrowest supported
+   scope for `videos.update` (title/description/tags). It also technically
+   covers comments and captions, which this workspace does not edit. No upload
+   capability is requested by this flow, so `youtube.upload` is absent: it does
+   not authorise `videos.update`.
 4. The callback handler verifies signature, uid, expiry and cookie nonce,
    exchanges the code with the redirect URI that was actually used, seals the
    refresh token and calls `channels.list?mine=true` with pagination.
@@ -167,6 +171,46 @@ now shows, per project:
 only. The old shared-channel manager is not mounted there; all channel
 connections, discovery and project bindings stay in the dedicated workspace.
 
+## Current production OAuth blocker (2026-11-28)
+
+Production OAuth E2E has **not** been completed. The Vercel project `newlove`
+has `GOOGLE_API_KEY` and `YOUTUBE_API_KEY`, but the Production target has no
+`GOOGLE_CLIENT_ID` and no `GOOGLE_CLIENT_SECRET`. Without those two names the
+multi-channel connect route correctly returns `google_oauth_not_configured`
+and the UI disables the connect button instead of pretending the integration
+works. This attempt could not call the Vercel management API (the execution
+rules forbid it); the Vercel target/name audit above is the owner-supplied
+production finding, and the app now surfaces the same names read-only through
+`config.missingEnv` without any values.
+
+These are the only OAuth client variables the server reads; there is no
+`GOOGLE_OAUTH_CLIENT_ID`-style alias and no application-managed fallback. A
+Google provider configured inside Supabase Auth is not available to this route
+(it cannot be read or used server-side), so it cannot be reused safely. The
+Google Cloud OAuth 2.0 Web client for this project will be usable only after
+the owner supplies its id and secret to Vercel and registers the redirect URI
+below. This is an owner-interactive blocker; no code change can resolve it.
+
+Owner action required (interactive; do not paste secrets into a task, chat or
+commit):
+
+1. Add `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` to Vercel project
+   `newlove`, environment `Production` (and `Preview` if preview OAuth is
+   wanted). Use the existing Google Cloud OAuth 2.0 Web client.
+2. Register the exact redirect URI shown by the workspace:
+   `https://www.merkurov.love/api/auth/youtube-management/callback`.
+   If `YOUTUBE_CHANNELS_GOOGLE_REDIRECT_URI` is set, register that value
+   instead and keep it identical in Vercel and Google Cloud.
+3. On the OAuth consent screen, allow `openid`, `email`, `youtube.readonly`,
+   `yt-analytics.readonly`, `youtube.force-ssl`. While the app is unverified,
+   add each owner Google account as a test user.
+4. Redeploy, then run the manual acceptance sequence below with two distinct
+   Google accounts. Keep the output of the read-only verifier as evidence.
+
+`GET /api/admin/youtube/channels?project=art-engine` now returns
+`config.oauthConfigured` and `config.missingEnv` (names only) so the owner can
+confirm the blocker without reading secret values.
+
 ## Google Cloud checklist
 
 1. Same OAuth client used by `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`.
@@ -175,7 +219,8 @@ connections, discovery and project bindings stay in the dedicated workspace.
    `/api/auth/youtube-management/callback` is reused. If you explicitly set
    `YOUTUBE_CHANNELS_GOOGLE_REDIRECT_URI`, register that URI as well.
 4. Consent screen scopes: `openid`, `email`, `youtube.readonly`,
-   `yt-analytics.readonly`, `youtube.upload`.
+   `yt-analytics.readonly`, `youtube.force-ssl`. Do not add `youtube.upload`
+   for this flow: Google rejects it for `videos.update`.
 5. Add the owner Google account as a test user while the app is unverified.
 6. Production already has migration `20261126140616` and UUID `owner_id`
    columns; do not re-apply it. For a fresh non-production environment only,
@@ -240,9 +285,11 @@ cookies or OAuth state.
    channel is listed, and bind `@merkurov-art` to Art Engine.
 4. Open the UNFRAMED, Pierrot and Heart & Angel project tabs. Connect the
    second Google account (not the Merkurov one). Verify `@unframed-tv` and
-   `@heartandangel` are discovered, including Brand Accounts and all pages.
-   Bind `@unframed-tv` to UNFRAMED and Pierrot, and `@heartandangel` to Heart &
-   Angel.
+   `@heartandangel` are discovered, including every page Google returns. Brand
+   Accounts are listed only when the grant exposes them; the API call uses
+   `channels.list(mine=true)` and does not promise a complete Brand Account
+   inventory. Bind `@unframed-tv` to UNFRAMED and Pierrot, and
+   `@heartandangel` to Heart & Angel.
 5. Run the read-only verifier and keep its output as evidence. Do not replace
    masked emails with real addresses in the report.
 6. Reconnect only the second account; verify the first account's connection
@@ -265,10 +312,12 @@ cookies or OAuth state.
   bindings, shared channel across two projects, refresh-token retention,
   owner isolation and disconnect isolation.
 - `lib/youtube/__tests__/multichannelApi.test.ts` — several channels on one
-  Google account across pages, including Brand Accounts.
+  Google account across pages, including Brand Accounts; bounded truncation,
+  zero-channel response and a transient 5xx retry.
 - `lib/youtube/__tests__/multichannelChannels.test.ts` — owner isolation,
   refresh rotation, retry after transient error, zero-channel connection
-  refresh, refresh-token retention, reauthorization and revoke failure.
+  refresh, refresh-token retention, reauthorization, revoke failure and the
+  `canEdit` projection (force-ssl yes, youtube.upload no).
 - `app/api/admin/youtube/channels/connect/__tests__/route.test.ts` — owner-only
   connect, signed state cookie, least-privilege scopes, migration gate.
 - `app/api/admin/youtube/channels/__tests__/route.test.ts` — owner-only API,
@@ -278,8 +327,9 @@ cookies or OAuth state.
   impressions without zeros, cache/fresh behaviour, rebound-channel cache
   isolation, unbound project.
 - `lib/youtube/__tests__/channelsCallback.test.ts` — signed state/nonce,
-  scope validation (including broader-scope aliases), identity failure and
-  discovery failure diagnostics without token leakage.
+  scope validation (including broader-scope aliases and an RFC 6749 omitted
+  `scope`), identity failure and discovery failure diagnostics without token
+  leakage.
 - `lib/analytics/website/__tests__/tokenCrypto.test.ts` — key rotation and
   legacy token compatibility without exposing plaintext.
 - `lib/youtube/__tests__/videoCatalog.test.ts` — page tokens and snippet
@@ -292,8 +342,12 @@ cookies or OAuth state.
   failure isolation.
 - `components/youtube/__tests__/YouTubeProjectWorkspace.test.tsx` — two-account
   state, reconnect only for the failing account, explicit disconnect
-  confirmation, disconnect isolation and reconnect when no refresh token is
-  stored.
+  confirmation, disconnect isolation, reconnect when no refresh token is
+  stored, project switching from `payload.active`, explicit unbound state,
+  channel list filtered by the selected Google account, per-connection refresh
+  error display, zero-channel honest state, in-place rebind reloading
+  analytics/catalog, stale analytics and status response protection, and the
+  missing-OAuth-env blocker.
 - `scripts/youtube/verify-multichannel-production.mjs --self-test` — schema and
   state evaluators, email masking and the three-project mapping, with no
   database and no secrets.

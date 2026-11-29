@@ -34,8 +34,10 @@ Management consent requests only:
 
 - `openid`, `email` — display the connected Google account;
 - `youtube.readonly` — verify the selected channel;
-- `youtube.upload` — video upload/update, thumbnail, playlists, playlist items;
-- `youtube.force-ssl` — comments and captions.
+- `youtube.force-ssl` — `videos.update`, video insert, thumbnails,
+  playlists/playlist items, comments and captions. This is Google's narrowest
+  scope for `videos.update`; `youtube.upload` is not accepted for metadata
+  updates and is no longer requested.
 
 It deliberately does **not** request `yt-analytics.readonly`, GA4 or Search
 Console scopes. Analytics consent stays read-only and unchanged.
@@ -48,9 +50,10 @@ Manual Google Cloud Console steps:
    (override with `YOUTUBE_MANAGEMENT_GOOGLE_REDIRECT_URI`).
 3. If the OAuth consent screen is in Testing, add both Google accounts as test
    users.
-4. Verify the OAuth client is allowed to request `youtube.force-ssl` and
-   `youtube.upload`. Restricted-scope verification may be required for public
-   production use; this repository cannot perform that audit.
+4. Verify the OAuth client is allowed to request `youtube.force-ssl`
+   (including comment/caption access). Restricted-scope verification may be
+   required for public production use; this repository cannot perform that
+   audit. `youtube.upload` is no longer requested by any consent flow.
 5. Uploads made by unverified API projects may be locked private by YouTube.
    That is a Google platform policy, not a code bypass.
 
@@ -113,8 +116,9 @@ preview before anything is sent.
 
 - Upload size is capped at 100 MB by this implementation. Larger files need a
   dedicated resumable/chunked uploader and platform body-size configuration.
-- `youtube.force-ssl` is the narrowest Google scope that permits comment and
-  caption management, but it is broader than `youtube.upload`.
+- `youtube.force-ssl` is the narrowest Google scope that permits
+  `videos.update`; it also covers comment/caption management, which this
+  product does not expose through the multi-channel workspace.
 - YouTube Data API quota is shared per Google Cloud project. Uploads are
   expensive; quota exhaustion is reported as `quota_exceeded`, never as zero
   views or a successful publish.

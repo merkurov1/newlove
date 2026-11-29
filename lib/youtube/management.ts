@@ -26,8 +26,9 @@ assertServerOnly('lib/youtube/management');
  *
  * Design rules:
  * - every write names the capability scope it needs;
- * - comments/captions use youtube.force-ssl, everything else uses
- *   youtube.upload (least privilege rather than the broad `youtube` scope);
+ * - every write uses youtube.force-ssl, the narrowest scope Google accepts for
+ *   `videos.update`; it also covers insert/thumbnail/playlist/comment/caption
+ *   methods, so youtube.upload is never requested;
  * - destructive actions are catalogued and require an owner confirmation
  *   token at the route layer;
  * - no function logs or returns access/refresh tokens.

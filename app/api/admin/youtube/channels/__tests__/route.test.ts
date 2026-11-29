@@ -157,6 +157,31 @@ describe('multi-channel YouTube owner API', () => {
     expect(JSON.stringify(body)).not.toMatch(/token_ciphertext|refresh_token|access_token/i);
   });
 
+  it('reports missing OAuth env names without exposing any value', async () => {
+    const previousId = process.env.GOOGLE_CLIENT_ID;
+    const previousSecret = process.env.GOOGLE_CLIENT_SECRET;
+    delete process.env.GOOGLE_CLIENT_ID;
+    delete process.env.GOOGLE_CLIENT_SECRET;
+
+    try {
+      const response = await GET(
+        new Request('https://www.merkurov.love/api/admin/youtube/channels?project=art-engine')
+      );
+      const body = await response.json();
+
+      expect(response.status).toBe(200);
+      expect(body.config.oauthConfigured).toBe(false);
+      expect(body.config.missingEnv).toEqual(['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET']);
+      expect(body.config.redirectUri).toContain('/api/auth/youtube-management/callback');
+      expect(JSON.stringify(body)).not.toContain('test-client-secret');
+    } finally {
+      if (previousId === undefined) delete process.env.GOOGLE_CLIENT_ID;
+      else process.env.GOOGLE_CLIENT_ID = previousId;
+      if (previousSecret === undefined) delete process.env.GOOGLE_CLIENT_SECRET;
+      else process.env.GOOGLE_CLIENT_SECRET = previousSecret;
+    }
+  });
+
   it('reports schemaReady=false with the missing table names instead of throwing', async () => {
     channels.checkYouTubeMultichannelSchema.mockResolvedValueOnce({
       ready: false,

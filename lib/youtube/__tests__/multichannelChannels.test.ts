@@ -20,6 +20,7 @@ import {
   disconnectOAuthConnection,
   loadChannelAccessToken,
   loadConnectionAccessToken,
+  mapSafeConnection,
 } from '../channels';
 
 const oauth = require('@/lib/analytics/website/providers/oauth') as {
@@ -174,6 +175,30 @@ function fakeStore(input: {
 beforeEach(() => {
   jest.clearAllMocks();
   clearChannelTokenCache();
+});
+
+describe('safe connection projection', () => {
+  it('derives the edit capability from the stored grant without exposing the token', () => {
+    const withEdit = mapSafeConnection({
+      ...connectionRow(),
+      scopes: [
+        'https://www.googleapis.com/auth/youtube.readonly',
+        'https://www.googleapis.com/auth/youtube.force-ssl',
+      ],
+    });
+    const readOnly = mapSafeConnection(connectionRow());
+    const legacyUploadOnly = mapSafeConnection({
+      ...connectionRow(),
+      scopes: ['https://www.googleapis.com/auth/youtube.upload'],
+    });
+
+    expect(withEdit.canEdit).toBe(true);
+    expect(readOnly.canEdit).toBe(false);
+    // youtube.upload does not authorise videos.update.
+    expect(legacyUploadOnly.canEdit).toBe(false);
+    expect(withEdit.hasRefreshToken).toBe(true);
+    expect(JSON.stringify(withEdit)).not.toMatch(/cipher|iv|tag|token_ciphertext/i);
+  });
 });
 
 describe('multi-channel token lifecycle', () => {

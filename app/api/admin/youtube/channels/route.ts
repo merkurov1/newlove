@@ -1,6 +1,7 @@
 import { isAuthenticationError } from '@/lib/auth/errors';
 import { NextResponse } from 'next/server';
 
+import { getGoogleOAuthConfig } from '@/lib/analytics/website/config';
 import { requireAdminFromRequest, getServerSupabaseClient } from '@/lib/serverAuth';
 import { listMyChannels } from '@/lib/youtube/api';
 import {
@@ -19,6 +20,7 @@ import {
 } from '@/lib/youtube/channels';
 import {
   YOUTUBE_CHANNEL_CONNECTION_SCOPES,
+  YOUTUBE_FORCE_SSL_SCOPE,
   getYouTubeChannelsRedirectUri,
 } from '@/lib/youtube/config';
 import { YouTubeError } from '@/lib/youtube/types';
@@ -101,6 +103,7 @@ export async function GET(request: Request) {
   }
 
   const schema = await checkYouTubeMultichannelSchema(store);
+  const googleOAuth = getGoogleOAuthConfig();
   const viewer = {
     id: user.id,
     email: user.email ?? null,
@@ -126,8 +129,11 @@ export async function GET(request: Request) {
       activeByProject: {},
       config: {
         scopes: [...YOUTUBE_CHANNEL_CONNECTION_SCOPES],
+        editScope: YOUTUBE_FORCE_SSL_SCOPE,
         redirectUri: getYouTubeChannelsRedirectUri(),
         connectUrl: `/api/admin/youtube/channels/connect?project=${project}`,
+        oauthConfigured: googleOAuth.configured,
+        missingEnv: googleOAuth.missing,
       },
       message:
         `Аддитивная миграция multi-channel YouTube ещё не применена или недоступна.${missing} ` +
@@ -170,8 +176,11 @@ export async function GET(request: Request) {
       active: activeByProject[project] ?? null,
       config: {
         scopes: [...YOUTUBE_CHANNEL_CONNECTION_SCOPES],
+        editScope: YOUTUBE_FORCE_SSL_SCOPE,
         redirectUri: getYouTubeChannelsRedirectUri(),
         connectUrl: `/api/admin/youtube/channels/connect?project=${project}`,
+        oauthConfigured: googleOAuth.configured,
+        missingEnv: googleOAuth.missing,
       },
     });
   } catch (error) {

@@ -53,6 +53,59 @@ describe('listMyChannels', () => {
     expect(JSON.stringify(result)).not.toContain('access-token');
   });
 
+  it('reports a truncated discovery instead of silently dropping later pages', async () => {
+    const fetchImpl = jest.fn(async () =>
+      jsonResponse({
+        items: [channel('UC_page', 'Page')],
+        nextPageToken: 'never-ending',
+      })
+    );
+
+    const result = await listMyChannels(
+      { accessToken: 'access-token' },
+      { fetchImpl: fetchImpl as never, maxPages: 3 }
+    );
+
+    expect(result.truncated).toBe(true);
+    expect(result.channels).toHaveLength(1);
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+  });
+
+  it('returns an empty list when the grant exposes no channels', async () => {
+    const fetchImpl = jest.fn(async () => jsonResponse({ items: [] }));
+
+    const result = await listMyChannels(
+      { accessToken: 'access-token' },
+      { fetchImpl: fetchImpl as never }
+    );
+
+    expect(result).toEqual({ channels: [], truncated: false });
+  });
+
+  it('retries a transient upstream failure without losing the listing', async () => {
+    let attempts = 0;
+    const fetchImpl = jest.fn(async () => {
+      attempts += 1;
+      if (attempts === 1) {
+        return new Response(JSON.stringify({ error: { message: 'temporary' } }), {
+          status: 503,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+
+      return jsonResponse({ items: [channel('UC_art', 'Merkurov Art')] });
+    });
+
+    const result = await listMyChannels(
+      { accessToken: 'access-token' },
+      { fetchImpl: fetchImpl as never, retries: 1 }
+    );
+
+    expect(attempts).toBe(2);
+    expect(result.channels.map((item) => item.channelId)).toEqual(['UC_art']);
+    expect(JSON.stringify(result)).not.toContain('access-token');
+  });
+
   it('refuses an unauthenticated channel listing', async () => {
     await expect(listMyChannels({ accessToken: null })).rejects.toMatchObject({
       code: 'needs_reauthorization',

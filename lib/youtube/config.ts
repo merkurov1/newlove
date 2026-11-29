@@ -113,12 +113,22 @@ export function missingYouTubeScopes(
   return required.filter((scope) => !youtubeScopeSatisfies(granted, scope));
 }
 
-/** Capability-level scope requirements, kept beside the API operations. */
+/**
+ * Capability-level scope requirements, kept beside the API operations.
+ *
+ * Google's documented requirements (checked 2026-11-28):
+ * - `videos.update` accepts `youtube.force-ssl`, `youtube` or
+ *   `youtubepartner`; it does NOT accept `youtube.upload`.
+ * - `videos.insert` and `thumbnails.set` accept `youtube.upload` OR
+ *   `youtube.force-ssl`; this product requests only force-ssl.
+ * - playlists/playlist items, comments and captions require
+ *   `youtube.force-ssl` (or the broader `youtube`).
+ */
 export const YOUTUBE_MANAGEMENT_SCOPE_BY_CAPABILITY = {
   channel: YOUTUBE_READONLY_SCOPE,
-  videos: YOUTUBE_UPLOAD_SCOPE,
-  thumbnail: YOUTUBE_UPLOAD_SCOPE,
-  playlists: YOUTUBE_UPLOAD_SCOPE,
+  videos: YOUTUBE_FORCE_SSL_SCOPE,
+  thumbnail: YOUTUBE_FORCE_SSL_SCOPE,
+  playlists: YOUTUBE_FORCE_SSL_SCOPE,
   comments: YOUTUBE_FORCE_SSL_SCOPE,
   captions: YOUTUBE_FORCE_SSL_SCOPE,
 } as const;

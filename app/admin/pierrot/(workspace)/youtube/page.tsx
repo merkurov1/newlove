@@ -61,9 +61,14 @@ function youtubeChannelsNotice(params: SearchParams): string | null {
   if (status === 'connected') {
     const account = one(params, 'account');
     const channels = one(params, 'channels');
+    const truncated = one(params, 'truncated') === '1';
     return `Google-аккаунт ${account || ''} подключён. Найдено каналов: ${
       channels || '—'
-    }. Выберите канал и привяжите его к проекту.`;
+    }. ${
+      truncated
+        ? 'Google вернул больше страниц, чем безопасно обработать за один раз; нажмите «Обновить каналы», чтобы продолжить синхронизацию. '
+        : ''
+    }Выберите канал и привяжите его к проекту.`;
   }
 
   const reason = one(params, 'reason') || status;

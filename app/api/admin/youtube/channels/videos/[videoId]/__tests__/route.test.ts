@@ -81,7 +81,14 @@ beforeEach(() => {
   catalog.getProjectVideo.mockResolvedValue({
     video,
     channel: { channelId: 'UC_art', title: 'Merkurov Art', handle: '@merkurov-art' },
-    connection: { googleAccountEmail: 'Mercurio@example.com', status: 'connected' },
+    connection: {
+      googleAccountEmail: 'Mercurio@example.com',
+      status: 'connected',
+      scopes: [
+        'https://www.googleapis.com/auth/youtube.readonly',
+        'https://www.googleapis.com/auth/youtube.force-ssl',
+      ],
+    },
   });
 });
 
@@ -99,9 +106,42 @@ describe('video metadata editor API', () => {
 
     expect(response.status).toBe(200);
     expect(body.video.title).toBe('Original title');
+    expect(body.canEdit).toBe(true);
     expect(body.fingerprint).toHaveLength(64);
     expect(body.analysis).toBeDefined();
     expect(JSON.stringify(body)).not.toMatch(/access_token|refresh_token|token_ciphertext/i);
+  });
+
+  it('refuses a metadata write when the grant lacks youtube.force-ssl but still previews', async () => {
+    catalog.getProjectVideo.mockResolvedValue({
+      video,
+      channel: { channelId: 'UC_art', title: 'Merkurov Art', handle: '@merkurov-art' },
+      connection: {
+        googleAccountEmail: 'Mercurio@example.com',
+        status: 'connected',
+        scopes: ['https://www.googleapis.com/auth/youtube.readonly'],
+      },
+    });
+
+    const preview = await POST(
+      request('POST', { action: 'preview', changes: { title: 'New title' } }),
+      context
+    );
+    expect(preview.status).toBe(200);
+    expect(management.updateEditableVideoMetadata).not.toHaveBeenCalled();
+
+    const update = await POST(
+      request('POST', { action: 'update', changes: { title: 'New title' } }),
+      context
+    );
+    const body = await update.json();
+
+    expect(update.status).toBe(403);
+    expect(body.code).toBe('insufficient_permissions');
+    expect(body.requiredScopes).toEqual([
+      'https://www.googleapis.com/auth/youtube.force-ssl',
+    ]);
+    expect(management.updateEditableVideoMetadata).not.toHaveBeenCalled();
   });
 
   it('previews a diff without writing anything to YouTube', async () => {
