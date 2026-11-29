@@ -5,6 +5,10 @@ import {
   SECTION_LANGUAGES,
   languageAlternates,
   localizedPath,
+  localizedTemplePath,
+  templeLanguageAlternates,
+  templeRouteFromPath,
+  TEMPLE_LANGUAGES,
 } from '@/lib/i18n/config';
 import { flowIssuePath } from '@/lib/flow-issue/urls';
 
@@ -155,6 +159,28 @@ export function buildStaticSitemapEntries(): SitemapEntry[] {
 
     const priority = route === '/' ? 1 : route === '/lobby' || route === '/advising' ? 0.9 : 0.7;
     const section = SECTION_BY_PATH[route];
+
+    // The Temple is a route tree, not one path. Every real ritual URL gets its
+    // own hreflang cluster, and only locales with a page are advertised.
+    const temple = templeRouteFromPath(route);
+    if (temple && temple.language === 'en') {
+      const alternates = templeLanguageAlternates(temple.route);
+      entries.push(createEntry(route, undefined, priority, alternates));
+
+      for (const language of TEMPLE_LANGUAGES) {
+        if (language === 'en') continue;
+        entries.push(
+          createEntry(
+            localizedTemplePath(temple.route, language),
+            undefined,
+            priority,
+            alternates
+          )
+        );
+      }
+
+      continue;
+    }
 
     if (!section) {
       // Static editorial routes have no reliable per-page update timestamp in

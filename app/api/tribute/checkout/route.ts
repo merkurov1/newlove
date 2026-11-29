@@ -92,6 +92,12 @@ export async function POST(req: Request) {
       ? `&pierrot=${encodeURIComponent(pierrotAttribution)}`
       : '';
 
+    // The checkout returns to the same localized Tribute page. Only the three
+    // real Temple locales are accepted; anything else returns to English.
+    const returnLocale =
+      body?.locale === 'ru' || body?.locale === 'de' ? body.locale : '';
+    const returnBase = `${SITE_URL}${returnLocale ? `/${returnLocale}` : ''}/tribute`;
+
     const session =
       await getStripe().checkout.sessions.create({
         line_items: [
@@ -114,10 +120,10 @@ export async function POST(req: Request) {
         // The session id lets /tribute verify payment server-side. The browser
         // return alone is never treated as proof of payment.
         success_url:
-          `${SITE_URL}/tribute?status=success&session_id={CHECKOUT_SESSION_ID}${attributionQuery}`,
+          `${returnBase}?status=success&session_id={CHECKOUT_SESSION_ID}${attributionQuery}`,
 
         cancel_url:
-          `${SITE_URL}/tribute?status=cancel${attributionQuery}`,
+          `${returnBase}?status=cancel${attributionQuery}`,
 
         metadata: {
           type: 'tribute_v1',

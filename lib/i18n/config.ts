@@ -68,7 +68,7 @@ export function isSectionLanguage(section: SectionKey, value: string): value is 
 /** English stays on the existing unprefixed route; other languages are prefixed. */
 export function localizedPath(section: SectionKey, language: Language): string {
   const path = SECTION_PATHS[section];
-  return language === DEFAULT_LANGUAGE ? path : `/${language}${path}`;
+  return language === 'en' ? path : `/${language}${path}`;
 }
 
 /** Every translated URL, including the self-referencing English one. */
@@ -89,4 +89,143 @@ export function translatedPaths(section: SectionKey): string[] {
   return SECTION_LANGUAGES[section]
     .filter((language) => language !== DEFAULT_LANGUAGE)
     .map((language) => localizedPath(section, language));
+}
+
+/**
+ * The Temple is a small route tree rather than a single page: the Sanctuary
+ * and every ritual share one locale policy. Keeping the real paths here means
+ * the language switcher, metadata, sitemap and internal links can never invent
+ * a translated URL that has no page behind it.
+ */
+export const TEMPLE_LANGUAGES = ['en', 'ru', 'de'] as const;
+
+export type TempleLanguage = (typeof TEMPLE_LANGUAGES)[number];
+
+export type TempleRouteKey =
+  | 'sanctuary'
+  | 'calm'
+  | 'letitgo'
+  | 'absolution'
+  | 'cast'
+  | 'vigil'
+  | 'tribute'
+  | 'support';
+
+/** Canonical English paths. Localized routes reuse the same slugs. */
+export const TEMPLE_ROUTE_PATHS: Record<TempleRouteKey, string> = {
+  sanctuary: '/temple',
+  calm: '/heartandangel/calm',
+  letitgo: '/heartandangel/letitgo',
+  absolution: '/absolution',
+  cast: '/cast',
+  vigil: '/vigil',
+  tribute: '/tribute',
+  support: '/temple/support',
+};
+
+export const TEMPLE_ROUTE_KEYS = Object.keys(
+  TEMPLE_ROUTE_PATHS
+) as TempleRouteKey[];
+
+export function isTempleLanguage(value: string): value is TempleLanguage {
+  return (TEMPLE_LANGUAGES as readonly string[]).includes(value);
+}
+
+/** English stays unprefixed; RU and DE are prefixed like every other section. */
+export function localizedTemplePath(
+  route: TempleRouteKey,
+  language: TempleLanguage
+): string {
+  const path = TEMPLE_ROUTE_PATHS[route];
+  return language === 'en' ? path : `/${language}${path}`;
+}
+
+/** Every real Temple URL for one ritual route. */
+export function templeLanguageAlternates(
+  route: TempleRouteKey
+): Record<string, string> {
+  const alternates: Record<string, string> = {
+    'x-default': localizedTemplePath(route, 'en'),
+  };
+
+  for (const language of TEMPLE_LANGUAGES) {
+    alternates[language] = localizedTemplePath(route, language);
+  }
+
+  return alternates;
+}
+
+export type TemplePathMatch = {
+  route: TempleRouteKey;
+  language: TempleLanguage;
+};
+
+/**
+ * Resolves a real Temple pathname (English or prefixed) to its route key and
+ * locale. The longest path wins so `/temple/support` is never mistaken for
+ * `/temple`. Unknown paths return null; callers fall back explicitly instead
+ * of guessing a URL.
+ */
+export function templeRouteFromPath(pathname: string): TemplePathMatch | null {
+  if (!pathname) return null;
+
+  const normalized =
+    pathname.length > 1 && pathname.endsWith('/')
+      ? pathname.slice(0, -1)
+      : pathname;
+
+  for (const language of TEMPLE_LANGUAGES) {
+    const prefix = language === 'en' ? '' : `/${language}`;
+
+    for (const route of [...TEMPLE_ROUTE_KEYS].sort(
+      (a, b) =>
+        TEMPLE_ROUTE_PATHS[b].length - TEMPLE_ROUTE_PATHS[a].length
+    )) {
+      if (normalized === `${prefix}${TEMPLE_ROUTE_PATHS[route]}`) {
+        return { route, language };
+      }
+    }
+  }
+
+  return null;
+}
+
+/**
+ * The localized equivalent of the current Temple path. Returns the Sanctuary
+ * when the current path is not a real Temple route, so a switcher can never
+ * navigate to a 404.
+ */
+export function equivalentTemplePath(
+  pathname: string | null | undefined,
+  language: TempleLanguage
+): string {
+  const match = pathname ? templeRouteFromPath(pathname) : null;
+  return localizedTemplePath(match?.route ?? 'sanctuary', language);
+}
+
+/** Non-English Temple URLs for the sitemap. */
+export function translatedTemplePaths(route: TempleRouteKey): string[] {
+  return TEMPLE_LANGUAGES.filter(
+    (language) => language !== 'en'
+  ).map((language) => localizedTemplePath(route, language));
+}
+
+/** Locale inferred from a pathname prefix, used for the server `<html lang>`. */
+export function languageFromPath(pathname: string): Language {
+  const first = pathname.split('/').filter(Boolean)[0];
+  return first && isLanguage(first) ? first : DEFAULT_LANGUAGE;
+}
+
+const ALL_TEMPLE_PATHS = new Set(
+  TEMPLE_ROUTE_KEYS.flatMap((route) =>
+    TEMPLE_LANGUAGES.map((language) => localizedTemplePath(route, language))
+  )
+);
+
+export function isTemplePath(pathname: string): boolean {
+  const normalized =
+    pathname.length > 1 && pathname.endsWith('/')
+      ? pathname.slice(0, -1)
+      : pathname;
+  return ALL_TEMPLE_PATHS.has(normalized);
 }

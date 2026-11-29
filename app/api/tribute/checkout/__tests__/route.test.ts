@@ -151,6 +151,29 @@ describe('POST /api/tribute/checkout', () => {
     expect(session.cancel_url).toContain(`pierrot=${encodeURIComponent(attribution)}`);
   });
 
+  it('returns RU and DE checkout to their localized Tribute page', async () => {
+    for (const locale of ['ru', 'de']) {
+      mockCreateSession.mockClear();
+
+      const response = await POST(makeRequest({ locale }));
+      expect(response.status).toBe(200);
+
+      const [session] = mockCreateSession.mock.calls[0] as [Record<string, any>];
+      expect(session.success_url).toContain(`/${locale}/tribute?status=success`);
+      expect(session.cancel_url).toContain(`/${locale}/tribute?status=cancel`);
+    }
+  });
+
+  it('ignores an unknown locale and keeps the English return path', async () => {
+    const response = await POST(makeRequest({ locale: 'fr' }));
+
+    expect(response.status).toBe(200);
+
+    const [session] = mockCreateSession.mock.calls[0] as [Record<string, any>];
+    expect(session.success_url).toContain('/tribute?status=success');
+    expect(session.success_url).not.toContain('/fr/tribute');
+  });
+
   it('lets Stripe Checkout offer wallets and Link instead of forcing card-only', async () => {
     const response = await POST(makeRequest({ amount: 20 }));
 

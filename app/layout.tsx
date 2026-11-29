@@ -28,6 +28,14 @@ import PierrotChat from '@/components/PierrotChat';
 import { PierrotProvider } from '@/components/pierrot/PierrotContext';
 import TelegramMiniApp from '@/components/TelegramMiniApp';
 import SiteChromeVisibility from '@/components/SiteChromeVisibility';
+import HtmlLocaleSync from '@/components/i18n/HtmlLocaleSync';
+import { headers } from 'next/headers';
+import {
+  DEFAULT_LANGUAGE,
+  getDirection,
+  isLanguage,
+  isTempleLanguage,
+} from '@/lib/i18n/config';
 import { GoogleAnalytics } from '@/components/analytics/GoogleAnalytics';
 import { TELEGRAM_SDK_BOOTSTRAP } from '@/lib/telegram/sdkBootstrap';
 import { unstable_cache } from 'next/cache';
@@ -224,8 +232,20 @@ export default async function RootLayout({
   const projects = await getPublicProjects();
   const subscriberCount = await getSubscriberCount();
 
+  // The locale is resolved from the real URL in middleware and passed as a
+  // request header, so the first byte of HTML already carries the correct
+  // `lang`/`dir`. Never correct this only after hydration.
+  const requestHeaders = await headers();
+  const pathLocale = requestHeaders.get('x-path-locale') || DEFAULT_LANGUAGE;
+  const htmlLanguage = isLanguage(pathLocale) ? pathLocale : DEFAULT_LANGUAGE;
+  // Temple locales are LTR. Existing FR/AR sections keep their previous
+  // direction handling and are not part of this task.
+  const htmlDirection = isTempleLanguage(htmlLanguage)
+    ? getDirection(htmlLanguage)
+    : 'ltr';
+
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang={htmlLanguage} dir={htmlDirection} suppressHydrationWarning>
       <head>
         {/* Telegram requires `telegram-web-app.js` in the head. This snippet
             injects it only for real Mini App launches, so an ordinary browser
@@ -255,6 +275,7 @@ export default async function RootLayout({
           <GlobalAudioProvider>
             <PierrotProvider>
               <SiteChromeVisibility />
+              <HtmlLocaleSync />
               <TelegramMiniApp />
 
               <a

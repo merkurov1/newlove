@@ -845,7 +845,7 @@ describe('/vigil shared flame surface', () => {
     });
 
     expect(heart).toHaveAttribute('data-vigil-intensity', '0.0000');
-    expect(screen.getByText('FLAME EXTINGUISHED')).toBeInTheDocument();
+    expect(screen.getByText(/flame extinguished/i)).toBeInTheDocument();
   });
 
   it('keeps the personal cooldown independent of the shared flame expiry', async () => {

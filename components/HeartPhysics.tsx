@@ -6,6 +6,7 @@ import useTempleIdentity from '@/hooks/useTempleIdentity';
 import TempleTopBar from './TempleTopBar';
 import { useRitualModalTimer } from './temple/useRitualModalTimer';
 import { logTempleEvent } from '@/lib/templeLogger';
+import { useTempleLocale } from './temple/TempleLocaleProvider';
 import {
   CALM_COMPLETION_THRESHOLD_SECONDS,
   calmCompletionMessage,
@@ -23,6 +24,8 @@ export default function HeartPhysics({
 }: Props) {
   const { user, profile } = useAuth();
   const identity = useTempleIdentity();
+  const { copy } = useTempleLocale();
+  const t = copy.calm;
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const nudgeHeartRef = useRef<(() => void) | null>(null);
   const [showGyroPrompt, setShowGyroPrompt] = useState(false);
@@ -692,7 +695,7 @@ export default function HeartPhysics({
         ref={canvasRef}
         role="button"
         tabIndex={0}
-        aria-label="Keep Calm scene. Nudge the floating heart with Enter or Space."
+        aria-label={t.aria}
         onKeyDown={(event) => {
           if (event.key !== 'Enter' && event.key !== ' ') return;
 
@@ -733,8 +736,8 @@ export default function HeartPhysics({
         }}
       >
         {completed
-          ? 'Calm complete · the ritual is kept'
-          : `Stay with the heart for ${CALM_COMPLETION_THRESHOLD_SECONDS} seconds to complete the ritual`}
+          ? t.complete
+          : t.stayWithHeart(CALM_COMPLETION_THRESHOLD_SECONDS)}
       </p>
 
       <TempleTopBar
@@ -769,7 +772,7 @@ export default function HeartPhysics({
             zIndex: 30,
           }}
         >
-          Enable motion
+          {t.enableMotion}
         </button>
       )}
 
@@ -795,7 +798,7 @@ export default function HeartPhysics({
             zIndex: 30,
           }}
         >
-          Motion control is unavailable. Touch the heart instead.
+          {t.motionUnavailable}
         </p>
       )}
 

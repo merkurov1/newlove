@@ -9,6 +9,8 @@ import { useAuth } from '@/components/AuthContext';
 import useTempleIdentity from '@/hooks/useTempleIdentity';
 import { logTempleEvent } from '@/lib/templeLogger';
 
+import { useTempleLocale } from '@/components/temple/TempleLocaleProvider';
+
 const STAMP_DELAY = 1200;
 
 const STAMP_IMAGE =
@@ -16,36 +18,6 @@ const STAMP_IMAGE =
 
 const HEART_IMAGE =
   'https://txvkqcitalfbjytmnawq.supabase.co/storage/v1/object/public/media/Heart1.png';
-
-const TRANSLATIONS = {
-  en: {
-    title: 'ABSOLUTION',
-
-    subtitle: 'Set down what you carry. Leave lighter.',
-
-    placeholder: 'Your name',
-
-    sins: {
-      doomscroll: 'Doomscrolling past 3 a.m.',
-      envy: "Envy: following others' success too closely",
-      crypto: 'Greed: checking the portfolio a hundred times a day',
-      ai: 'Sloth: using AI to write love letters',
-      vanity: 'Vanity: searching my own name',
-      wrath: 'Wrath: arguing with strangers online',
-      lust: 'Lust: watching strangers online',
-    },
-
-    receipt: {
-      header: 'SANCTUARY OF LIGHT',
-      footer: 'What you carried is set down.',
-      signature: 'Pierrot, AI Chaplain',
-    },
-
-    btn: 'RECEIVE ABSOLUTION',
-    save: 'Save certificate',
-    newConfession: 'Start a new absolution',
-  },
-};
 
 export type AbsolutionVariant = 'page' | 'modal';
 
@@ -56,6 +28,8 @@ export default function AbsolutionClient({
 }) {
   const { user, profile } = useAuth();
   const identity = useTempleIdentity();
+  const { copy, language } = useTempleLocale();
+  const t = copy.absolution;
   const isModal = variant === 'modal';
 
   const [step, setStep] = useState<
@@ -77,10 +51,8 @@ export default function AbsolutionClient({
   const stampTimerRef = useRef<number | null>(null);
   const activeRef = useRef(true);
 
-  const t = TRANSLATIONS.en;
-
   const sinText =
-    t.sins[sinKey as keyof typeof t.sins];
+    t.burdenOptions[sinKey as keyof typeof t.burdenOptions];
 
   useEffect(() => {
     activeRef.current = true;
@@ -113,7 +85,7 @@ export default function AbsolutionClient({
         user?.user_metadata?.name ||
         user?.email?.split('@')[0] ||
         localStorage.getItem('temple_user') ||
-        'Pilgrim'
+        t.pilgrim
     );
   }, [identity.displayName, profile, user]);
 
@@ -228,9 +200,8 @@ export default function AbsolutionClient({
 
       try {
         tg?.showPopup?.({
-          title: 'Unable to save',
-          message:
-            'The certificate could not be saved. Please try again.',
+          title: t.saveErrorTitle,
+          message: t.saveErrorMessage,
           buttons: [
             {
               type: 'ok',
@@ -300,7 +271,7 @@ export default function AbsolutionClient({
                 <Image
                   data-testid="absolution-heart"
                   src={HEART_IMAGE}
-                  alt="Temple heart"
+                  alt={t.heartAlt}
                   width={96}
                   height={96}
                   crossOrigin="anonymous"
@@ -309,7 +280,7 @@ export default function AbsolutionClient({
               </div>
 
               <p className="font-mono text-[9px] uppercase tracking-[0.32em] text-amber-200/70">
-                Ritual of release
+                {t.eyebrow}
               </p>
 
               <h1 className="mt-2 font-serif text-xl tracking-[0.14em] text-stone-50 sm:text-3xl sm:tracking-[0.18em]">
@@ -336,7 +307,7 @@ export default function AbsolutionClient({
                   htmlFor="absolution-burden"
                   className="block font-mono text-[10px] uppercase tracking-[0.22em] text-stone-400"
                 >
-                  Your burden to release
+                  {t.burdenLabel}
                 </label>
 
                 <select
@@ -347,7 +318,7 @@ export default function AbsolutionClient({
                   }
                   className="w-full rounded-xl border border-white/15 bg-white/5 p-3 text-xs uppercase tracking-wider text-stone-200 outline-none transition-colors focus:border-amber-400/60 focus:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300 sm:p-3.5"
                 >
-                  {Object.entries(t.sins).map(
+                  {Object.entries(t.burdenOptions).map(
                     ([key, value]) => (
                       <option
                         key={key}
@@ -366,7 +337,7 @@ export default function AbsolutionClient({
                   htmlFor="absolution-pilgrim"
                   className="block font-mono text-[10px] uppercase tracking-[0.22em] text-stone-400"
                 >
-                  Name on the certificate
+                  {t.nameLabel}
                 </label>
 
                 <input
@@ -386,9 +357,7 @@ export default function AbsolutionClient({
                 data-testid="absolution-privacy"
                 className="text-[9px] leading-relaxed tracking-[0.06em] text-stone-400"
               >
-                Private by design: your name and burden stay on this
-                certificate. Only the ceremony itself joins the public
-                chronicle.
+                {t.privacy}
               </p>
 
               <button
@@ -397,7 +366,7 @@ export default function AbsolutionClient({
                 disabled={!name.trim()}
                 className="group relative flex min-h-[46px] w-full items-center justify-center gap-2 rounded-full border border-amber-300/40 bg-amber-300/15 px-5 py-3 font-serif text-xs uppercase tracking-[0.18em] text-amber-50 shadow-md backdrop-blur-md transition-all hover:border-amber-300/70 hover:bg-amber-300/25 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 sm:min-h-[48px]"
               >
-                {t.btn}
+                {t.button}
               </button>
             </div>
           </div>
@@ -414,7 +383,7 @@ export default function AbsolutionClient({
               <Image
                 data-testid="absolution-heart"
                 src={HEART_IMAGE}
-                alt="Temple heart"
+                alt={t.heartAlt}
                 width={96}
                 height={96}
                 crossOrigin="anonymous"
@@ -426,7 +395,7 @@ export default function AbsolutionClient({
               className="font-mono text-[10px] font-semibold uppercase tracking-[0.3em] text-stone-400"
               role="status"
             >
-              Setting the burden down…
+              {t.processing}
             </div>
           </div>
         )}
@@ -442,10 +411,10 @@ export default function AbsolutionClient({
               role="status"
             >
               {traceStatus === 'saved'
-                ? 'Ceremony complete · kept in the chronicle'
+                ? t.savedChronicle
                 : traceStatus === 'failed'
-                  ? 'Ceremony complete · this moment stays with you'
-                  : 'Ceremony complete'}
+                  ? t.keptWithYou
+                  : t.complete}
             </p>
 
             <div
@@ -472,15 +441,15 @@ export default function AbsolutionClient({
                 </div>
 
                 <p className="text-[8px] uppercase tracking-[0.28em] text-stone-600">
-                  Digital Temple · Certificate
+                  {t.certificateLabel}
                 </p>
 
                 <h2 className="mt-1 font-serif text-lg font-semibold tracking-[0.16em] text-stone-900">
-                  {t.receipt.header}
+                  {t.receiptHeader}
                 </h2>
 
                 <div className="mt-2 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[8px] uppercase tracking-[0.12em] text-stone-600">
-                  <span>{new Date().toLocaleDateString()}</span>
+                  <span>{new Date().toLocaleDateString(language === 'ru' ? 'ru-RU' : language === 'de' ? 'de-DE' : 'en-GB')}</span>
                   <span aria-hidden="true">·</span>
                   <span>ID: {ticketId}</span>
                 </div>
@@ -495,7 +464,7 @@ export default function AbsolutionClient({
               <dl className="relative z-10 space-y-3">
                 <div>
                   <dt className="text-[8px] uppercase tracking-[0.22em] text-stone-600">
-                    Pilgrim
+                    {t.pilgrim}
                   </dt>
                   <dd className="truncate font-serif text-sm font-semibold uppercase tracking-wide text-stone-900">
                     {name}
@@ -504,7 +473,7 @@ export default function AbsolutionClient({
 
                 <div>
                   <dt className="text-[8px] uppercase tracking-[0.22em] text-stone-600">
-                    Released burden
+                    {t.releasedBurden}
                   </dt>
                   <dd className="font-serif text-sm font-semibold uppercase leading-tight text-emerald-700">
                     {sinText}
@@ -514,26 +483,26 @@ export default function AbsolutionClient({
                 <div className="flex items-end justify-between gap-3">
                   <div>
                     <dt className="text-[8px] uppercase tracking-[0.22em] text-stone-600">
-                      Balance
+                      {t.balance}
                     </dt>
                     <dd className="font-serif text-sm font-semibold uppercase tracking-wide text-[#83601f]">
-                      Clear
+                      {t.clear}
                     </dd>
                   </div>
 
                   <span className="font-mono text-[8px] uppercase tracking-[0.18em] text-stone-600">
-                    Absolved
+                    {t.absolved}
                   </span>
                 </div>
               </dl>
 
               <div className="relative z-10 mt-5 border-t border-dashed border-[#b08a4a]/40 pt-3 text-center">
                 <p className="font-serif text-[11px] italic text-stone-600">
-                  &ldquo;{t.receipt.footer}&rdquo;
+                  &ldquo;{t.receiptFooter}&rdquo;
                 </p>
 
                 <p className="mt-1 font-serif text-xs italic text-stone-700">
-                  {t.receipt.signature}
+                  {t.signature}
                 </p>
               </div>
 
@@ -572,9 +541,7 @@ export default function AbsolutionClient({
                 />
 
                 <span>
-                  {isSaving
-                    ? 'Saving…'
-                    : t.save}
+                  {isSaving ? t.saving : t.save}
                 </span>
               </button>
 

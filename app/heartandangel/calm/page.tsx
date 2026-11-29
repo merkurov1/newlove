@@ -1,11 +1,9 @@
 import type { Metadata } from 'next';
+import { templeMetadata } from '@/lib/i18n/templeMetadata';
 import HeartPhysics from '@/components/HeartPhysics';
 import { JsonLd } from '@/components/seo/JsonLd';
 import { PageEvent } from '@/components/analytics/PageEvent';
 import { breadcrumbJsonLd, visualArtworkJsonLd } from '@/lib/structuredData';
-
-const CALM_URL =
-  'https://www.merkurov.love/heartandangel/calm';
 
 const HEART_IMAGE =
   'https://txvkqcitalfbjytmnawq.supabase.co/storage/v1/object/public/media/Heart1.png';
@@ -13,81 +11,7 @@ const HEART_IMAGE =
 const DAEMON_IMAGE =
   'https://txvkqcitalfbjytmnawq.supabase.co/storage/v1/object/public/media/Daemon.png';
 
-export const metadata: Metadata = {
-  title: 'Keep Calm — Digital Temple | Merkurov Love',
-
-  description:
-    'Keep Calm is an interactive ritual for slowing down, breathing, and steadying a fragile heart inside the Heart & Angel world.',
-
-  keywords: [
-    'Keep Calm',
-    'Digital Temple',
-    'Heart & Angel',
-    'Merkurov Love',
-    'digital ritual',
-    'interactive art',
-    'digital art',
-    'Anton Merkurov',
-  ],
-
-  authors: [
-    {
-      name: 'Anton Merkurov',
-      url: 'https://www.merkurov.love',
-    },
-  ],
-
-  creator: 'Anton Merkurov',
-  publisher: 'Merkurov Love',
-
-  alternates: {
-    canonical: CALM_URL,
-  },
-
-  openGraph: {
-    title: 'Keep Calm — Digital Temple',
-    description:
-      'Slow down, breathe, and steady the heart.',
-    url: CALM_URL,
-    siteName: 'Merkurov Love',
-
-    images: [
-      {
-        url: HEART_IMAGE,
-        width: 800,
-        height: 800,
-        alt: 'Keep Calm — Heart & Angel',
-      },
-    ],
-
-    locale: 'en_US',
-    type: 'website',
-  },
-
-  twitter: {
-    card: 'summary_large_image',
-    title: 'Keep Calm — Digital Temple',
-    description:
-      'Slow down, breathe, and steady the heart.',
-    images: [HEART_IMAGE],
-    creator: '@merkurov',
-  },
-
-  robots: {
-    index: true,
-    follow: true,
-
-    googleBot: {
-      index: true,
-      follow: true,
-      'max-image-preview': 'large',
-      'max-snippet': -1,
-      'max-video-preview': -1,
-    },
-  },
-
-  category: 'art',
-};
+export const metadata: Metadata = templeMetadata('calm', 'en');
 
 export default function CalmPage() {
   const CALM_DESCRIPTION =

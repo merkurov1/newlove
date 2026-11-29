@@ -41,6 +41,31 @@ describe('Temple route classification', () => {
     expect(isTempleAudioRoute('/journal')).toBe(false);
   });
 
+  it('applies the same immersive shell to RU and DE Temple routes', () => {
+    for (const language of ['ru', 'de']) {
+      for (const route of [
+        'temple',
+        'cast',
+        'vigil',
+        'absolution',
+        'tribute',
+        'heartandangel/calm',
+        'heartandangel/letitgo',
+      ]) {
+        const path = `/${language}/${route}`;
+        expect(isImmersiveRoute(path)).toBe(true);
+        expect(isTempleAudioRoute(path)).toBe(true);
+      }
+
+      expect(isTelegramNavigationHidden(`/${language}/temple`)).toBe(false);
+      expect(isTelegramNavigationHidden(`/${language}/vigil`)).toBe(true);
+      expect(isTelegramNavigationHidden(`/${language}/temple/support`)).toBe(true);
+    }
+
+    expect(isImmersiveRoute('/ru/advising')).toBe(false);
+    expect(isTempleAudioRoute('/de/lobby')).toBe(false);
+  });
+
   it('hides the global footer only on pages with their own footer', () => {
     expect(isCustomFooterRoute('/heartandangel')).toBe(true);
     expect(isCustomFooterRoute('/heartandangel/')).toBe(true);
