@@ -163,6 +163,8 @@ describe('Temple editorial standard', () => {
     for (const [language, pagePath, layoutPath] of [
       ['ru', 'app/ru/temple/page.tsx', 'app/ru/temple/layout.tsx'],
       ['de', 'app/de/temple/page.tsx', 'app/de/temple/layout.tsx'],
+      ['fr', 'app/fr/temple/page.tsx', 'app/fr/temple/layout.tsx'],
+      ['es', 'app/es/temple/page.tsx', 'app/es/temple/layout.tsx'],
     ] as const) {
       const localizedPage = fs.readFileSync(path.join(ROOT, pagePath), 'utf8');
       const localizedLayout = fs.readFileSync(path.join(ROOT, layoutPath), 'utf8');

@@ -50,6 +50,51 @@ describe('Telegram navigation route model', () => {
     }
   });
 
+  it('classifies every localized Temple route as the Temple product', () => {
+    for (const language of ['ru', 'de', 'fr', 'es']) {
+      for (const route of ['temple', 'cast', 'vigil', 'absolution', 'tribute']) {
+        const pathname = `/${language}/${route}`;
+
+        expect(isTelegramTempleRoute(pathname)).toBe(true);
+        expect(resolveTelegramNavigationContext(pathname)).toBe('temple');
+      }
+    }
+  });
+
+  it('localizes the FR and ES Temple sheet and keeps every link in its locale', () => {
+    const fr = resolveTelegramNavigation('/fr/temple');
+
+    expect(fr.title).toBe('Temple');
+    expect(fr.groups.map((group) => group.label)).toEqual(['Lieu', 'Rituels']);
+    expect(allHrefs(fr)).toEqual([
+      '/heartandangel/world',
+      '/fr/temple',
+      '/fr/heartandangel/calm',
+      '/fr/heartandangel/letitgo',
+      '/fr/absolution',
+      '/fr/cast',
+    ]);
+    expect(fr.activeHref).toBe('/fr/temple');
+    expect(fr.groups[1].links[0].label).toBe('Calme');
+    expect(fr.groups[1].links[3].label).toBe('Le Tirage');
+
+    const es = resolveTelegramNavigation('/es/temple');
+
+    expect(es.title).toBe('Templo');
+    expect(es.groups.map((group) => group.label)).toEqual(['Lugar', 'Rituales']);
+    expect(allHrefs(es)).toEqual([
+      '/heartandangel/world',
+      '/es/temple',
+      '/es/heartandangel/calm',
+      '/es/heartandangel/letitgo',
+      '/es/absolution',
+      '/es/cast',
+    ]);
+    expect(es.activeHref).toBe('/es/temple');
+    expect(es.groups[1].links[0].label).toBe('Calma');
+    expect(es.groups[1].links[3].label).toBe('La Tirada');
+  });
+
   it('keeps the Temple menu canonical: World, Temple and all four rituals', () => {
     const model = resolveTelegramNavigation('/temple');
 

@@ -1091,7 +1091,39 @@ describe('Temple home composition', () => {
     expect(screen.getByTestId('temple-pierrot-cta')).toHaveTextContent('Mit Pierrot sprechen');
   });
 
-  it('translates the server trace wording for RU and DE', () => {
+  it('renders French Sanctuary copy without falling back to English', () => {
+    render(
+      <TempleLocaleProvider language="fr">
+        <TempleClient />
+      </TempleLocaleProvider>
+    );
+
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Temple numérique');
+    expect(screen.getByRole('region', { name: 'Rituels' })).toBeInTheDocument();
+    expect(
+      screen.getByText('Quatre gestes pour ce que les mots ne peuvent retenir')
+    ).toBeInTheDocument();
+    expect(screen.getByText('Le Sanctuaire · Temple numérique')).toBeInTheDocument();
+    expect(screen.getByTestId('temple-pierrot-cta')).toHaveTextContent('Parler à Pierrot');
+  });
+
+  it('renders Spanish Sanctuary copy without falling back to English', () => {
+    render(
+      <TempleLocaleProvider language="es">
+        <TempleClient />
+      </TempleLocaleProvider>
+    );
+
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Templo digital');
+    expect(screen.getByRole('region', { name: 'Rituales' })).toBeInTheDocument();
+    expect(
+      screen.getByText('Cuatro gestos para lo que las palabras no pueden sostener')
+    ).toBeInTheDocument();
+    expect(screen.getByText('El Santuario · Templo digital')).toBeInTheDocument();
+    expect(screen.getByTestId('temple-pierrot-cta')).toHaveTextContent('Hablar con Pierrot');
+  });
+
+  it('translates the server trace wording for every non-English locale', () => {
     global.fetch = jest.fn(() => new Promise<Response>(() => undefined)) as unknown as typeof fetch;
 
     const feed = feedPayload() as unknown as Parameters<typeof TempleClient>[0]['initialFeed'];
@@ -1107,7 +1139,7 @@ describe('Temple home composition', () => {
     expect(within(ruTraces).queryByText('Released a burden and let it go.')).toBeNull();
     ru.unmount();
 
-    render(
+    const de = render(
       <TempleLocaleProvider language="de">
         <TempleClient initialFeed={feed} />
       </TempleLocaleProvider>
@@ -1116,11 +1148,33 @@ describe('Temple home composition', () => {
     const deTraces = screen.getByRole('region', { name: 'Spuren' });
     expect(within(deTraces).getByText('Ließ eine Last los')).toBeInTheDocument();
     expect(within(deTraces).queryByText('Released a burden and let it go.')).toBeNull();
+    de.unmount();
+
+    const fr = render(
+      <TempleLocaleProvider language="fr">
+        <TempleClient initialFeed={feed} />
+      </TempleLocaleProvider>
+    );
+
+    const frTraces = screen.getByRole('region', { name: 'Traces' });
+    expect(within(frTraces).getByText('A déposé un fardeau')).toBeInTheDocument();
+    expect(within(frTraces).queryByText('Released a burden and let it go.')).toBeNull();
+    fr.unmount();
+
+    render(
+      <TempleLocaleProvider language="es">
+        <TempleClient initialFeed={feed} />
+      </TempleLocaleProvider>
+    );
+
+    const esTraces = screen.getByRole('region', { name: 'Huellas' });
+    expect(within(esTraces).getByText('Soltó una carga')).toBeInTheDocument();
+    expect(within(esTraces).queryByText('Released a burden and let it go.')).toBeNull();
   });
 });
 
 describe('Sanctuary header language control', () => {
-  function renderSanctuary(language: 'en' | 'ru' | 'de') {
+  function renderSanctuary(language: 'en' | 'ru' | 'de' | 'fr' | 'es') {
     return render(
       <TempleLocaleProvider language={language}>
         <TempleClient />
@@ -1137,12 +1191,12 @@ describe('Sanctuary header language control', () => {
     };
   }
 
-  it('renders EN/RU/DE in the browser header', () => {
+  it('renders EN/RU/DE/FR/ES in the browser header', () => {
     renderSanctuary('en');
 
     const { header, switcher } = headerSwitcher();
 
-    expect(within(switcher).getAllByRole('link')).toHaveLength(3);
+    expect(within(switcher).getAllByRole('link')).toHaveLength(5);
     expect(within(switcher).getByRole('link', { name: 'English (EN)' })).toHaveAttribute(
       'href',
       '/temple'
@@ -1155,17 +1209,25 @@ describe('Sanctuary header language control', () => {
       'href',
       '/de/temple'
     );
+    expect(within(switcher).getByRole('link', { name: 'French (FR)' })).toHaveAttribute(
+      'href',
+      '/fr/temple'
+    );
+    expect(within(switcher).getByRole('link', { name: 'Spanish (ES)' })).toHaveAttribute(
+      'href',
+      '/es/temple'
+    );
     expect(within(header).getByRole('link', { name: 'Back to World' })).toBeInTheDocument();
   });
 
-  it('keeps EN/RU/DE in the Telegram Mini App header', () => {
+  it('keeps every locale in the Telegram Mini App header', () => {
     useIsTelegramMock.mockReturnValue(true);
 
     renderSanctuary('ru');
 
     const { header, switcher } = headerSwitcher();
 
-    expect(within(switcher).getAllByRole('link')).toHaveLength(3);
+    expect(within(switcher).getAllByRole('link')).toHaveLength(5);
     expect(within(switcher).getByRole('link', { name: 'English (EN)' })).toHaveAttribute(
       'href',
       '/temple'
@@ -1177,6 +1239,14 @@ describe('Sanctuary header language control', () => {
     expect(within(switcher).getByRole('link', { name: 'German (DE)' })).toHaveAttribute(
       'href',
       '/de/temple'
+    );
+    expect(within(switcher).getByRole('link', { name: 'French (FR)' })).toHaveAttribute(
+      'href',
+      '/fr/temple'
+    );
+    expect(within(switcher).getByRole('link', { name: 'Spanish (ES)' })).toHaveAttribute(
+      'href',
+      '/es/temple'
     );
 
     // The Telegram branch still omits the browser-only World link, and must

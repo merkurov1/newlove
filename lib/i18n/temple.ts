@@ -1,4 +1,6 @@
 import type { TempleLanguage, TempleRouteKey } from './config';
+import { TEMPLE_COPY_FR } from './templeFr';
+import { TEMPLE_COPY_ES } from './templeEs';
 
 export type TempleMeta = {
   title: string;
@@ -231,6 +233,8 @@ export type TempleCopy = {
     retry: string;
     signInToSpark: string;
     signInAgainShort: string;
+    signInAction: string;
+    signInOffer: string;
     keepWatch: string;
     waitingTelegram: string;
     preparingIdentity: string;
@@ -691,6 +695,8 @@ export const TEMPLE_COPY = {
       retry: 'Retry',
       signInToSpark: 'Sign in again to send a spark.',
       signInAgainShort: 'Sign in again',
+      signInAction: 'Sign in',
+      signInOffer: 'to offer a spark of your own.',
       keepWatch: 'Keeping watch as',
       waitingTelegram: 'Waiting for Telegram to confirm your name…',
       preparingIdentity: 'Preparing your identity…',
@@ -1154,6 +1160,8 @@ export const TEMPLE_COPY = {
       retry: 'Повторить',
       signInToSpark: 'Войдите снова, чтобы послать искру.',
       signInAgainShort: 'Войти снова',
+      signInAction: 'Войти',
+      signInOffer: 'чтобы послать свою искру.',
       keepWatch: 'Хранит огонь как',
       waitingTelegram: 'Ждем, пока Telegram подтвердит ваше имя…',
       preparingIdentity: 'Готовим вашу личность…',
@@ -1588,6 +1596,8 @@ export const TEMPLE_COPY = {
       retry: 'Erneut versuchen',
       signInToSpark: 'Melden Sie sich erneut an, um einen Funken zu senden.',
       signInAgainShort: 'Erneut anmelden',
+      signInAction: 'Anmelden',
+      signInOffer: 'um Ihren eigenen Funken zu senden.',
       keepWatch: 'Wacht als',
       waitingTelegram: 'Warten auf die Bestätigung Ihres Namens durch Telegram…',
       preparingIdentity: 'Ihre Identität wird vorbereitet…',
@@ -1704,6 +1714,8 @@ export const TEMPLE_COPY = {
       angelAlt: 'Loslassen-Engel',
     },
   },
+  fr: TEMPLE_COPY_FR,
+  es: TEMPLE_COPY_ES,
 } satisfies Record<TempleLanguage, TempleCopy>;
 
 export function templeCopy(language: TempleLanguage): TempleCopy {

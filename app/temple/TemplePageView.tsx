@@ -7,7 +7,8 @@ import type { TempleFeedPayload } from '@/lib/temple/feed';
 
 /**
  * The Sanctuary is one implementation for every locale. Only the provider and
- * the server-read feed differ between /temple, /ru/temple and /de/temple.
+ * the server-read feed differ between /temple, /ru/temple, /de/temple and the
+ * FR/ES trees.
  */
 export default async function TemplePageView({
   lang = 'en',

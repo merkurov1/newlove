@@ -412,7 +412,7 @@ export default function TelegramNavigation() {
               {navigation.note}
             </p>
 
-            <nav aria-label={`${navigation.title} navigation`}>
+            <nav aria-label={navigation.navigationAriaLabel ?? `${navigation.title} navigation`}>
               {navigation.groups.map((group, index) => (
                 <NavigationGroup
                   key={group.id}

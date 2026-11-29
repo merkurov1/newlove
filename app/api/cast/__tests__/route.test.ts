@@ -177,3 +177,22 @@ describe('POST /api/cast identity policy', () => {
     });
   });
 });
+
+describe('POST /api/cast locales', () => {
+  it.each(['en', 'ru', 'de', 'fr', 'es'] as const)(
+    'accepts and persists a %s reading',
+    async (language) => {
+      const response = await POST(makeRequest({ language }));
+
+      expect(response.status).toBe(200);
+      expect(castRow()).toMatchObject({ language });
+    }
+  );
+
+  it('rejects a locale without a Temple dictionary', async () => {
+    const response = await POST(makeRequest({ language: 'ar' }));
+
+    expect(response.status).toBe(400);
+    expect(mockCastsInsert).not.toHaveBeenCalled();
+  });
+});

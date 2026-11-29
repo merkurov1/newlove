@@ -23,16 +23,17 @@ import styles from '../temple.module.css';
 import { useTempleLocale } from '@/components/temple/TempleLocaleProvider';
 import TempleLanguageSwitcher from '@/components/i18n/TempleLanguageSwitcher';
 import type { TempleCopy } from '@/lib/i18n/temple';
+import type { TempleLanguage } from '@/lib/i18n/config';
 
 const PRESETS = [5, 20, 100] as const;
 
 /**
- * The checkout route answers in technical English. RU and DE get a translated
- * fallback instead of a mixed-language error under the amount buttons.
+ * The checkout route answers in technical English. Every non-English locale
+ * gets a translated fallback instead of a mixed-language error.
  */
 function localizeSupportError(
   message: string,
-  language: 'en' | 'ru' | 'de',
+  language: TempleLanguage,
   copy: TempleCopy['support']
 ): string {
   if (language === 'en') {

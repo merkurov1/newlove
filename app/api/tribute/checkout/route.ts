@@ -92,10 +92,15 @@ export async function POST(req: Request) {
       ? `&pierrot=${encodeURIComponent(pierrotAttribution)}`
       : '';
 
-    // The checkout returns to the same localized Tribute page. Only the three
-    // real Temple locales are accepted; anything else returns to English.
+    // The checkout returns to the same localized Tribute page. Only the real
+    // Temple locales are accepted; anything else returns to English.
     const returnLocale =
-      body?.locale === 'ru' || body?.locale === 'de' ? body.locale : '';
+      body?.locale === 'ru' ||
+      body?.locale === 'de' ||
+      body?.locale === 'fr' ||
+      body?.locale === 'es'
+        ? body.locale
+        : '';
     const returnBase = `${SITE_URL}${returnLocale ? `/${returnLocale}` : ''}/tribute`;
 
     const session =

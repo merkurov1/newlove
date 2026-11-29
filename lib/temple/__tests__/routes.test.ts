@@ -41,8 +41,8 @@ describe('Temple route classification', () => {
     expect(isTempleAudioRoute('/journal')).toBe(false);
   });
 
-  it('applies the same immersive shell to RU and DE Temple routes', () => {
-    for (const language of ['ru', 'de']) {
+  it('applies the same immersive shell to every localized Temple route', () => {
+    for (const language of ['ru', 'de', 'fr', 'es']) {
       for (const route of [
         'temple',
         'cast',
@@ -64,6 +64,8 @@ describe('Temple route classification', () => {
 
     expect(isImmersiveRoute('/ru/advising')).toBe(false);
     expect(isTempleAudioRoute('/de/lobby')).toBe(false);
+    expect(isImmersiveRoute('/fr/advising')).toBe(false);
+    expect(isTempleAudioRoute('/es/lobby')).toBe(false);
   });
 
   it('hides the global footer only on pages with their own footer', () => {

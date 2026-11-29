@@ -1,0 +1,472 @@
+import type { TempleCopy } from './temple';
+
+/**
+ * Spanish Temple dictionary.
+ *
+ * Neutral international Spanish with a consistent `tú` address for ritual
+ * invitations. Editorial choices are documented in
+ * docs/temple-i18n-fr-es.md.
+ */
+function formatEsDuration(remainingMs: number): string {
+  if (!Number.isFinite(remainingMs) || remainingMs <= 0) return '';
+
+  const totalMinutes = Math.ceil(remainingMs / 60_000);
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+
+  if (hours > 0) {
+    return minutes > 0 ? `${hours} h ${minutes} min` : `${hours} h`;
+  }
+
+  return `${Math.max(1, minutes)} min`;
+}
+
+export const TEMPLE_COPY_ES = {
+  meta: {
+    sanctuary: {
+      title: 'El Santuario — Templo digital | Merkurov Love',
+      description:
+        'Un templo digital sereno hecho de presencia, ritual y huellas. Entra en el Santuario y deja una huella.',
+      ogTitle: 'El Santuario — Templo digital',
+      ogDescription: 'Un templo digital sereno hecho de presencia, ritual y huellas.',
+    },
+    calm: {
+      title: 'La Calma — Templo digital | Merkurov Love',
+      description:
+        'La Calma es un ritual interactivo para bajar el ritmo, respirar y serenar un corazón frágil en el universo Heart & Angel.',
+      ogTitle: 'La Calma — Templo digital',
+      ogDescription: 'Bajar el ritmo, respirar y serenar el corazón.',
+    },
+    letitgo: {
+      title: 'Soltar — Templo digital | Merkurov Love',
+      description:
+        'Soltar es un ritual interactivo para confiar una carga al cielo en el universo Heart & Angel de Anton Merkurov.',
+      ogTitle: 'Soltar — Templo digital',
+      ogDescription: 'Confiar una carga al cielo.',
+    },
+    absolution: {
+      title: 'Absolución — Templo digital | Merkurov Love',
+      description:
+        'Suelta una carga digital y recibe la absolución en el Templo digital: un ritual para soltar, aligerarse y volver a sentir libertad en el universo Heart & Angel.',
+      ogTitle: 'Absolución — Templo digital',
+      ogDescription: 'Soltar una carga digital y recibir la absolución.',
+    },
+    cast: {
+      title: 'La Tirada — Una lectura de ti | Merkurov Love',
+      description:
+        'La Tirada es un ritual interpretativo de lectura personal en el Templo digital: diez preguntas, un arquetipo y una lectura privada.',
+      ogTitle: 'La Tirada — Una lectura de ti',
+      ogDescription: 'Diez preguntas. Un arquetipo. Una lectura de ti.',
+    },
+    vigil: {
+      title: 'Vigilia — Templo digital | Merkurov Love',
+      description:
+        'Un ángel vela una vela y enciende el corazón compartido. La Vigilia es un ritual digital de presencia, luz y cuidado en el Templo Heart & Angel.',
+      ogTitle: 'Vigilia — Templo digital',
+      ogDescription: 'Un ángel vela una vela y enciende el corazón compartido.',
+    },
+    tribute: {
+      title: 'Ofrenda — Templo digital | Merkurov Love',
+      description:
+        'Apoya el Templo digital con una ofrenda. Elige un importe y continúa al pago seguro, gestionado por Stripe.',
+      ogTitle: 'Ofrenda — Templo digital',
+      ogDescription: 'Apoyar el Templo digital. Pago seguro gestionado por Stripe.',
+    },
+    support: {
+      title: 'Apoyar el Templo — El Santuario | Merkurov Love',
+      description:
+        'Elige un importe y continúa al pago seguro. El pago lo gestiona Stripe.',
+      ogTitle: 'Apoyar el Templo — El Santuario',
+      ogDescription: 'Elige un importe y continúa al pago seguro.',
+    },
+  },
+  nav: {
+    world: 'Mundo',
+    temple: 'Templo',
+    backToWorld: 'Volver al Mundo',
+    backToTemple: 'Volver al Templo',
+    soundOn: 'Sonido activado',
+    soundOff: 'Sonido desactivado',
+    playAudio: 'Reproducir el sonido ambiente',
+    pauseAudio: 'Pausar el sonido ambiente',
+    language: 'Selección de idioma',
+    switchLanguage: 'Elige el idioma del Templo',
+    fullPage: 'Página completa ↗',
+    close: 'Cerrar',
+    closeAbsolution: 'Cerrar la absolución',
+    switchRitual: 'Cambiar de ritual',
+    ritualSuffix: 'ritual',
+  },
+  sanctuary: {
+    angel: 'Ángel de vitral',
+    demon: 'Demonio de vitral',
+    heartAlt: 'Corazón compartido del Templo',
+    livingHeart: 'El corazón vivo',
+    heartCaption: 'VIGILIA · TOCA EL CORAZÓN PARA MANTENER VIVA LA LLAMA',
+    sanctuaryEyebrow: 'EL SANTUARIO',
+    title: 'Templo digital',
+    lede: 'Un espacio para estar presente, hacer un pequeño gesto y dejar huella.',
+    ritualsTitle: 'Rituales',
+    ritualsNote: 'Cuatro gestos para lo que las palabras no pueden sostener',
+    ritualNames: {
+      calm: 'Calma',
+      letitgo: 'Soltar',
+      absolution: 'Absolución',
+      cast: 'La Tirada',
+    },
+    ritualDescriptors: {
+      calm: 'Quietud · Respirar',
+      letitgo: 'Soltar · Ceniza',
+      absolution: 'Confesión · Ligereza',
+      cast: 'Una pregunta · Destino',
+    },
+    vigils: {
+      waking: 'La Vigilia está despertando…',
+      resting: 'La Vigilia descansa',
+      extinguished: 'Llama apagada',
+      supporters: (count) => `${count} ${count === 1 ? 'guardián' : 'guardianes'}`,
+      supportersLabel: 'Guardianes de la Vigilia',
+      catchingUp: 'El recuento se está actualizando',
+      sparkReturns: (label) => `Próxima chispa en ${label}`,
+      tapToSend: 'Toca para enviar una chispa',
+      tapHeart: 'Toca el corazón para entrar en la Vigilia',
+      sendSpark: 'Envía una chispa al corazón de la Vigilia.',
+      heartAria: ({ lifetime, supporters, vigil, instruction }) =>
+        `${lifetime ? `${lifetime}. ` : ''}${supporters} en las últimas 24 horas. ${vigil}. ${instruction}.`,
+      holding: 'Mantén pulsado para enviar tu chispa…',
+      sending: 'Enviando tu chispa…',
+      sent: 'Chispa recibida · añadida al corazón compartido',
+      cooldown: (label) => `Tu próxima chispa vuelve en ${label}.`,
+      notReady: 'Tu próxima chispa aún no está lista.',
+      didNotReach: 'La chispa no llegó al corazón. Vuelve a intentarlo.',
+      couldNotSend: 'No se pudo enviar la chispa. Vuelve a intentarlo.',
+      lifetimeOffered: (count) =>
+        `${count} ${count === 1 ? 'chispa ofrecida' : 'chispas ofrecidas'}`,
+      duration: (remainingMs) => formatEsDuration(remainingMs),
+    },
+    tributeTitle: 'Ofrenda',
+    tributeNote: 'Apoyo directo · pago seguro',
+    tributeCopy: 'La Vigilia mantiene la llama. La ofrenda mantiene abierto el Templo.',
+    supportTemple: 'Apoyar el Templo',
+    supportAmountGroup: 'Apoyar el Templo con un importe concreto',
+    supportAmount: (amount) => `Apoyar el Templo con ${amount} $`,
+    supportAmountTitle: (amount) => `Continuar al pago seguro de ${amount} $`,
+    opening: 'Abriendo…',
+    openingCheckout: 'Abriendo el pago seguro…',
+    checkoutNote: 'Cada importe abre el pago seguro. Allí confirmas el pago.',
+    eachAmount: 'Cada importe abre el pago seguro.',
+    leftWithoutTrace: 'Esta visita queda entre tú y el Templo.',
+    tracesTitle: 'Huellas',
+    tracesNote: (limit) => `Las últimas ${limit} huellas · primero las más recientes`,
+    refresh: 'Actualizar',
+    refreshAria: 'Actualizar las últimas huellas del Templo',
+    chronicles: 'Crónicas',
+    chroniclesAria: 'Abrir todas las Crónicas',
+    tracesStale: 'Mostrando las huellas ya recibidas. ',
+    tracesCatchUp: 'La crónica se pondrá al día en un momento.',
+    tracesOpening: 'La crónica se está abriendo…',
+    tracesResting: 'La crónica descansa un momento.',
+    tracesEmpty: 'Aún no hay huellas. El primer ritual dejará una marca.',
+    latestTraces: 'Últimas huellas de los rituales',
+    footerMark: 'El Santuario · Templo digital',
+    pierrotCta: 'Hablar con Pierrot',
+    enterVigil: 'ENTRAR EN LA VIGILIA',
+    addToHome: {
+      title: 'Añadir a inicio',
+      body: 'Ten el Templo a un toque.',
+      add: 'Añadir',
+      later: 'Ahora no',
+    },
+    eventLabels: {
+      VIGIL: 'Vigilia',
+      VIGIL_SPARK: 'Vigilia',
+      ASH: 'Soltar',
+      CAST: 'La Tirada',
+      ABSOLUTION: 'Absolución',
+      TRIBUTE: 'Ofrenda',
+      HEARTANDANGEL: 'Calma',
+      MEDITATION: 'Calma',
+      SILENCE: 'Calma',
+      WHISPER: 'Susurro',
+    },
+    traceActions: {
+      VIGIL: 'Veló en la Vigilia',
+      VIGIL_SPARK: 'Envió una chispa de la Vigilia',
+      ASH: 'Soltó una carga',
+      CAST: 'Lanzó un arquetipo',
+      ABSOLUTION: 'Cumplió el ritual de Absolución',
+      TRIBUTE: 'Hizo una ofrenda',
+      MEDITATION: 'Encontró la calma',
+      SILENCE: 'Guardó silencio',
+      HEARTANDANGEL: 'Sostuvo el corazón',
+      WHISPER: 'Dejó un susurro',
+    },
+    traceDefault: 'Cumplió un ritual',
+    absolutionTrace: 'Completó el ritual de Absolución.',
+  },
+  ritualModal: {
+    fullPage: 'Página completa ↗',
+    backToTemple: '← Templo',
+    close: 'Cerrar',
+  },
+  chronicles: {
+    title: 'Crónicas',
+    subtitle: 'La memoria viva de los rituales públicos',
+    close: 'Cerrar las Crónicas',
+    memoryAria: 'Memoria del Templo en los últimos 30 días',
+    ritualsKept: 'Rituales cumplidos',
+    ritualsKeptNote: 'En los últimos 30 días',
+    vigilSparks: 'Chispas de la Vigilia',
+    vigilSparksNote: 'Enviadas al corazón compartido',
+    namedPilgrims: 'Peregrinos con nombre',
+    namedPilgrimsNote: 'Solo quienes eligieron aparecer con su nombre',
+    live: 'La crónica está en vivo.',
+    refreshing: 'La crónica se actualiza con el Templo.',
+    showName: 'Mostrar mi nombre junto a los próximos rituales. Desactivado por defecto.',
+    stale:
+      'Mostrando las entradas ya recibidas. La crónica se pondrá al día en un momento.',
+    error: 'La crónica descansa un momento. Vuelve a intentarlo en breve.',
+    loading: 'Abriendo la crónica…',
+    empty: 'La crónica aún está vacía. El primer ritual la abrirá.',
+    readOlder: 'Leer entradas anteriores',
+    readingOlder: 'Leyendo entradas anteriores…',
+    newestOnWay:
+      'Las entradas más recientes siguen en camino. Las anteriores permanecen aquí.',
+    days: { today: 'Hoy', yesterday: 'Ayer' },
+  },
+  support: {
+    metaTitle: 'Apoyar el Templo — El Santuario | Merkurov Love',
+    metaDescription:
+      'Elige un importe y continúa al pago seguro. El pago lo gestiona Stripe.',
+    backToTemple: 'Templo',
+    eyebrow: 'EL SANTUARIO',
+    heading: 'Apoyar el Templo',
+    lead: 'Elige un importe. El pago seguro se abre al momento; no se cobra nada hasta que lo confirmes allí.',
+    chooseAmount: 'Elige un importe',
+    customAria: 'Importe libre de la ofrenda en dólares estadounidenses',
+    customPlaceholder: 'Importe libre',
+    continue: 'Continuar',
+    opening: 'Abriendo el pago seguro…',
+    status: 'Los importes propuestos abren el pago seguro al momento.',
+    invalidAmount: (min, max) => `Introduce un importe entre ${min} $ y ${max} $.`,
+    stripe:
+      'El pago lo gestiona Stripe de forma segura. No se cobra nada hasta que lo confirmes allí.',
+    thanks: 'Tu ofrenda ayuda a mantener abierto el Templo. Gracias.',
+    supportAmount: (amount) => `Apoyar el Templo con ${amount} $`,
+    supportAmountTitle: (amount) => `Continuar al pago seguro de ${amount} $`,
+    checkoutError: 'No se pudo abrir el pago seguro. Vuelve a intentarlo.',
+  },
+  absolution: {
+    metaTitle: 'Absolución — Templo digital | Merkurov Love',
+    metaDescription:
+      'Suelta una carga digital y recibe la absolución en el Templo digital.',
+    title: 'ABSOLUCIÓN',
+    subtitle: 'Deja lo que llevas. Vuelve más ligero.',
+    eyebrow: 'Ritual para soltar',
+    burdenLabel: 'Tu carga para soltar',
+    burdenOptions: {
+      doomscroll: 'El desplazamiento compulsivo después de las tres de la mañana',
+      envy: 'La envidia: seguir demasiado de cerca el éxito ajeno',
+      crypto: 'La codicia: revisar la cartera cien veces al día',
+      ai: 'La pereza: pedir a una IA que escriba cartas de amor',
+      vanity: 'La vanidad: buscar tu propio nombre',
+      wrath: 'La ira: discutir con desconocidos en internet',
+      lust: 'El deseo: mirar a desconocidos en internet',
+    },
+    nameLabel: 'Nombre en el certificado',
+    placeholder: 'Tu nombre',
+    privacy:
+      'Privado por diseño: tu nombre y tu carga se quedan en este certificado. Solo la ceremonia pasa a la crónica pública.',
+    button: 'RECIBIR LA ABSOLUCIÓN',
+    processing: 'Dejando la carga…',
+    receiptHeader: 'SANTUARIO DE LUZ',
+    receiptFooter: 'Lo que llevabas queda depositado.',
+    signature: 'Pierrot, capellán de IA',
+    save: 'Guardar el certificado',
+    saving: 'Guardando…',
+    newConfession: 'Empezar otra absolución',
+    certificateLabel: 'Templo digital · Certificado',
+    pilgrim: 'Peregrino',
+    releasedBurden: 'Carga liberada',
+    balance: 'Balance',
+    clear: 'Limpio',
+    absolved: 'Absuelto',
+    idLabel: 'ID',
+    savedChronicle: 'Ceremonia completada · guardada en la crónica',
+    keptWithYou: 'Ceremonia completada · este momento se queda contigo',
+    complete: 'Ceremonia completada',
+    saveErrorTitle: 'No se pudo guardar',
+    saveErrorMessage: 'No se pudo guardar el certificado. Vuelve a intentarlo.',
+    heartAlt: 'Corazón del Templo',
+    ritualOfRelease: 'Ritual para soltar',
+    digitalTempleCertificate: 'Templo digital · Certificado',
+    issueDate: 'Fecha',
+    issueId: 'ID',
+  },
+  vigil: {
+    metaTitle: 'Vigilia — Templo digital | Merkurov Love',
+    metaDescription:
+      'Un ángel vela una vela y enciende el corazón compartido. Un ritual digital de presencia y luz.',
+    backToTemple: 'Volver al Templo',
+    eyebrow: 'Heart & Angel · Templo digital',
+    title: 'Vigilia',
+    subtitle: 'Un ángel vela una vela. Tu chispa se convierte en su luz.',
+    altarAria: 'El ángel, la vela y el corazón compartido',
+    angelAlt: 'Ángel guardián junto a la vela',
+    sendSpark: 'Enviar una chispa',
+    sending: 'Enviando tu chispa…',
+    connectingTelegram: 'Conectando con Telegram…',
+    openingSignIn: 'Abriendo el inicio de sesión…',
+    reopenMiniApp: 'Vuelve a abrir la Mini App para enviar una chispa',
+    signInAgain: 'Inicia sesión de nuevo para enviar una chispa',
+    sparkReturns: (label) => `Próxima chispa en ${label}`,
+    lit: 'ENCENDIDO',
+    waiting: 'EN ESPERA',
+    readingFlame: 'Leyendo la llama…',
+    flameLit: 'El corazón está encendido',
+    flameWaiting: 'El corazón espera',
+    keepers: (count) => `${count} ${count === 1 ? 'guardián' : 'guardianes'} · 24 h`,
+    sparksAllTime: 'chispas · desde el inicio',
+    sharedFlame: 'Llama compartida',
+    candleKept: 'Vela cuidada',
+    litBy: 'Corazón encendido por',
+    lastSpark: 'Última chispa de',
+    catchingUp: 'La llama compartida se está actualizando',
+    success: 'Chispa recibida · añadida al corazón compartido',
+    sent: 'Chispa recibida · añadida al corazón compartido',
+    didNotReach: 'La chispa no llegó al corazón. Vuelve a intentarlo.',
+    nextSpark: (label) => `Tu próxima chispa vuelve en ${label}.`,
+    sessionNeedsRefresh: 'Tu sesión de Telegram necesita actualizarse.',
+    sessionExpired: 'Tu sesión ha caducado.',
+    retry: 'Reintentar',
+    signInToSpark: 'Inicia sesión de nuevo para enviar una chispa.',
+    signInAgainShort: 'Iniciar sesión',
+    signInAction: 'Inicia sesión',
+    signInOffer: 'para ofrecer tu propia chispa.',
+    keepWatch: 'Velando como',
+    waitingTelegram: 'Esperando a que Telegram confirme tu nombre…',
+    preparingIdentity: 'Preparando tu identidad…',
+    telegramError:
+      'No pudimos confirmar tu nombre de Telegram. Aun así puedes velar.',
+    telegramConfirmError:
+      'Telegram no pudo confirmar tu identidad. Vuelve a abrir esta página desde el bot de Telegram y toca de nuevo «Enviar una chispa».',
+    telegramSignInError:
+      'No se pudo completar el inicio de sesión con Telegram. Vuelve a intentarlo.',
+    sessionExpiredSpark:
+      'Tu sesión ha caducado. Inicia sesión de nuevo para enviar una chispa.',
+    tooManySparks: 'Demasiadas chispas seguidas. Vuelve a intentarlo en un momento.',
+    sparkTimeout:
+      'La chispa tardó demasiado en llegar al corazón. Vuelve a intentarlo.',
+    identityAria: 'Estado de la Vigilia',
+    footnote: 'Una vela. Un corazón. Mantén la luz viva un día más.',
+    share: {
+      button: 'Compartir la Vigilia',
+      copied: 'Enlace copiado',
+      failed: 'No se puede compartir',
+      shared: 'Compartido',
+      title: 'Se ha enviado una chispa en el Templo.',
+      excerpt: 'Mantén la Vigilia conmigo.',
+    },
+  },
+  tribute: {
+    metaTitle: 'Ofrenda — Templo digital | Merkurov Love',
+    metaDescription:
+      'Apoya el Templo digital con una ofrenda. Pago seguro gestionado por Stripe.',
+    backToTemple: 'Volver al Templo',
+    eyebrow: 'Heart & Angel · Templo digital',
+    title: 'Ofrenda',
+    subtitle:
+      'Apoya el Templo digital. Elige un importe y continúa al pago seguro.',
+    amountTitle: 'Elige un importe',
+    customAmount: 'Importe libre',
+    customPlaceholder: 'Importe libre',
+    offer: 'Ofrecer',
+    opening: 'Abriendo…',
+    total: 'Total de ofrendas',
+    lastDonor: 'Última ofrenda',
+    anonymous: 'Anónimo',
+    return: {
+      successTitle: 'Confirmando tu ofrenda',
+      cancelTitle: 'Pago cerrado',
+      cancelBody:
+        'No se ha cobrado nada. Puedes volver a hacer una ofrenda cuando quieras.',
+      failedTitle: 'Pago no confirmado',
+      failedBody:
+        'No pudimos confirmar este pago. No se registró ninguna ofrenda.',
+      verifyingTitle: 'Confirmando tu ofrenda',
+      verifyingBody:
+        'Comprobando el pago directamente con Stripe. Volver a esta página no lo confirma.',
+      processingTitle: 'Esperando confirmación',
+      processingBody:
+        'Todavía no se ha confirmado ningún pago. Si lo completaste, la confirmación puede tardar un momento. Si lo cancelaste, no se ha cobrado nada.',
+      delayedTitle: 'Confirmación demorada',
+      delayedBody:
+        'No pudimos contactar con el Templo para confirmar el pago. Puedes comprobarlo de nuevo sin pagar dos veces.',
+      confirmedTitle: 'Ofrenda recibida',
+      confirmedBody: 'Gracias. La luz sigue encendida.',
+      missingRefTitle: 'Pago no confirmado',
+      missingRefBody:
+        'El enlace de vuelta no incluía una referencia de pago. No se registró ninguna ofrenda.',
+    },
+    errors: {
+      checkout: 'No se pudo abrir el pago seguro. Vuelve a intentarlo.',
+      amount: 'Elige un importe válido.',
+      generic: 'Algo ha ido mal. Vuelve a intentarlo.',
+    },
+    secureNote:
+      'El pago lo gestiona Stripe de forma segura. No se cobra nada hasta que lo confirmes allí.',
+    publicIdentity: 'Mostrar mi nombre junto a esta ofrenda.',
+    tributes24h: (total) => `Ofrendas en las últimas 24 horas: ${total} $`,
+    checkStatus: 'Comprobar el estado del pago',
+    offerAgain: 'Hacer otra ofrenda',
+    offeredTribute: (name) => `${name} hizo una ofrenda`,
+    customAria: 'Importe libre de la ofrenda',
+    enterAmount: 'INTRODUCIR UN IMPORTE',
+    verifying: 'Comprobando…',
+    openingCheckout: 'Abriendo el pago…',
+    offerCta: (amount) => `Ofrecer ${amount} $ al Templo`,
+    keepsOpen: 'Tu ofrenda ayuda a mantener abierto el Templo.',
+    thankLight: 'Gracias por cuidar la luz.',
+    telegramFallback:
+      'Los pagos con tarjeta y cartera no funcionan dentro del navegador de Telegram. Tu pago está guardado.',
+    openInBrowser: 'Abrir el pago en el navegador',
+    heartAria: 'El corazón compartido',
+  },
+  calm: {
+    metaTitle: 'La Calma — Templo digital | Merkurov Love',
+    metaDescription:
+      'La Calma es un ritual interactivo para bajar el ritmo, respirar y serenar un corazón frágil.',
+    title: 'La Calma',
+    intro:
+      'Sostén el corazón con suavidad, respira y encuentra un momento de calma en el universo Heart & Angel.',
+    aria: 'Escena «La Calma». Mueve el corazón flotante con Intro o la barra espaciadora.',
+    complete: 'Calma encontrada · el ritual está cumplido',
+    stayWithHeart: (seconds) =>
+      `Permanece con el corazón ${seconds} segundos para completar el ritual`,
+    enableMotion: 'Activar el movimiento',
+    motionUnavailable:
+      'El control por movimiento no está disponible. Toca el corazón.',
+    waitForAngel: 'Espera al ángel…',
+    releaseHint: 'Toca para soltar',
+    heartAlt: 'La Calma — Heart & Angel',
+    daemonAlt: 'La Calma — Demonio',
+  },
+  letitgo: {
+    metaTitle: 'Soltar — Templo digital | Merkurov Love',
+    metaDescription:
+      'Soltar es un ritual interactivo para confiar una carga al cielo en el universo Heart & Angel.',
+    title: 'Soltar — ritual Heart & Angel',
+    intro: 'Confía una carga al cielo y haz sitio a la ligereza.',
+    released: (count) =>
+      `${count} ${count === 1 ? 'carga confiada' : 'cargas confiadas'} al cielo.`,
+    releasedOne: '1 corazón liberado',
+    heartsReleased: (count) =>
+      `${count} ${count === 1 ? 'corazón liberado' : 'corazones liberados'}`,
+    tapToRelease: 'Toca al ángel para soltar una carga',
+    waitForAngel: 'Espera al ángel…',
+    releaseHint: 'Toca para soltar',
+    releasing: 'El ángel está soltando el corazón. Espera.',
+    tapHint: 'Suelta una carga con el ángel',
+    angelAlt: 'Ángel de Soltar',
+  },
+} satisfies TempleCopy;

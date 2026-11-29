@@ -49,8 +49,9 @@ export const CUSTOM_FOOTER_ROUTES = [
 export function normalizeRoute(pathname: string): string {
   // Localized Temple routes reuse the English slugs. Strip only the real
   // locale prefixes so the same shell rules (header/footer hiding, audio,
-  // Telegram navigation) apply to /ru/temple and /de/vigil as well.
-  const withoutLocale = pathname.replace(/^\/(ru|de)(?=\/|$)/, '') || '/';
+  // Telegram navigation) apply to /ru/temple, /de/vigil, /fr/cast and
+  // /es/absolution as well.
+  const withoutLocale = pathname.replace(/^\/(ru|de|fr|es)(?=\/|$)/, '') || '/';
   return withoutLocale.replace(/\/$/, '') || '/';
 }
 

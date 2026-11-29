@@ -18,6 +18,10 @@ type FlowHeaderLink = {
   plain?: boolean;
 };
 
+const TEMPLE_LOCALE_PREFIX = /^\/(ru|de|fr|es)\//;
+const LOCALIZED_TEMPLE_PATH =
+  /^\/(ru|de|fr|es)\/(temple|cast|vigil|absolution|tribute|heartandangel\/)/;
+
 const FLOW_LINKS: FlowHeaderLink[] = [
   {
     label: 'BLUESKY',
@@ -57,18 +61,12 @@ export default function Header() {
   const telegramApp = useIsTelegram();
   const pathname = usePathname() || '';
   const normalizedPath = pathname.replace(/\/$/, '') || '/';
-  const templeLocale = normalizedPath.startsWith('/ru/')
-    ? 'ru'
-    : normalizedPath.startsWith('/de/')
-      ? 'de'
-      : null;
+  const templeLocale = TEMPLE_LOCALE_PREFIX.exec(normalizedPath)?.[1] ?? null;
   const templeHref = templeLocale ? `/${templeLocale}/temple` : '/temple';
   const isTempleRoute =
     normalizedPath === '/temple' ||
     normalizedPath.startsWith('/temple/') ||
-    /^\/(ru|de)\/(temple|cast|vigil|absolution|tribute|heartandangel\/)/.test(
-      normalizedPath
-    );
+    LOCALIZED_TEMPLE_PATH.test(normalizedPath);
   const isFlowRoute = normalizedPath === '/flow';
 
   const profileRef = useRef<HTMLDivElement | null>(null);
@@ -557,9 +555,7 @@ export default function Header() {
                         className={submenuClass(
                           normalizedPath === '/temple' ||
                             normalizedPath.startsWith('/temple/') ||
-                            /^\/(ru|de)\/(temple|cast|vigil|absolution|tribute|heartandangel\/)/.test(
-                              normalizedPath
-                            )
+                            LOCALIZED_TEMPLE_PATH.test(normalizedPath)
                         )}
                       >
                         TEMPLE

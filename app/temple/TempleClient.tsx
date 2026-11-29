@@ -51,7 +51,7 @@ import { useTempleLocale } from '@/components/temple/TempleLocaleProvider';
 import { usePierrotOptional } from '@/components/pierrot/PierrotContext';
 import TempleLanguageSwitcher from '@/components/i18n/TempleLanguageSwitcher';
 import type { TempleCopy } from '@/lib/i18n/temple';
-import { templeRouteFromPath, type TempleLanguage } from '@/lib/i18n/config';
+import { templeRouteFromPath, TEMPLE_DATE_LOCALES, type TempleLanguage } from '@/lib/i18n/config';
 import styles from './temple.module.css';
 
 type RitualIcon = React.ComponentType<{ size?: number; className?: string }>;
@@ -71,6 +71,8 @@ type TempleHomeCopy = {
   footerNote: string;
   enter: string;
   soundTrack: string;
+  angelCaption: string;
+  demonCaption: string;
   ritualDescriptions: Record<'calm' | 'letitgo' | 'absolution' | 'cast', string>;
 };
 
@@ -85,6 +87,8 @@ const TEMPLE_HOME_COPY: Record<TempleLanguage, TempleHomeCopy> = {
     footerNote: 'Made with AI. Potential hallucinations apply.',
     enter: 'Enter',
     soundTrack: 'Drift of Glass',
+    angelCaption: 'Angel',
+    demonCaption: 'Demon',
     ritualDescriptions: {
       calm: 'Hold the heart gently and breathe.',
       letitgo: 'Release your burdens into the digital sky.',
@@ -102,6 +106,8 @@ const TEMPLE_HOME_COPY: Record<TempleLanguage, TempleHomeCopy> = {
     footerNote: 'Создано с помощью ИИ. Возможны галлюцинации.',
     enter: 'Войти',
     soundTrack: 'Drift of Glass',
+    angelCaption: 'Ангел',
+    demonCaption: 'Демон',
     ritualDescriptions: {
       calm: 'Держите сердце бережно и дышите.',
       letitgo: 'Отпустите свои тяготы в цифровое небо.',
@@ -119,11 +125,51 @@ const TEMPLE_HOME_COPY: Record<TempleLanguage, TempleHomeCopy> = {
     footerNote: 'Mit KI gemacht. Halluzinationen sind möglich.',
     enter: 'Eintreten',
     soundTrack: 'Drift of Glass',
+    angelCaption: 'Engel',
+    demonCaption: 'Dämon',
     ritualDescriptions: {
       calm: 'Halten Sie das Herz sanft und atmen Sie.',
       letitgo: 'Lassen Sie Ihre Lasten in den digitalen Himmel los.',
       absolution: 'Bekennen Sie Ihre digitalen Sünden und empfangen Sie Absolution von Pierrot.',
       cast: 'Zehn Fragen. Sind Sie Rauschen, Stein oder Leere?',
+    },
+  },
+  fr: {
+    primaryGuest: 'Entrer dans la Veille',
+    primaryVerified: 'Maintenez le cœur appuyé pour envoyer une étincelle',
+    tributeHeading: 'Allumer une bougie',
+    chronicleHeading: 'Les sept dernières traces',
+    pierrotQuestion: 'Vous portez quelque chose\u00A0? Dites-le à Pierrot.',
+    pierrotCta: 'Parler à Pierrot',
+    footerNote: 'Créé avec de l’IA. Des hallucinations restent possibles.',
+    enter: 'Entrer',
+    soundTrack: 'Drift of Glass',
+    angelCaption: 'Ange',
+    demonCaption: 'Démon',
+    ritualDescriptions: {
+      calm: 'Tenez le cœur avec douceur et respirez.',
+      letitgo: 'Confiez vos fardeaux au ciel numérique.',
+      absolution: 'Confessez vos fautes numériques et recevez l’absolution de Pierrot.',
+      cast: 'Dix questions. Êtes-vous Bruit, Pierre ou Vide\u00A0?',
+    },
+  },
+  es: {
+    primaryGuest: 'Entrar en la Vigilia',
+    primaryVerified: 'Mantén pulsado el corazón para enviar una chispa',
+    tributeHeading: 'Encender una vela',
+    chronicleHeading: 'Las siete últimas huellas',
+    pierrotQuestion: '¿Llevas algo contigo? Díselo a Pierrot.',
+    pierrotCta: 'Hablar con Pierrot',
+    footerNote: 'Hecho con IA. Puede haber alucinaciones.',
+    enter: 'Entrar',
+    soundTrack: 'Drift of Glass',
+    angelCaption: 'Ángel',
+    demonCaption: 'Demonio',
+    ritualDescriptions: {
+      calm: 'Sostén el corazón con suavidad y respira.',
+      letitgo: 'Confía tus cargas al cielo digital.',
+      absolution: 'Confiesa tus faltas digitales y recibe la absolución de Pierrot.',
+      cast: 'Diez preguntas. ¿Eres Ruido, Piedra o Vacío?',
     },
   },
 };
@@ -375,7 +421,7 @@ export default function TempleClient({
   const { language, copy, path } = useTempleLocale();
   const t = copy.sanctuary;
   const homeCopy = TEMPLE_HOME_COPY[language];
-  const dateLocale = language === 'ru' ? 'ru-RU' : language === 'de' ? 'de-DE' : 'en-GB';
+  const dateLocale = TEMPLE_DATE_LOCALES[language];
   const [isChroniclesOpen, setIsChroniclesOpen] = useState(false);
   const chroniclesDialogRef = useRef<HTMLDivElement>(null);
   const chroniclesCloseRef = useRef<HTMLButtonElement>(null);
@@ -966,7 +1012,7 @@ export default function TempleClient({
                   />
                 </div>
                 <figcaption className={styles.windowCaption}>
-                  {language === 'ru' ? 'Ангел' : language === 'de' ? 'Engel' : 'Angel'}
+                  {homeCopy.angelCaption}
                 </figcaption>
               </figure>
 
@@ -1191,7 +1237,7 @@ export default function TempleClient({
                   />
                 </div>
                 <figcaption className={styles.windowCaption}>
-                  {language === 'ru' ? 'Демон' : language === 'de' ? 'Dämon' : 'Demon'}
+                  {homeCopy.demonCaption}
                 </figcaption>
               </figure>
             </div>

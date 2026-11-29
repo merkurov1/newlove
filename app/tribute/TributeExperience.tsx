@@ -29,6 +29,7 @@ import {
 import { parseTributeReturn } from '@/lib/tributes/returnFlow';
 import { useTempleLocale } from '@/components/temple/TempleLocaleProvider';
 import type { TempleCopy } from '@/lib/i18n/temple';
+import type { TempleLanguage } from '@/lib/i18n/config';
 
 const HEART_VIDEO =
   'https://txvkqcitalfbjytmnawq.supabase.co/storage/v1/object/public/media/-5300087847065473569.mp4';
@@ -61,13 +62,13 @@ type VerificationPayload = {
 };
 
 /**
- * The checkout route answers in technical English. English keeps the original
- * server wording; RU/DE always receive one of the translated messages so the
- * Tribute screen never mixes languages.
+ * The checkout route answers in technical English. Every non-English locale
+ * gets one of the translated messages so the Tribute screen never mixes
+ * languages.
  */
 function localizeCheckoutError(
   message: string,
-  language: 'en' | 'ru' | 'de',
+  language: TempleLanguage,
   errors: TempleCopy['tribute']['errors']
 ): string {
   if (language === 'en') {
