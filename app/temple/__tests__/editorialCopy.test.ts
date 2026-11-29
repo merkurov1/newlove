@@ -127,14 +127,8 @@ describe('Temple editorial standard', () => {
   });
 
   it('keeps the four ritual descriptors identical in the dictionary and in Telegram', () => {
-    const dictionary = fs.readFileSync(
-      path.join(ROOT, 'lib/i18n/temple.ts'),
-      'utf8'
-    );
-    const telegram = fs.readFileSync(
-      path.join(ROOT, 'lib/telegram/navigation.ts'),
-      'utf8'
-    );
+    const dictionary = fs.readFileSync(path.join(ROOT, 'lib/i18n/temple.ts'), 'utf8');
+    const telegram = fs.readFileSync(path.join(ROOT, 'lib/telegram/navigation.ts'), 'utf8');
 
     for (const descriptor of [
       'Stillness · Breathe',
@@ -147,34 +141,26 @@ describe('Temple editorial standard', () => {
     }
   });
 
-  it('uses one canonical Sanctuary description in page and layout metadata', () => {
-    const page = fs.readFileSync(
-      path.join(ROOT, 'app/temple/page.tsx'),
-      'utf8'
-    );
-    const layout = fs.readFileSync(
-      path.join(ROOT, 'app/temple/layout.tsx'),
-      'utf8'
-    );
-    const dictionary = fs.readFileSync(
-      path.join(ROOT, 'lib/i18n/temple.ts'),
-      'utf8'
-    );
+  it('keeps Sanctuary metadata on the page only so child routes own theirs', () => {
+    const page = fs.readFileSync(path.join(ROOT, 'app/temple/page.tsx'), 'utf8');
+    const layout = fs.readFileSync(path.join(ROOT, 'app/temple/layout.tsx'), 'utf8');
+    const dictionary = fs.readFileSync(path.join(ROOT, 'lib/i18n/temple.ts'), 'utf8');
     const canonical =
       'A quiet digital temple of presence, ritual, and traces. Enter the Sanctuary and leave a trace.';
 
     expect(dictionary).toContain(canonical);
     expect(page).toContain("templeMetadata('sanctuary', 'en')");
-    expect(layout).toContain("templeMetadata('sanctuary', 'en')");
+    // A layout-level metadata object would force its canonical/openGraph onto
+    // /temple/support and every other child route.
+    expect(layout).not.toContain('templeMetadata');
+    expect(layout).not.toContain('openGraph');
+    expect(layout).not.toContain('canonical');
     expect(page).not.toContain('living digital sanctuary');
     expect(layout).not.toContain('living digital sanctuary');
   });
 
   it('describes the Telegram native action by what it does', () => {
-    const source = fs.readFileSync(
-      path.join(ROOT, 'app/temple/TempleClient.tsx'),
-      'utf8'
-    );
+    const source = fs.readFileSync(path.join(ROOT, 'app/temple/TempleClient.tsx'), 'utf8');
 
     expect(source).toContain('text: t.enterVigil');
     expect(source).toContain("router.push(path('vigil'))");

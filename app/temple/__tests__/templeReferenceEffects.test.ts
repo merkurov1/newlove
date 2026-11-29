@@ -20,12 +20,21 @@ describe('Temple reference effect contract', () => {
   const main = read('app/main.css');
   const vigil = read('app/vigil/vigil.module.css');
 
-  it('keeps the exact body ambient gradients fixed behind the Temple', () => {
+  it('pins the night-chapel field behind the home and keeps support daylight', () => {
+    expectCss(
+      temple,
+      'background-image: radial-gradient(ellipse 52% 640px at 50% 300px, #3a1530 0%, #161236 55%, #080817 100%) !important;'
+    );
+    expectCss(
+      temple,
+      'background: radial-gradient(ellipse 52% 640px at 50% 300px, #3a1530 0%, #161236 55%, #080817 100%);'
+    );
+    expectCss(temple, 'background-attachment: fixed !important;');
+    // The support route keeps the daylight canvas scoped to its own theme.
     expectCss(
       temple,
       'background-image: radial-gradient(40% 50% at 8% 45%, rgba(124, 84, 214, 0.16) 0%, rgba(124, 84, 214, 0) 70%), radial-gradient(40% 50% at 92% 45%, rgba(124, 84, 214, 0.16) 0%, rgba(124, 84, 214, 0) 70%), radial-gradient(30% 22% at 50% 12%, rgba(200, 32, 43, 0.12) 0%, rgba(200, 32, 43, 0) 70%) !important;'
     );
-    expectCss(temple, 'background-attachment: fixed !important;');
   });
 
   it('uses only the specified img filter for the stained-glass glow', () => {
@@ -37,16 +46,33 @@ describe('Temple reference effect contract', () => {
     expect(temple).not.toContain('.railGlow');
   });
 
-  it('keeps the home heart round, exact-sized and on the 5s heartbeat', () => {
-    expectCss(temple, 'width: min(46%, 230px);');
+  it('keeps the home heart round, 340px and on the 3s breathing cycle', () => {
+    expectCss(temple, 'width: min(340px, 78vw);');
     expectCss(temple, 'border-radius: 50%;');
     expectCss(temple, 'overflow: hidden;');
-    expectCss(temple, 'animation: temple-heartbeat 5s ease-in-out infinite;');
-    expectCss(temple, '@keyframes temple-heartbeat');
-    expectCss(temple, '8% { transform: scale(1.035); }');
-    expectCss(temple, '16% { transform: scale(1); }');
-    expectCss(temple, '24% { transform: scale(1.025); }');
-    expectCss(temple, '34% { transform: scale(1); }');
+    expectCss(temple, 'animation: temple-heart-breathe 3s ease-in-out infinite;');
+    expectCss(temple, '@keyframes temple-heart-breathe');
+    expectCss(temple, '50% { transform: scale(1.02); }');
+    expectCss(temple, 'width: min(230px, 62vw);');
+  });
+
+  it('clips the flame ripples away from the title and honours reduced motion', () => {
+    expectCss(temple, 'clip-path: inset(0 0 17% 0);');
+    expectCss(temple, 'animation: temple-ripple 8s ease-in-out infinite;');
+    expectCss(temple, 'transform: scale(1.5);');
+    expectCss(temple, 'transform: scale(3.1);');
+    expectCss(temple, 'opacity: 0.5;');
+    expectCss(temple, '@media (prefers-reduced-motion: reduce) { .heartPulse { animation: none; }');
+  });
+
+  it('keeps the three candle bodies and flames static except for the slow sway', () => {
+    expectCss(temple, 'background: linear-gradient(90deg, #cbbb9a 0%, #f0e4c8 50%, #cbbb9a 100%);');
+    expectCss(temple, 'border-radius: 50% 50% 50% 50% / 64% 64% 36% 36%;');
+    expectCss(temple, 'width: 20px; height: 60px;');
+    expectCss(temple, 'width: 24px; height: 100px;');
+    expectCss(temple, 'width: 30px; height: 140px;');
+    expectCss(temple, 'animation: candle-sway 6s ease-in-out infinite;');
+    expect(flat(temple)).not.toContain('candle-flicker');
   });
 
   it('lets the home heart ring follow the active flame instead of a fixed glow', () => {
@@ -61,12 +87,8 @@ describe('Temple reference effect contract', () => {
       temple,
       'box-shadow: 0 0 0 1px var(--line), 0 0 calc(var(--vigil-glow-blur, 90px) + 16px) calc(var(--vigil-glow-spread, 10px) + 6px) rgba(200, 32, 43, var(--vigil-glow-alpha, 0));'
     );
-    expect(flat(temple)).not.toContain(
-      flat('0 0 90px 10px rgba(200, 32, 43, 0.35)')
-    );
-    expect(flat(temple)).not.toContain(
-      flat('0 0 120px 24px rgba(200, 32, 43, 0.5)')
-    );
+    expect(flat(temple)).not.toContain(flat('0 0 90px 10px rgba(200, 32, 43, 0.35)'));
+    expect(flat(temple)).not.toContain(flat('0 0 120px 24px rgba(200, 32, 43, 0.5)'));
   });
 
   it('darkens the medallion backdrop without covering the source artwork', () => {
@@ -90,18 +112,12 @@ describe('Temple reference effect contract', () => {
 
   it('uses the exact modal reveal states and transition', () => {
     expectCss(main, 'z-index: 10;');
-    expectCss(
-      main,
-      'background: color-mix(in srgb, var(--c) 20%, var(--bg));'
-    );
+    expectCss(main, 'background: color-mix(in srgb, var(--c) 20%, var(--bg));');
     expectCss(main, 'clip-path: circle(0 at var(--x) var(--y));');
     expectCss(main, 'clip-path: circle(150% at var(--x) var(--y));');
     expectCss(main, 'visibility: hidden;');
     expectCss(main, 'visibility: visible;');
-    expectCss(
-      main,
-      'transition: clip-path .75s cubic-bezier(.7, 0, .2, 1), visibility 0s .75s;'
-    );
+    expectCss(main, 'transition: clip-path .75s cubic-bezier(.7, 0, .2, 1), visibility 0s .75s;');
     expectCss(main, 'transition-delay: 0s;');
     expectCss(main, '.temple-modal { transition: none; }');
     expectCss(main, '.absolution-modal { transition: none; }');
@@ -109,10 +125,7 @@ describe('Temple reference effect contract', () => {
 
   it('keeps the modal heart on the 10s breathing cycle', () => {
     expectCss(vigil, 'box-shadow: 0 0 120px 20px var(--c);');
-    expectCss(
-      vigil,
-      'animation: temple-heart-breathing 10s ease-in-out infinite;'
-    );
+    expectCss(vigil, 'animation: temple-heart-breathing 10s ease-in-out infinite;');
     expectCss(vigil, '@keyframes temple-heart-breathing');
     expectCss(vigil, '0% { transform: scale(0.9); }');
     expectCss(vigil, '40% { transform: scale(1.08); }');

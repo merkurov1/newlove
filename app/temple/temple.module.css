@@ -68,13 +68,16 @@
   --input-bg: rgba(255, 255, 255, 0.55);
   --panel-sheen: rgba(255, 255, 255, 0.5);
   --page-wash:
-    radial-gradient(ellipse 46% 30% at 50% 0%, rgba(125, 94, 44, 0.12) 0%, rgba(125, 94, 44, 0) 74%),
+    radial-gradient(
+      ellipse 46% 30% at 50% 0%,
+      rgba(125, 94, 44, 0.12) 0%,
+      rgba(125, 94, 44, 0) 74%
+    ),
     linear-gradient(180deg, var(--canvas) 0%, var(--canvas-deep) 100%);
   --grain: radial-gradient(rgba(37, 31, 26, 0.035) 0.6px, transparent 0.6px);
 
   --font-display: var(--font-cormorant), 'Cormorant Garamond', Georgia, serif;
-  --font-label: var(--font-inter), system-ui, -apple-system, 'Segoe UI', Roboto,
-    sans-serif;
+  --font-label: var(--font-inter), system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --type-display: clamp(3rem, 6vh, 4.6rem);
   --type-title: 1.5rem;
   --type-body: 1rem;
@@ -107,13 +110,16 @@
   --input-bg: rgba(246, 241, 232, 0.05);
   --panel-sheen: rgba(255, 255, 255, 0.06);
   --page-wash:
-    radial-gradient(ellipse 120% 70% at 50% 0%, rgba(125, 94, 44, 0.22) 0%, rgba(125, 94, 44, 0) 72%),
+    radial-gradient(
+      ellipse 120% 70% at 50% 0%,
+      rgba(125, 94, 44, 0.22) 0%,
+      rgba(125, 94, 44, 0) 72%
+    ),
     linear-gradient(180deg, var(--stone) 0%, var(--canvas) 58%, var(--canvas-deep) 100%);
   --grain: radial-gradient(rgba(246, 241, 232, 0.045) 0.6px, transparent 0.6px);
 
   --font-display: var(--font-cormorant), 'Cormorant Garamond', Georgia, serif;
-  --font-label: var(--font-inter), system-ui, -apple-system, 'Segoe UI', Roboto,
-    sans-serif;
+  --font-label: var(--font-inter), system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --type-display: clamp(3rem, 6vh, 4.6rem);
   --type-title: 1.5rem;
   --type-body: 1rem;
@@ -154,7 +160,11 @@
   z-index: 0;
   inset: 0;
   background:
-    radial-gradient(ellipse 62% 48% at 50% 0%, rgba(255, 250, 238, 0.6) 0%, rgba(255, 250, 238, 0) 72%),
+    radial-gradient(
+      ellipse 62% 48% at 50% 0%,
+      rgba(255, 250, 238, 0.6) 0%,
+      rgba(255, 250, 238, 0) 72%
+    ),
     radial-gradient(ellipse 90% 70% at 50% 108%, rgba(69, 50, 32, 0.12) 0%, rgba(69, 50, 32, 0) 68%);
   content: '';
   pointer-events: none;
@@ -239,7 +249,12 @@
   border-bottom-color: var(--line-strong);
   border-radius: 50% 50% 0.35rem 0.35rem / 26% 26% 0.35rem 0.35rem;
   background:
-    linear-gradient(90deg, rgba(79, 60, 42, 0.09) 0%, rgba(255, 252, 245, 0.22) 12%, rgba(255, 252, 245, 0) 32%),
+    linear-gradient(
+      90deg,
+      rgba(79, 60, 42, 0.09) 0%,
+      rgba(255, 252, 245, 0.22) 12%,
+      rgba(255, 252, 245, 0) 32%
+    ),
     linear-gradient(180deg, rgba(255, 252, 245, 0.35) 0%, rgba(120, 93, 62, 0.08) 100%);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.6),
@@ -274,9 +289,7 @@
   background: transparent;
   object-fit: contain;
   box-shadow: none;
-  filter:
-    drop-shadow(0 0 1px var(--lead))
-    drop-shadow(0 26px 50px rgba(110, 70, 210, 0.45));
+  filter: drop-shadow(0 0 1px var(--lead)) drop-shadow(0 26px 50px rgba(110, 70, 210, 0.45));
 }
 
 .panelLeft .panelImage {
@@ -349,7 +362,12 @@
   gap: 0.75rem;
   min-height: 3.5rem;
   padding: max(0.55rem, env(safe-area-inset-top), var(--tg-safe-area-top, 0px)) 0 0.55rem;
-  background: linear-gradient(180deg, rgba(246, 241, 232, 0.97) 0%, rgba(246, 241, 232, 0.82) 72%, rgba(246, 241, 232, 0) 100%);
+  background: linear-gradient(
+    180deg,
+    rgba(246, 241, 232, 0.97) 0%,
+    rgba(246, 241, 232, 0.82) 72%,
+    rgba(246, 241, 232, 0) 100%
+  );
   -webkit-backdrop-filter: blur(8px);
   backdrop-filter: blur(8px);
 }
@@ -454,7 +472,11 @@
   border-bottom: 0;
   border-radius: 50% 50% 0 0 / 32% 32% 0 0;
   background:
-    radial-gradient(ellipse 70% 52% at 50% 24%, rgba(255, 253, 248, 0.55) 0%, rgba(255, 253, 248, 0) 74%),
+    radial-gradient(
+      ellipse 70% 52% at 50% 24%,
+      rgba(255, 253, 248, 0.55) 0%,
+      rgba(255, 253, 248, 0) 74%
+    ),
     linear-gradient(180deg, rgba(255, 252, 246, 0.34) 0%, rgba(120, 93, 62, 0.04) 100%);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.55),
@@ -493,8 +515,12 @@
   height: 2.3rem;
   border-top: 1px solid var(--line-strong);
   border-bottom: 1px solid var(--line);
-  background:
-    linear-gradient(180deg, rgba(255, 253, 248, 0.58) 0%, rgba(159, 127, 86, 0.09) 40%, rgba(120, 93, 62, 0.11) 100%);
+  background: linear-gradient(
+    180deg,
+    rgba(255, 253, 248, 0.58) 0%,
+    rgba(159, 127, 86, 0.09) 40%,
+    rgba(120, 93, 62, 0.11) 100%
+  );
   box-shadow:
     0 20px 26px -24px rgba(52, 38, 24, 0.6),
     inset 0 1px 0 rgba(255, 255, 255, 0.5);
@@ -587,11 +613,17 @@
   z-index: 1;
   inset: 2%;
   border-radius: 999px;
-  background:
-    radial-gradient(circle at 50% 50%, var(--red) 0%, rgba(176, 56, 48, 0.12) 52%, rgba(176, 56, 48, 0) 72%);
+  background: radial-gradient(
+    circle at 50% 50%,
+    var(--red) 0%,
+    rgba(176, 56, 48, 0.12) 52%,
+    rgba(176, 56, 48, 0) 72%
+  );
   filter: blur(24px);
   pointer-events: none;
-  transition: opacity 600ms ease, filter 600ms ease;
+  transition:
+    opacity 600ms ease,
+    filter 600ms ease;
 }
 
 .heartPulse {
@@ -613,11 +645,16 @@
    * aura. A translucent warm darkness lets the flame glow through while
    * improving the heart's local contrast.
    */
-  background:
-    radial-gradient(circle at 50% 36%, rgba(32, 23, 20, 0.2) 0%, rgba(39, 27, 23, 0.34) 58%, rgba(58, 41, 35, 0.46) 100%);
+  background: radial-gradient(
+    circle at 50% 36%,
+    rgba(32, 23, 20, 0.2) 0%,
+    rgba(39, 27, 23, 0.34) 58%,
+    rgba(58, 41, 35, 0.46) 100%
+  );
   box-shadow:
     0 0 0 1px var(--line),
-    0 0 var(--vigil-glow-blur, 90px) var(--vigil-glow-spread, 10px) rgba(200, 32, 43, var(--vigil-glow-alpha, 0));
+    0 0 var(--vigil-glow-blur, 90px) var(--vigil-glow-spread, 10px)
+      rgba(200, 32, 43, var(--vigil-glow-alpha, 0));
   transform-origin: 50% 54%;
   animation: temple-heartbeat 5s ease-in-out infinite;
   will-change: transform;
@@ -652,7 +689,9 @@
   border: 0;
   background: transparent;
   transform-origin: 50% 54%;
-  transition: filter 600ms ease, transform 600ms ease;
+  transition:
+    filter 600ms ease,
+    transform 600ms ease;
 }
 
 /*
@@ -711,7 +750,8 @@
 .heartLink:focus-visible .heartPulse {
   box-shadow:
     0 0 0 1px var(--line),
-    0 0 calc(var(--vigil-glow-blur, 90px) + 16px) calc(var(--vigil-glow-spread, 10px) + 6px) rgba(200, 32, 43, var(--vigil-glow-alpha, 0));
+    0 0 calc(var(--vigil-glow-blur, 90px) + 16px) calc(var(--vigil-glow-spread, 10px) + 6px)
+      rgba(200, 32, 43, var(--vigil-glow-alpha, 0));
 }
 
 @keyframes temple-heartbeat {
@@ -867,7 +907,9 @@
   letter-spacing: 0.26em;
   line-height: 1;
   text-transform: uppercase;
-  transition: color 180ms ease, border-color 180ms ease;
+  transition:
+    color 180ms ease,
+    border-color 180ms ease;
 }
 
 .pierrotCta:hover,
@@ -940,355 +982,6 @@
   opacity: 0.75;
 }
 
-/* --- Four chamber entrances -------------------------------------------- */
-
-.ritualsSection {
-  padding-top: clamp(2.2rem, 5.4vh, 3.6rem);
-}
-
-.ritualGrid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.65rem;
-}
-
-/*
- * A chamber is a doorway cut into the wall: an arched stone reveal, a vault
- * inside it, an engraved numeral and a votive light. The two spans after the
- * body are empty architecture so the accessible text stays exactly the ritual
- * name and its descriptor.
- */
-.ritualCard {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: flex-end;
-  gap: clamp(0.75rem, 2vh, 1.1rem);
-  height: 100%;
-  min-height: clamp(10rem, 21vh, 12.5rem);
-  padding: 1.35rem 0.7rem 1.1rem;
-  overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: 50% 50% 0.3rem 0.3rem / 24% 24% 0.3rem 0.3rem;
-  background:
-    linear-gradient(180deg, rgba(255, 252, 246, 0.62) 0%, rgba(235, 225, 209, 0.58) 58%, rgba(221, 208, 188, 0.62) 100%);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.62),
-    inset 0 -26px 34px -34px rgba(52, 38, 24, 0.66),
-    0 24px 46px -46px rgba(52, 38, 24, 0.7);
-  color: var(--ink);
-  text-align: center;
-  transition: 0.25s;
-}
-
-.ritualCard::before {
-  position: absolute;
-  z-index: 2;
-  top: 0.62rem;
-  right: 0;
-  left: 0;
-  color: var(--faint);
-  font-family: var(--font-display);
-  font-size: 0.62rem;
-  font-weight: 600;
-  letter-spacing: 0.32em;
-  line-height: 1;
-  opacity: 0.78;
-  pointer-events: none;
-}
-
-.ritualCard[data-ritual='calm']::before {
-  content: 'I';
-}
-
-.ritualCard[data-ritual='letitgo']::before {
-  content: 'II';
-}
-
-.ritualCard[data-ritual='absolution']::before {
-  content: 'III';
-}
-
-.ritualCard[data-ritual='cast']::before {
-  content: 'IV';
-}
-
-/* Each doorway has its own stone silhouette. */
-.ritualCard[data-ritual='calm'] {
-  border-radius: 50% 50% 0.3rem 0.3rem / 30% 30% 0.3rem 0.3rem;
-}
-
-.ritualCard[data-ritual='letitgo'] {
-  border-radius: 50% 50% 0.3rem 0.3rem / 42% 42% 0.3rem 0.3rem;
-}
-
-.ritualCard[data-ritual='absolution'] {
-  border-radius: 34% 34% 0.3rem 0.3rem / 12% 12% 0.3rem 0.3rem;
-}
-
-.ritualCard[data-ritual='cast'] {
-  border-radius: 46% 46% 0.3rem 0.3rem / 20% 20% 0.3rem 0.3rem;
-}
-
-.ritualVault {
-  position: absolute;
-  z-index: 0;
-  inset: 0.42rem 0.42rem 0.38rem;
-  border: 1px solid rgba(55, 43, 34, 0.12);
-  border-radius: inherit;
-  background:
-    radial-gradient(ellipse 86% 62% at 50% 102%, color-mix(in srgb, var(--atmosphere, var(--gold)) 30%, transparent) 0%, transparent 72%),
-    linear-gradient(180deg, rgba(255, 253, 248, 0.28) 0%, rgba(255, 253, 248, 0) 44%);
-  box-shadow: inset 0 0 30px rgba(255, 251, 243, 0.42);
-  pointer-events: none;
-}
-
-.ritualVault::before {
-  position: absolute;
-  inset: 0.42rem 0.42rem 0;
-  border: 1px solid rgba(55, 43, 34, 0.075);
-  border-bottom: 0;
-  border-radius: inherit;
-  content: '';
-}
-
-/*
- * A faint engraved field gives each chamber its own weather without turning
- * the colour into a category swatch. All four stay inside the same stone and
- * gold system.
- */
-.ritualVault::after {
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  content: '';
-  opacity: 0.5;
-  pointer-events: none;
-}
-
-.ritualCard[data-ritual='calm'] .ritualVault {
-  background:
-    radial-gradient(ellipse 86% 62% at 50% 102%, rgba(157, 180, 198, 0.28) 0%, transparent 72%),
-    linear-gradient(180deg, rgba(157, 180, 198, 0.12) 0%, rgba(255, 253, 248, 0) 52%);
-}
-
-.ritualCard[data-ritual='calm'] .ritualVault::after {
-  background: repeating-radial-gradient(
-    circle at 50% 30%,
-    transparent 0 14px,
-    rgba(80, 111, 137, 0.09) 14px 15px
-  );
-  -webkit-mask-image: linear-gradient(180deg, #000 0%, transparent 84%);
-  mask-image: linear-gradient(180deg, #000 0%, transparent 84%);
-}
-
-.ritualCard[data-ritual='letitgo'] .ritualVault {
-  background:
-    radial-gradient(ellipse 86% 62% at 50% 102%, rgba(196, 160, 140, 0.3) 0%, transparent 72%),
-    linear-gradient(180deg, rgba(196, 160, 140, 0.1) 0%, rgba(255, 253, 248, 0) 48%);
-}
-
-.ritualCard[data-ritual='letitgo'] .ritualVault::after {
-  background: repeating-linear-gradient(
-    158deg,
-    transparent 0 12px,
-    rgba(137, 88, 79, 0.075) 12px 13px
-  );
-  -webkit-mask-image: linear-gradient(180deg, transparent 0%, #000 40%, transparent 100%);
-  mask-image: linear-gradient(180deg, transparent 0%, #000 40%, transparent 100%);
-}
-
-.ritualCard[data-ritual='absolution'] .ritualVault {
-  background:
-    radial-gradient(ellipse 86% 62% at 50% 102%, rgba(169, 183, 155, 0.26) 0%, transparent 72%),
-    linear-gradient(180deg, rgba(169, 183, 155, 0.09) 0%, rgba(255, 253, 248, 0) 50%);
-}
-
-.ritualCard[data-ritual='absolution'] .ritualVault::after {
-  background:
-    linear-gradient(90deg, transparent 49.4%, rgba(79, 104, 83, 0.1) 49.4% 50.6%, transparent 50.6%),
-    repeating-linear-gradient(0deg, transparent 0 13px, rgba(79, 104, 83, 0.07) 13px 14px);
-  -webkit-mask-image: linear-gradient(180deg, transparent 0%, #000 30%, transparent 96%);
-  mask-image: linear-gradient(180deg, transparent 0%, #000 30%, transparent 96%);
-}
-
-.ritualCard[data-ritual='cast'] .ritualVault {
-  background:
-    radial-gradient(ellipse 86% 62% at 50% 102%, rgba(179, 169, 200, 0.28) 0%, transparent 72%),
-    linear-gradient(180deg, rgba(179, 169, 200, 0.1) 0%, rgba(255, 253, 248, 0) 50%);
-}
-
-.ritualCard[data-ritual='cast'] .ritualVault::after {
-  background: repeating-conic-gradient(
-    from -4deg at 50% 34%,
-    transparent 0 15deg,
-    rgba(92, 79, 128, 0.08) 15deg 16.5deg
-  );
-  -webkit-mask-image: radial-gradient(circle at 50% 34%, #000 0%, transparent 72%);
-  mask-image: radial-gradient(circle at 50% 34%, #000 0%, transparent 72%);
-}
-
-.ritualLight {
-  position: absolute;
-  z-index: 0;
-  bottom: 16%;
-  left: 50%;
-  width: 76%;
-  aspect-ratio: 1;
-  border-radius: 999px;
-  background: radial-gradient(
-    circle,
-    color-mix(in srgb, var(--atmosphere, var(--gold)) 44%, transparent) 0%,
-    color-mix(in srgb, var(--atmosphere, var(--gold)) 12%, transparent) 46%,
-    transparent 72%
-  );
-  filter: blur(16px);
-  opacity: 0.52;
-  transform: translateX(-50%);
-  animation: chamber-breathe 8s ease-in-out infinite;
-  pointer-events: none;
-}
-
-.ritualCard[data-ritual='calm'] .ritualLight {
-  animation-duration: 9s;
-}
-
-.ritualCard[data-ritual='letitgo'] .ritualLight {
-  bottom: 11%;
-  animation-duration: 7s;
-}
-
-.ritualCard[data-ritual='absolution'] .ritualLight {
-  bottom: 20%;
-  opacity: 0.42;
-  animation-duration: 10s;
-}
-
-.ritualCard[data-ritual='cast'] .ritualLight {
-  bottom: 18%;
-  animation-duration: 6.4s;
-}
-
-.ritualCard:hover,
-.ritualCard:focus-visible {
-  border-color: var(--c);
-  background: rgba(255, 253, 249, 0.95);
-  box-shadow: 0 14px 34px -14px var(--c);
-}
-
-/*
- * The lift belongs to the inner vault, not to the link box. Keeping the hit
- * area still means the ritual reveal can measure the same centre when the
- * modal mounts over the hovered entrance.
- */
-.ritualCard:hover .ritualVault,
-.ritualCard:focus-visible .ritualVault {
-  transform: translateY(-3px);
-}
-
-.ritualCard:hover .ritualLight,
-.ritualCard:focus-visible .ritualLight {
-  opacity: 0.95;
-}
-
-.ritualCard:hover .ritualVault,
-.ritualCard:focus-visible .ritualVault {
-  border-color: color-mix(in srgb, var(--accent, var(--gold)) 34%, var(--line));
-  box-shadow: inset 0 0 34px color-mix(in srgb, var(--atmosphere, var(--gold)) 20%, transparent);
-}
-
-.ritualIcon {
-  position: relative;
-  z-index: 2;
-  display: inline-flex;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: center;
-  width: 2.55rem;
-  height: 2.55rem;
-  margin-top: auto;
-  border: 1px solid var(--gold-soft);
-  border-radius: 999px;
-  background:
-    radial-gradient(circle at 50% 34%, rgba(255, 253, 248, 0.92) 0%, rgba(239, 229, 212, 0.82) 72%);
-  box-shadow:
-    inset 0 0 0 3px rgba(255, 255, 255, 0.28),
-    0 8px 18px -16px rgba(52, 38, 24, 0.8);
-  color: var(--gold);
-  transition: color 240ms ease, border-color 240ms ease, transform 240ms ease;
-}
-
-.ritualIcon svg {
-  width: 1.1rem;
-  height: 1.1rem;
-}
-
-.ritualCard:hover .ritualIcon,
-.ritualCard:focus-visible .ritualIcon {
-  border-color: color-mix(in srgb, var(--accent, var(--gold)) 42%, var(--line));
-  color: color-mix(in srgb, var(--accent, var(--gold)) 66%, var(--ink));
-}
-
-.ritualCard[data-ritual='calm']:hover .ritualIcon {
-  transform: rotate(-8deg);
-}
-
-.ritualCard[data-ritual='letitgo']:hover .ritualIcon {
-  transform: translateY(2px) rotate(6deg);
-}
-
-.ritualCard[data-ritual='absolution']:hover .ritualIcon {
-  transform: scale(1.06);
-}
-
-.ritualCard[data-ritual='cast']:hover .ritualIcon {
-  transform: rotate(45deg);
-}
-
-.ritualBody {
-  position: relative;
-  z-index: 2;
-  display: flex;
-  flex: 0 0 auto;
-  flex-direction: column;
-  align-items: center;
-  width: 100%;
-  gap: 0.24rem;
-  min-width: 0;
-}
-
-.ritualLabel {
-  font-family: var(--font-display);
-  font-size: 1.08rem;
-  font-weight: 600;
-  letter-spacing: 0.03em;
-  line-height: 1.1;
-  overflow-wrap: break-word;
-}
-
-.ritualHint {
-  color: var(--faint);
-  font-size: 7.5px;
-  letter-spacing: 0.14em;
-  line-height: 1.35;
-  overflow-wrap: break-word;
-  text-transform: uppercase;
-}
-
-@keyframes chamber-breathe {
-  0%,
-  100% {
-    opacity: 0.4;
-    transform: translateX(-50%) scale(0.94);
-  }
-
-  50% {
-    opacity: 0.7;
-    transform: translateX(-50%) scale(1.05);
-  }
-}
-
 /* --- Support / Tribute -------------------------------------------------- */
 
 .supportCard {
@@ -1297,8 +990,7 @@
   overflow: hidden;
   border: 1px solid var(--line);
   border-radius: 0.35rem;
-  background:
-    linear-gradient(180deg, rgba(255, 253, 248, 0.52) 0%, rgba(236, 226, 210, 0.46) 100%);
+  background: linear-gradient(180deg, rgba(255, 253, 248, 0.52) 0%, rgba(236, 226, 210, 0.46) 100%);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.55),
     0 22px 42px -44px rgba(52, 38, 24, 0.7);
@@ -1349,7 +1041,9 @@
   line-height: 1;
   text-align: center;
   text-transform: uppercase;
-  transition: background-color 180ms ease, border-color 180ms ease;
+  transition:
+    background-color 180ms ease,
+    border-color 180ms ease;
 }
 
 .supportPrimary:hover,
@@ -1377,7 +1071,9 @@
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.08em;
-  transition: background-color 180ms ease, border-color 180ms ease;
+  transition:
+    background-color 180ms ease,
+    border-color 180ms ease;
 }
 
 .amountButton:hover,
@@ -1419,175 +1115,6 @@
   max-width: 38rem;
   margin: 0 auto;
   padding-top: clamp(0.9rem, 2.2vh, 1.4rem);
-}
-
-/* --- Traces ------------------------------------------------------------- */
-
-.tracesPanel {
-  border-top: 1px solid var(--line);
-}
-
-.tracesActions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 0.45rem;
-}
-
-.chroniclesLink {
-  border-color: rgba(125, 94, 44, 0.32);
-  color: var(--gold);
-  text-decoration: none;
-}
-
-.chroniclesLink:hover,
-.chroniclesLink:focus-visible {
-  border-color: rgba(125, 94, 44, 0.62);
-  color: var(--ink);
-}
-
-.chroniclesArrow {
-  margin-left: 0.28rem;
-  font-size: 11px;
-  line-height: 1;
-  transition: transform 180ms ease;
-}
-
-.chroniclesLink:hover .chroniclesArrow,
-.chroniclesLink:focus-visible .chroniclesArrow {
-  transform: translateX(2px);
-}
-
-.ghostButton {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 44px;
-  padding: 0.4rem 0.7rem;
-  border: 1px solid var(--line);
-  border-radius: 0.2rem;
-  background: transparent;
-  color: var(--muted);
-  font-size: 8px;
-  font-weight: 600;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  transition: color 180ms ease, border-color 180ms ease;
-}
-
-.ghostButton:hover,
-.ghostButton:focus-visible {
-  border-color: var(--line-strong);
-  color: var(--ink);
-}
-
-.traceNotice {
-  margin: 0.5rem 0 0;
-  color: var(--muted);
-  font-size: 9px;
-  letter-spacing: 0.08em;
-  line-height: 1.5;
-}
-
-.traceList {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.traceRow {
-  display: grid;
-  grid-template-columns: 6.7rem minmax(0, 1fr) auto;
-  align-items: center;
-  column-gap: 0.7rem;
-  min-height: 2.55rem;
-  padding: 0.34rem 0;
-  border-bottom: 1px solid var(--line);
-}
-
-.traceRow:last-child {
-  border-bottom: 0;
-}
-
-.traceIdentity {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-  min-width: 0;
-  color: var(--muted);
-}
-
-.traceIcon {
-  display: inline-flex;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: center;
-  width: 1.55rem;
-  height: 1.55rem;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.55);
-  color: var(--accent, var(--muted));
-}
-
-.traceLabel {
-  overflow: hidden;
-  color: var(--ink);
-  font-size: 8px;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  text-overflow: ellipsis;
-  text-transform: uppercase;
-  white-space: nowrap;
-}
-
-.traceBody {
-  display: flex;
-  align-items: baseline;
-  gap: 0.4rem;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-}
-
-.traceText {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--ink);
-  font-family: var(--font-display);
-  font-size: 0.88rem;
-  font-weight: 500;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.traceAuthor {
-  flex: 0 0 auto;
-  color: var(--faint);
-  font-size: 8px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  white-space: nowrap;
-}
-
-.traceTime {
-  color: var(--faint);
-  font-size: 8px;
-  letter-spacing: 0.05em;
-  line-height: 1.4;
-  text-align: right;
-  text-transform: uppercase;
-  white-space: nowrap;
-}
-
-.traceEmpty {
-  margin: 0;
-  padding: 1.4rem 0;
-  color: var(--muted);
-  font-size: 9px;
-  letter-spacing: 0.16em;
-  text-align: center;
-  text-transform: uppercase;
 }
 
 /* --- Public chronicle timeline ----------------------------------------- */
@@ -1765,7 +1292,9 @@
   font-weight: 600;
   letter-spacing: 0.14em;
   text-transform: uppercase;
-  transition: color 180ms ease, border-color 180ms ease;
+  transition:
+    color 180ms ease,
+    border-color 180ms ease;
 }
 
 .chronicleMore:hover,
@@ -1777,151 +1306,6 @@
 .chronicleMore:disabled {
   cursor: wait;
   opacity: 0.6;
-}
-
-/* --- Chambers / footer -------------------------------------------------- */
-
-/*
- * Chambers are the Temple's library index, not a second card catalogue. The
- * external site routes sit quietly at the end of the document as ruled,
- * low-contrast entries so they never compete with the rituals or the altar.
- */
-.chambersSection {
-  padding-top: clamp(2.4rem, 5.6vh, 3.6rem);
-}
-
-.chambersSection .sectionHeading {
-  margin-bottom: 0;
-  border-bottom: 0;
-}
-
-.chamberGrid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  column-gap: 1.5rem;
-  margin: 0;
-  padding: 0;
-  border-top: 1px solid var(--line);
-  list-style: none;
-}
-
-.chamberItem {
-  min-width: 0;
-}
-
-.chamberLink {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  min-height: 44px;
-  height: 100%;
-  padding: 0.55rem 0.1rem;
-  border: 0;
-  border-bottom: 1px solid var(--line);
-  border-radius: 0;
-  background: transparent;
-  color: var(--muted);
-  font-size: 8px;
-  font-weight: 600;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  transition:
-    color 180ms ease,
-    padding-left 180ms ease;
-}
-
-.chamberIndex {
-  flex: 0 0 auto;
-  color: var(--faint);
-  font-family: var(--font-display);
-  font-size: 0.72rem;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  line-height: 1;
-  opacity: 0.8;
-}
-
-.chamberLabel {
-  min-width: 0;
-  flex: 1;
-  overflow-wrap: break-word;
-  line-height: 1.35;
-}
-
-.chamberArrow {
-  flex: 0 0 auto;
-  color: var(--faint);
-  font-size: 11px;
-  line-height: 1;
-  opacity: 0;
-  transition: color 180ms ease, transform 180ms ease, opacity 180ms ease;
-}
-
-.chamberLink:hover,
-.chamberLink:focus-visible {
-  padding-left: 0.3rem;
-  background: transparent;
-  color: var(--ink);
-}
-
-.chamberLink:hover .chamberIndex,
-.chamberLink:focus-visible .chamberIndex {
-  color: var(--gold);
-}
-
-.chamberLink:hover .chamberArrow,
-.chamberLink:focus-visible .chamberArrow {
-  color: var(--gold);
-  opacity: 1;
-  transform: translateX(2px);
-}
-
-.footer {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.6rem;
-  width: 100%;
-  max-width: 38rem;
-  margin: 1.5rem auto 0;
-  padding-top: 0.9rem;
-  border-top: 1px solid var(--line);
-}
-
-.footerMark {
-  margin: 0;
-  color: var(--faint);
-  font-size: 8px;
-  letter-spacing: 0.2em;
-  text-transform: uppercase;
-}
-
-.footerActions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.45rem;
-}
-
-/*
- * Telegram keeps two floating navigation triggers pinned to the bottom edges.
- * Reserve their height at the end of the scroll column so the footer actions
- * are never covered on small phones or in a WebView with a safe-area inset.
- */
-:global(body.telegram-app) .footer {
-  padding-bottom: calc(5rem + max(env(safe-area-inset-bottom), var(--tg-safe-area-bottom, 0px)));
-}
-
-.leftWithoutTrace {
-  margin: 0.7rem 0 0;
-  color: var(--muted);
-  font-family: var(--font-display);
-  font-size: 0.84rem;
-  font-style: italic;
-  letter-spacing: 0.02em;
-  line-height: 1.5;
-  text-align: center;
 }
 
 /* --- Chronicles dialog -------------------------------------------------- */
@@ -2076,9 +1460,18 @@
   color: var(--ink);
   color-scheme: light;
   background:
-    radial-gradient(ellipse 46% 30% at 50% 0%, rgba(125, 94, 44, 0.12) 0%, rgba(125, 94, 44, 0) 74%),
+    radial-gradient(
+      ellipse 46% 30% at 50% 0%,
+      rgba(125, 94, 44, 0.12) 0%,
+      rgba(125, 94, 44, 0) 74%
+    ),
     linear-gradient(180deg, var(--canvas) 0%, var(--canvas-deep) 100%);
-  font-family: var(--font-inter), system-ui, -apple-system, 'Segoe UI', Roboto,
+  font-family:
+    var(--font-inter),
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    Roboto,
     sans-serif;
 }
 
@@ -2179,7 +1572,9 @@
   font-family: var(--font-cormorant), 'Cormorant Garamond', Georgia, serif;
   font-size: 1.1rem;
   font-weight: 600;
-  transition: border-color 180ms ease, background-color 180ms ease;
+  transition:
+    border-color 180ms ease,
+    background-color 180ms ease;
 }
 
 .supportPreset:hover,
@@ -2239,217 +1634,9 @@
   text-transform: uppercase;
 }
 
-/* --- Tablet / phone / Telegram ----------------------------------------- */
-
-@media (max-width: 1023px) {
-  .stage {
-    height: auto;
-    min-height: 100dvh;
-    overflow-x: hidden;
-    overflow-y: visible;
-  }
-
-  .layout {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-template-areas:
-      'topbar topbar'
-      'hero hero'
-      'left right'
-      'rituals rituals'
-      'support support'
-      'home home'
-      'traces traces'
-      'chambers chambers'
-      'footer footer';
-    width: 100%;
-    max-width: 44rem;
-    height: auto;
-    padding: 0 clamp(1rem, 4vw, 1.75rem) 2.25rem;
-  }
-
-  .center {
-    display: contents;
-  }
-
-  .main {
-    display: contents;
-  }
-
-  .topbar {
-    grid-area: topbar;
-    position: relative;
-    min-height: 3.25rem;
-    background: transparent;
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-  }
-
-  .hero {
-    grid-area: hero;
-    padding-top: 0.8rem;
-  }
-
-  .altarNiche {
-    height: clamp(14rem, 31vh, 18rem);
-  }
-
-  .rail {
-    position: relative;
-    top: auto;
-    height: auto;
-    min-height: 0;
-    padding: 0.35rem 0 0.6rem;
-  }
-
-  .railLeft {
-    grid-area: left;
-    justify-content: flex-end;
-    padding-right: 0.45rem;
-  }
-
-  .railRight {
-    grid-area: right;
-    justify-content: flex-start;
-    padding-left: 0.45rem;
-  }
-
-  .panel {
-    max-width: min(38vw, 13rem);
-  }
-
-  .panelImage {
-    max-height: 30dvh;
-  }
-
-  .section {
-    max-width: 44rem;
-  }
-
-  .ritualsSection {
-    grid-area: rituals;
-  }
-
-  .supportSection {
-    grid-area: support;
-  }
-
-  .homeHintSection {
-    grid-area: home;
-  }
-
-  .tracesSection {
-    grid-area: traces;
-  }
-
-  .chambersSection {
-    grid-area: chambers;
-  }
-
-  .footer {
-    grid-area: footer;
-    max-width: 44rem;
-  }
-
-  .traceRow {
-    grid-template-columns: 6.7rem minmax(0, 1fr) auto;
-  }
-}
+/* --- Daylight support route on small screens ---------------------------- */
 
 @media (max-width: 639px) {
-  .layout {
-    padding-right: max(0.9rem, env(safe-area-inset-right), var(--tg-safe-area-right, 0px));
-    padding-left: max(0.9rem, env(safe-area-inset-left), var(--tg-safe-area-left, 0px));
-  }
-
-  .altarNiche {
-    height: clamp(14rem, 36vh, 17rem);
-  }
-
-  .heartStage {
-    width: min(62%, 230px);
-  }
-
-  .vigilRing {
-    inset: -9%;
-  }
-
-  .inscriptionCta {
-    margin-top: 0.8rem;
-  }
-
-  .pierrotCta {
-    font-size: 10px;
-    letter-spacing: 0.22em;
-  }
-
-  .title {
-    font-size: clamp(2.65rem, 13vw, 3.8rem);
-  }
-
-  .ritualGrid {
-    grid-template-columns: 1fr;
-  }
-
-  .ritualCard {
-    min-height: 9.5rem;
-  }
-
-  .sectionHeading {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: 0.3rem;
-  }
-
-  .sectionNote {
-    text-align: left;
-  }
-
-  .sectionMark {
-    display: none;
-  }
-
-  .tracesActions {
-    width: 100%;
-    justify-content: flex-start;
-  }
-
-  .chamberGrid {
-    grid-template-columns: 1fr;
-  }
-
-  .traceRow {
-    grid-template-columns: minmax(0, 1fr) auto;
-    row-gap: 0.15rem;
-    padding: 0.55rem 0;
-  }
-
-  .traceIdentity {
-    grid-column: 1;
-  }
-
-  .traceTime {
-    grid-column: 2;
-    grid-row: 1;
-  }
-
-  .traceBody {
-    grid-column: 1 / -1;
-    flex-wrap: wrap;
-    overflow: visible;
-    white-space: normal;
-  }
-
-  .traceText {
-    overflow: visible;
-    text-overflow: clip;
-    white-space: normal;
-  }
-
-  .traceAuthor {
-    white-space: normal;
-  }
-
   .supportPresets {
     gap: 0.4rem;
   }
@@ -2461,69 +1648,6 @@
   .supportSubmit {
     width: 100%;
   }
-
-  .footer {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-}
-
-/* --- Desktop chamber wall ---------------------------------------------- */
-
-@media (min-width: 1024px) {
-  /*
-   * Keep the first ritual row inside the 900px desktop fold. The altar loses
-   * only vertical air, not its tap target or the ring, so the heart still
-   * reads as the centre of the composition.
-   */
-  .hero {
-    padding-top: clamp(0.6rem, 2vh, 1.2rem);
-    padding-bottom: clamp(1.1rem, 2.6vh, 1.9rem);
-  }
-
-  .heartStage {
-    width: min(42%, clamp(12rem, 23vh, 14.375rem));
-    margin-top: 0;
-    margin-bottom: clamp(0.45rem, 1.4vh, 0.8rem);
-  }
-
-  /*
-   * The shelf is the heart's seat. At the compact desktop height it must sit
-   * under the medallion and above the Vigil caption, not cross the text.
-   */
-  .altarShelf {
-    bottom: 25%;
-    height: 1.7rem;
-  }
-
-  .eyebrow {
-    margin-top: clamp(0.85rem, 1.9vh, 1.3rem);
-  }
-
-  .inscriptionCta {
-    margin-top: clamp(0.55rem, 1.4vh, 0.85rem);
-  }
-
-  .ritualGrid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 0.55rem;
-  }
-
-  .ritualCard {
-    min-height: clamp(10.5rem, 20vh, 12.5rem);
-    padding: 1.4rem 0.55rem 1.05rem;
-  }
-
-  .ritualLabel {
-    font-size: 1.02rem;
-    line-height: 1.15;
-  }
-
-  .ritualHint {
-    font-size: 7px;
-    letter-spacing: 0.12em;
-    line-height: 1.35;
-  }
 }
 
 /* --- Reduced motion ----------------------------------------------------- */
@@ -2533,25 +1657,1750 @@
     animation: none;
   }
 
-  .ritualLight {
-    animation: none;
-    opacity: 0.52;
-  }
-
-  /* Light and border still acknowledge focus; nothing travels or rotates. */
-  .ritualCard:hover .ritualVault,
-  .ritualCard:focus-visible .ritualVault,
-  .ritualCard:hover .ritualIcon,
-  .ritualCard:focus-visible .ritualIcon {
-    transform: none;
-  }
-
   .stage *,
   .stage *::before,
   .stage *::after,
   .supportStage *,
   .supportStage *::before,
   .supportStage *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* ======================================================================
+   NIGHT CHAPEL ALTAR
+   ----------------------------------------------------------------------
+   The Sanctuary home is a night chapel: one warm altar floating in a deep
+   violet field, two supplied stained-glass windows, and a normal document
+   scroll at every size. The support route keeps its daylight `tokens`; the
+   night palette is scoped to the home stage so the rest of the Temple tree
+   is untouched.
+   ====================================================================== */
+
+:global(html:has([data-temple-theme='dark'])) {
+  color-scheme: dark;
+}
+
+:global(body:has([data-temple-theme='dark'])) {
+  background-color: #080817 !important;
+  background-image: radial-gradient(
+    ellipse 52% 640px at 50% 300px,
+    #3a1530 0%,
+    #161236 55%,
+    #080817 100%
+  ) !important;
+  background-attachment: fixed !important;
+}
+
+.stage {
+  --ink: #f1e9d8;
+  --muted: #c1bbd8;
+  --faint: #b2adcc;
+  --line: rgba(226, 197, 139, 0.18);
+  --line-strong: rgba(226, 197, 139, 0.36);
+  --card: rgba(255, 255, 255, 0.035);
+  --gold: #e2c58b;
+  --gold-soft: rgba(226, 197, 139, 0.26);
+  --coral: #ff9d8a;
+  --coral-soft: #ffb3a4;
+  --focus: #ffd58a;
+  --danger: #ffb3a4;
+
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  height: auto;
+  min-height: 100dvh;
+  overflow-x: clip;
+  overflow-y: visible;
+  color: var(--ink);
+  color-scheme: dark;
+  background: radial-gradient(
+    ellipse 52% 640px at 50% 300px,
+    #3a1530 0%,
+    #161236 55%,
+    #080817 100%
+  );
+  font-family:
+    var(--font-inter),
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    Roboto,
+    sans-serif;
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+.stage::before {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  background-image:
+    radial-gradient(rgba(255, 255, 255, 0.08) 0.6px, transparent 0.7px),
+    radial-gradient(rgba(226, 197, 139, 0.05) 0.5px, transparent 0.6px);
+  background-position:
+    0 0,
+    3px 4px;
+  background-size:
+    7px 7px,
+    11px 11px;
+  content: '';
+  opacity: 0.28;
+  pointer-events: none;
+}
+
+.stage::after {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  background:
+    radial-gradient(
+      ellipse 70% 46% at 50% 0%,
+      rgba(255, 157, 138, 0.09) 0%,
+      rgba(255, 157, 138, 0) 70%
+    ),
+    radial-gradient(ellipse 100% 70% at 50% 112%, rgba(8, 8, 23, 0.88) 0%, rgba(8, 8, 23, 0) 70%);
+  content: '';
+  pointer-events: none;
+}
+
+.stage a,
+.stage button {
+  color: inherit;
+}
+
+.stage a:focus-visible,
+.stage button:focus-visible,
+.stage input:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+.page {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 1400px;
+  margin: 0 auto;
+  padding: max(0.75rem, env(safe-area-inset-top), var(--tg-safe-area-top, 0px))
+    clamp(1rem, 2.2vw, 2rem) max(3rem, env(safe-area-inset-bottom), var(--tg-safe-area-bottom, 0px));
+}
+
+/* --- Header ------------------------------------------------------------ */
+
+.header {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 1rem;
+  min-height: 4.5rem;
+  padding: 0.65rem 0;
+  background: linear-gradient(
+    180deg,
+    rgba(8, 8, 23, 0.94) 0%,
+    rgba(8, 8, 23, 0.72) 68%,
+    rgba(8, 8, 23, 0) 100%
+  );
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+
+.navGhost {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  justify-self: start;
+  min-height: 44px;
+  padding: 0 1rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.02);
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  line-height: 1;
+  text-transform: uppercase;
+  transition:
+    color 180ms ease,
+    border-color 180ms ease;
+}
+
+.navGhost:hover,
+.navGhost:focus-visible {
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+
+.brandMark {
+  justify-self: center;
+  color: var(--gold);
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-style: italic;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+}
+
+.identityBadge {
+  justify-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 36px;
+  padding: 0.3rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 13px;
+  letter-spacing: 0.08em;
+}
+
+.headerTools {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.6rem;
+  min-width: 0;
+}
+
+/* The shared switcher ships daylight Tailwind colours; scope it to the night
+   header without changing the component used by every Temple route. */
+.headerTools :global([data-testid='temple-language-switcher']) {
+  border-color: var(--line) !important;
+  background: rgba(255, 255, 255, 0.04) !important;
+  box-shadow: none !important;
+}
+
+.headerTools :global([data-testid='temple-language-switcher'] a) {
+  min-height: 36px;
+  display: inline-flex;
+  align-items: center;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.headerTools :global([data-testid='temple-language-switcher'] a[aria-current='page']) {
+  background: var(--gold);
+  color: #241226;
+}
+
+.soundWrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 44px;
+  padding: 0 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.02);
+  color: var(--muted);
+  font-size: 13px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.soundButton {
+  min-height: 44px;
+  padding: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.soundButton:hover,
+.soundButton:focus-visible {
+  color: var(--ink);
+}
+
+.soundIcon {
+  color: var(--gold);
+}
+
+.soundTrack {
+  color: var(--faint);
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-style: italic;
+  letter-spacing: 0.02em;
+  text-transform: none;
+}
+
+/* --- Hero triptych ------------------------------------------------------ */
+
+.main {
+  min-width: 0;
+}
+
+.hero {
+  position: relative;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: clamp(1.5rem, 4vw, 3rem) 0 clamp(3rem, 6vw, 5rem);
+}
+
+.triptych {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(23rem, 28.75rem) minmax(0, 1fr);
+  align-items: start;
+  gap: clamp(0.75rem, 1.4vw, 1.25rem);
+}
+
+.window {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1.1rem;
+  width: 100%;
+  max-width: 418px;
+  margin: 0;
+  padding: 0;
+}
+
+.windowLeft {
+  justify-self: end;
+}
+
+.windowRight {
+  justify-self: start;
+}
+
+.windowFrame {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 418 / 560;
+  overflow: hidden;
+  border-radius: 50% 50% 0.4rem 0.4rem / 24% 24% 0.4rem 0.4rem;
+}
+
+.windowFrameLeft {
+  filter: drop-shadow(0 0 46px rgba(170, 140, 255, 0.5));
+}
+
+.windowFrameRight {
+  filter: drop-shadow(0 0 46px rgba(255, 160, 100, 0.45));
+}
+
+.windowImage {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  object-fit: cover;
+}
+
+.windowFrameLeft .windowImage {
+  -webkit-clip-path: url('#temple-window-arch-left');
+  clip-path: url('#temple-window-arch-left');
+}
+
+.windowFrameRight .windowImage {
+  -webkit-clip-path: url('#temple-window-arch-right');
+  clip-path: url('#temple-window-arch-right');
+}
+
+.windowCaption {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.7rem;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.2em;
+  line-height: 1;
+  text-transform: uppercase;
+}
+
+.windowCaption::before,
+.windowCaption::after {
+  display: block;
+  width: 1.3rem;
+  height: 1px;
+  background: var(--line-strong);
+  content: '';
+}
+
+.altar {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-self: center;
+  width: 100%;
+  max-width: 460px;
+  min-width: 0;
+}
+
+.ripples {
+  position: absolute;
+  z-index: 0;
+  top: -5.5rem;
+  left: 50%;
+  width: min(100%, 36rem);
+  height: 34rem;
+  overflow: hidden;
+  transform: translateX(-50%);
+  clip-path: inset(0 0 17% 0);
+  -webkit-mask-image: radial-gradient(
+    ellipse 58% 54% at 50% 36%,
+    #000 24%,
+    rgba(0, 0, 0, 0.6) 58%,
+    transparent 82%
+  );
+  mask-image: radial-gradient(
+    ellipse 58% 54% at 50% 36%,
+    #000 24%,
+    rgba(0, 0, 0, 0.6) 58%,
+    transparent 82%
+  );
+  pointer-events: none;
+}
+
+.ripple {
+  position: absolute;
+  top: 2rem;
+  left: 50%;
+  width: 21.25rem;
+  height: 21.25rem;
+  margin-left: -10.625rem;
+  overflow: visible;
+  animation: temple-ripple 8s ease-in-out infinite;
+  transform: scale(1.5);
+  transform-origin: 50% 50%;
+}
+
+.ripple path {
+  fill: none;
+  stroke: var(--gold);
+  stroke-width: 0.5;
+  vector-effect: non-scaling-stroke;
+}
+
+@keyframes temple-ripple {
+  0% {
+    opacity: 0;
+    transform: scale(1.5);
+  }
+
+  50% {
+    opacity: 0.5;
+    transform: scale(2.3);
+  }
+
+  100% {
+    opacity: 0;
+    transform: scale(3.1);
+  }
+}
+
+.heartLink {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.65rem;
+  width: 100%;
+  color: inherit;
+  text-align: center;
+}
+
+.heartStage {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: min(340px, 78vw);
+  aspect-ratio: 1;
+  margin-top: 0.35rem;
+}
+
+.heartStage::before {
+  position: absolute;
+  z-index: 4;
+  inset: 0;
+  border: 1px solid rgba(226, 197, 139, 0.58);
+  border-radius: 50%;
+  box-shadow: 0 0 0 6px rgba(226, 197, 139, 0.04);
+  content: '';
+  pointer-events: none;
+}
+
+.heartStage::after {
+  position: absolute;
+  z-index: 0;
+  inset: -10%;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    rgba(16, 8, 22, 0.62) 0%,
+    rgba(16, 8, 22, 0.3) 58%,
+    rgba(16, 8, 22, 0) 78%
+  );
+  content: '';
+  pointer-events: none;
+}
+
+.heartRedGlow {
+  position: absolute;
+  z-index: 1;
+  inset: 2%;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle at 50% 50%,
+    rgba(255, 74, 92, 0.8) 0%,
+    rgba(200, 32, 43, 0.38) 48%,
+    rgba(200, 32, 43, 0) 72%
+  );
+  filter: blur(24px);
+  pointer-events: none;
+  transition:
+    opacity 600ms ease,
+    filter 600ms ease;
+}
+
+.heartPulse {
+  --vigil-glow-alpha: 0;
+  --vigil-glow-blur: 90px;
+  --vigil-glow-spread: 10px;
+
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle at 50% 38%,
+    rgba(46, 18, 45, 0.3) 0%,
+    rgba(22, 10, 28, 0.5) 62%,
+    rgba(10, 6, 18, 0.68) 100%
+  );
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 0 var(--vigil-glow-blur, 90px) var(--vigil-glow-spread, 10px)
+      rgba(200, 32, 43, var(--vigil-glow-alpha, 0));
+  transform-origin: 50% 54%;
+  animation: temple-heart-breathe 3s ease-in-out infinite;
+  will-change: transform;
+}
+
+.heartPulse::after {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle at 50% 50%,
+    rgba(12, 7, 20, 0) 0%,
+    rgba(12, 7, 20, 0) 46%,
+    rgba(12, 7, 20, 0.2) 72%,
+    rgba(12, 7, 20, 0.42) 100%
+  );
+  content: '';
+  pointer-events: none;
+}
+
+.heartImage {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border: 0;
+  background: transparent;
+  transform-origin: 50% 54%;
+  transition:
+    filter 600ms ease,
+    transform 600ms ease;
+}
+
+@keyframes temple-heart-breathe {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+
+  50% {
+    transform: scale(1.02);
+  }
+}
+
+.heartLink:hover .heartPulse,
+.heartLink:focus .heartPulse,
+.heartLink:focus-visible .heartPulse {
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 0 calc(var(--vigil-glow-blur, 90px) + 16px) calc(var(--vigil-glow-spread, 10px) + 6px)
+      rgba(200, 32, 43, var(--vigil-glow-alpha, 0));
+}
+
+.vigilRing {
+  position: absolute;
+  z-index: 5;
+  inset: -7.5%;
+  width: auto;
+  height: auto;
+  overflow: visible;
+  opacity: 0.95;
+  pointer-events: none;
+  transition: opacity 600ms ease;
+}
+
+.vigilRingTrack,
+.vigilRingArc {
+  fill: none;
+  stroke-width: 0.9;
+}
+
+.vigilRingTrack {
+  stroke: rgba(226, 197, 139, 0.16);
+}
+
+.vigilRingArc {
+  stroke: var(--gold);
+  stroke-linecap: round;
+  filter: drop-shadow(0 0 5px rgba(226, 197, 139, 0.4));
+  transition: stroke-dashoffset 600ms linear;
+}
+
+.vigilRing[data-vigil-ring-state='unknown'] {
+  opacity: 0.35;
+}
+
+.vigilRing[data-vigil-ring-state='unknown'] .vigilRingArc {
+  stroke: transparent;
+}
+
+.vigilRing[data-vigil-ring-state='extinguished'] {
+  opacity: 0.55;
+}
+
+.vigilRing[data-vigil-ring-state='extinguished'] .vigilRingArc {
+  stroke: rgba(226, 197, 139, 0.24);
+}
+
+.heartCaption {
+  color: var(--gold);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.2em;
+  line-height: 1.5;
+  text-transform: uppercase;
+}
+
+.heartInstruction {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  color: var(--muted);
+  font-size: 13px;
+  letter-spacing: 0.14em;
+  line-height: 1.5;
+  text-transform: uppercase;
+}
+
+.vigilProblem {
+  max-width: 22rem;
+  color: var(--coral-soft);
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  line-height: 1.5;
+  text-transform: uppercase;
+}
+
+.heroCopy {
+  position: relative;
+  z-index: 3;
+  width: 100%;
+  margin-top: 1.5rem;
+  text-align: center;
+}
+
+.eyebrow {
+  margin: 0 0 0.75rem;
+  color: var(--gold);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.2em;
+  line-height: 1.4;
+  text-transform: uppercase;
+}
+
+.title {
+  margin: 0;
+  color: #fbf1de;
+  font-family: var(--font-display);
+  font-size: clamp(3rem, 4.6vw, 4rem);
+  font-weight: 300;
+  letter-spacing: -0.02em;
+  line-height: 1;
+}
+
+.titleAccent {
+  color: var(--coral-soft);
+  font-style: italic;
+}
+
+.lede {
+  max-width: 30rem;
+  margin: 1.1rem auto 0;
+  color: var(--muted);
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-style: italic;
+  font-weight: 400;
+  letter-spacing: 0.005em;
+  line-height: 1.45;
+}
+
+.primaryCta {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: min(100%, 24rem);
+  min-height: 56px;
+  margin: 1.65rem auto 0;
+  padding: 0.75rem 1.5rem;
+  border: 1px solid rgba(255, 179, 164, 0.72);
+  border-radius: 999px;
+  background: linear-gradient(180deg, var(--coral-soft) 0%, var(--coral) 100%);
+  color: #2a0f1c;
+  font-family: var(--font-inter), system-ui, sans-serif;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  line-height: 1.35;
+  text-align: center;
+  text-transform: uppercase;
+  box-shadow: 0 16px 38px -18px rgba(255, 120, 100, 0.72);
+  transition:
+    background-color 180ms ease,
+    border-color 180ms ease,
+    box-shadow 180ms ease;
+}
+
+.primaryCta:hover,
+.primaryCta:focus-visible {
+  background: linear-gradient(180deg, #ffc6b8 0%, #ffae9c 100%);
+  box-shadow: 0 18px 44px -16px rgba(255, 140, 118, 0.8);
+}
+
+.heroStatus {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin-top: 1.25rem;
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1.55;
+}
+
+.statusLine {
+  margin: 0;
+}
+
+/* --- Shared section frame ---------------------------------------------- */
+
+.section {
+  width: 100%;
+  max-width: 1336px;
+  margin: 0 auto;
+  padding: clamp(2.75rem, 6vw, 5rem) 0;
+  border-top: 1px solid var(--line);
+}
+
+.sectionHead {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1.5rem;
+  margin-bottom: clamp(1.5rem, 3vw, 2.25rem);
+}
+
+.sectionEyebrow {
+  margin: 0 0 0.65rem;
+  color: var(--gold);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.2em;
+  line-height: 1.4;
+  text-transform: uppercase;
+}
+
+.sectionTitle {
+  margin: 0;
+  color: #fbf1de;
+  font-family: var(--font-display);
+  font-size: clamp(2.2rem, 3.6vw, 3.15rem);
+  font-weight: 300;
+  letter-spacing: -0.02em;
+  line-height: 1.05;
+}
+
+.sectionNote {
+  max-width: 36rem;
+  margin: 0.7rem 0 0;
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1.6;
+}
+
+/* --- Four arch doors ---------------------------------------------------- */
+
+.ritualGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: clamp(0.9rem, 1.4vw, 1.35rem);
+}
+
+.ritualCard {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.8rem;
+  min-height: 410px;
+  padding: 2.1rem 1.1rem 1.5rem;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--accent) 44%, transparent);
+  border-radius: var(--door-radius, 50% 50% 16px 16px / 34% 34% 16px 16px);
+  background:
+    radial-gradient(
+      ellipse 90% 48% at 50% 0%,
+      color-mix(in srgb, var(--accent) 22%, transparent) 0%,
+      transparent 72%
+    ),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.035) 0%, rgba(255, 255, 255, 0.012) 100%);
+  color: var(--ink);
+  text-align: center;
+  transition: 0.25s;
+}
+
+.ritualCard::before {
+  position: absolute;
+  inset: 0.65rem;
+  border: 1px solid color-mix(in srgb, var(--accent) 20%, transparent);
+  border-radius: inherit;
+  content: '';
+  pointer-events: none;
+}
+
+.ritualCard:hover,
+.ritualCard:focus-visible {
+  border-color: var(--c);
+  background:
+    radial-gradient(
+      ellipse 100% 54% at 50% 0%,
+      color-mix(in srgb, var(--accent) 30%, transparent) 0%,
+      transparent 74%
+    ),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.055) 0%, rgba(255, 255, 255, 0.018) 100%);
+  box-shadow: 0 14px 34px -14px var(--c);
+  transform: translateY(-3px);
+}
+
+.ritualNumeral {
+  position: absolute;
+  top: 1.5rem;
+  left: 1.5rem;
+  color: color-mix(in srgb, var(--accent) 82%, white);
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  line-height: 1;
+}
+
+.ritualIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 72px;
+  height: 72px;
+  margin-bottom: 0.2rem;
+  border: 1px solid color-mix(in srgb, var(--accent) 64%, transparent);
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--accent) 30%, transparent) 0%,
+    rgba(255, 255, 255, 0.02) 68%
+  );
+  color: color-mix(in srgb, var(--accent) 88%, white);
+  box-shadow: 0 0 30px -12px var(--accent);
+}
+
+.ritualIcon svg {
+  width: 30px;
+  height: 30px;
+}
+
+.ritualName {
+  color: #fbf1de;
+  font-family: var(--font-display);
+  font-size: 36px;
+  font-weight: 300;
+  letter-spacing: -0.01em;
+  line-height: 1;
+}
+
+.ritualDesc {
+  max-width: 15rem;
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.ritualEnter {
+  margin-top: auto;
+  padding-top: 0.75rem;
+  color: var(--gold);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  line-height: 1.4;
+  text-transform: uppercase;
+}
+
+/* --- Candles ------------------------------------------------------------ */
+
+.candlesSection .sectionHead {
+  align-items: flex-start;
+}
+
+.candleSupport {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 44px;
+  padding: 0 1.1rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  color: var(--gold);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  line-height: 1.3;
+  text-transform: uppercase;
+  transition:
+    color 180ms ease,
+    border-color 180ms ease;
+}
+
+.candleSupport:hover,
+.candleSupport:focus-visible {
+  border-color: var(--gold);
+  color: var(--ink);
+}
+
+.candleRow {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: end;
+  gap: clamp(1rem, 3vw, 2.5rem);
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 0.5rem 0 1.5rem;
+}
+
+.candle {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 1.15rem;
+  min-width: 0;
+}
+
+.candleAltar {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  min-height: 190px;
+}
+
+.candleFlame {
+  width: 16px;
+  height: 30px;
+  border-radius: 50% 50% 50% 50% / 64% 64% 36% 36%;
+  background: linear-gradient(180deg, #fff3c8 0%, #f0a040 100%);
+  box-shadow: 0 0 30px 9px rgba(240, 160, 64, 0.5);
+  animation: candle-sway 6s ease-in-out infinite;
+  transform-origin: 50% 100%;
+}
+
+.candle:nth-child(2) .candleFlame {
+  width: 18px;
+  height: 34px;
+  box-shadow: 0 0 34px 11px rgba(240, 160, 64, 0.54);
+  animation-delay: -2s;
+}
+
+.candle:nth-child(3) .candleFlame {
+  width: 22px;
+  height: 40px;
+  box-shadow: 0 0 42px 15px rgba(240, 160, 64, 0.58);
+  animation-delay: -4s;
+}
+
+@keyframes candle-sway {
+  0%,
+  100% {
+    transform: translateX(-1px);
+  }
+
+  50% {
+    transform: translateX(1px);
+  }
+}
+
+.candleBody {
+  width: 20px;
+  height: 60px;
+  margin-top: 0.35rem;
+  border-radius: 2px 2px 0 0;
+  background: linear-gradient(90deg, #cbbb9a 0%, #f0e4c8 50%, #cbbb9a 100%);
+}
+
+.candle:nth-child(2) .candleBody {
+  width: 24px;
+  height: 100px;
+}
+
+.candle:nth-child(3) .candleBody {
+  width: 30px;
+  height: 140px;
+}
+
+.candleAmount {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 5.5rem;
+  min-height: 44px;
+  padding: 0.55rem 1.1rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--gold);
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  transition:
+    background-color 180ms ease,
+    border-color 180ms ease,
+    color 180ms ease;
+}
+
+.candleAmount:hover,
+.candleAmount:focus-visible {
+  border-color: var(--gold);
+  background: rgba(226, 197, 139, 0.12);
+  color: var(--ink);
+}
+
+.candleAmount:disabled {
+  cursor: wait;
+  opacity: 0.55;
+}
+
+.candleError {
+  max-width: 34rem;
+  margin: 0 auto;
+  color: var(--coral-soft);
+  font-size: 13px;
+  letter-spacing: 0.06em;
+  line-height: 1.6;
+  text-align: center;
+}
+
+.checkoutNote {
+  max-width: 36rem;
+  margin: 0 auto;
+  color: var(--muted);
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  line-height: 1.65;
+  text-align: center;
+}
+
+.leftWithoutTrace {
+  margin: 1rem auto 0;
+  color: var(--muted);
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-style: italic;
+  letter-spacing: 0.02em;
+  line-height: 1.5;
+  text-align: center;
+}
+
+/* --- Chronicle ---------------------------------------------------------- */
+
+.heartbeat {
+  display: block;
+  width: 100%;
+  height: 28px;
+  margin: -0.35rem 0 1.1rem;
+  overflow: visible;
+}
+
+.heartbeat path {
+  fill: none;
+  stroke: rgba(226, 197, 139, 0.46);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.tracePanel {
+  min-width: 0;
+}
+
+.traceFeed {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.traceItem {
+  display: grid;
+  grid-template-columns: 12px 9.5rem minmax(0, 1fr) auto;
+  grid-template-areas: 'dot type text time';
+  align-items: start;
+  column-gap: 1rem;
+  padding: 1.05rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.traceItem:last-child {
+  border-bottom: 0;
+}
+
+.traceDot {
+  grid-area: dot;
+  width: 7px;
+  height: 7px;
+  margin-top: 0.55rem;
+  border-radius: 50%;
+  background: var(--accent, var(--gold));
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent, var(--gold)) 16%, transparent);
+}
+
+.traceType {
+  grid-area: type;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  line-height: 1.6;
+  text-transform: uppercase;
+}
+
+.traceIcon {
+  flex: 0 0 auto;
+  color: var(--accent, var(--gold));
+}
+
+.traceText {
+  grid-area: text;
+  min-width: 0;
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: 19px;
+  line-height: 1.45;
+}
+
+.traceAuthor {
+  color: var(--muted);
+  font-family: var(--font-inter), system-ui, sans-serif;
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.traceTime {
+  grid-area: time;
+  color: var(--faint);
+  font-size: 13px;
+  letter-spacing: 0.06em;
+  line-height: 1.6;
+  text-align: right;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.traceNotice {
+  margin: 0 0 0.75rem;
+  color: var(--muted);
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  line-height: 1.55;
+}
+
+.traceEmpty {
+  margin: 0;
+  padding: 1.5rem 0;
+  color: var(--muted);
+  font-size: 15px;
+  letter-spacing: 0.08em;
+  line-height: 1.6;
+  text-align: center;
+}
+
+.tracesActions {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.6rem;
+}
+
+.ghostButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  min-height: 44px;
+  padding: 0.5rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  line-height: 1.3;
+  text-transform: uppercase;
+  transition:
+    color 180ms ease,
+    border-color 180ms ease;
+}
+
+.ghostButton:hover,
+.ghostButton:focus-visible {
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+
+.chroniclesLink {
+  border-color: var(--line-strong);
+  color: var(--gold);
+}
+
+.chroniclesLink:hover,
+.chroniclesLink:focus-visible {
+  border-color: var(--gold);
+  color: var(--ink);
+}
+
+.chroniclesArrow {
+  margin-left: 0.25rem;
+  font-size: 15px;
+  line-height: 1;
+  transition: transform 180ms ease;
+}
+
+.chroniclesLink:hover .chroniclesArrow,
+.chroniclesLink:focus-visible .chroniclesArrow {
+  transform: translateX(2px);
+}
+
+/* --- Pierrot band ------------------------------------------------------- */
+
+.pierrotBand {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.5rem;
+  margin: clamp(2.75rem, 6vw, 5rem) 0 0;
+  padding: clamp(1.5rem, 3.5vw, 2.75rem);
+  border: 1px solid var(--line);
+  border-radius: 1.75rem;
+  background:
+    radial-gradient(
+      ellipse 60% 130% at 0% 50%,
+      rgba(255, 157, 138, 0.12) 0%,
+      rgba(255, 157, 138, 0) 70%
+    ),
+    rgba(255, 255, 255, 0.025);
+}
+
+.pierrotQuestion {
+  max-width: 38rem;
+  margin: 0;
+  color: #fbf1de;
+  font-family: var(--font-display);
+  font-size: clamp(1.7rem, 2.8vw, 2.4rem);
+  font-weight: 300;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+}
+
+.pierrotCta {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 0.55rem;
+  min-height: 44px;
+  padding: 0.7rem 1.25rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--gold);
+  font-family: var(--font-inter), system-ui, sans-serif;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  line-height: 1.3;
+  text-transform: uppercase;
+  transition:
+    color 180ms ease,
+    border-color 180ms ease;
+}
+
+.pierrotCta:hover,
+.pierrotCta:focus-visible {
+  border-color: var(--gold);
+  color: var(--ink);
+}
+
+.pierrotMark {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--coral-soft);
+  box-shadow: 0 0 0 4px rgba(255, 179, 164, 0.14);
+}
+
+.pierrotArrow {
+  font-size: 15px;
+  line-height: 1;
+  transition: transform 180ms ease;
+}
+
+.pierrotCta:hover .pierrotArrow,
+.pierrotCta:focus-visible .pierrotArrow {
+  transform: translateX(2px);
+}
+
+/* --- Footer ------------------------------------------------------------- */
+
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1.5rem;
+  width: 100%;
+  margin-top: clamp(2rem, 4vw, 3rem);
+  padding: 1.4rem 0 0;
+  border-top: 1px solid var(--line);
+}
+
+.footerMark {
+  margin: 0;
+  color: var(--gold);
+  font-size: 13px;
+  letter-spacing: 0.18em;
+  line-height: 1.5;
+  text-transform: uppercase;
+}
+
+.footerNote {
+  margin: 0;
+  color: var(--faint);
+  font-size: 13px;
+  letter-spacing: 0.04em;
+  line-height: 1.5;
+}
+
+/* Keep Telegram's floating navigation clear of the footer. */
+:global(body.telegram-app) .page {
+  padding-bottom: calc(6rem + max(env(safe-area-inset-bottom), var(--tg-safe-area-bottom, 0px)));
+}
+
+/* The optional home-screen offer arrives with daylight Tailwind colours. */
+.homeHintSection {
+  width: 100%;
+  max-width: 52rem;
+  margin: clamp(1.5rem, 3vw, 2.25rem) auto 0;
+}
+
+.homeHintSection > div {
+  border-color: var(--line) !important;
+  background: rgba(255, 255, 255, 0.035) !important;
+  color: var(--muted);
+}
+
+.homeHintSection p {
+  font-size: 13px !important;
+  letter-spacing: 0.08em;
+}
+
+.homeHintSection button {
+  font-size: 13px !important;
+  letter-spacing: 0.1em;
+  color: var(--muted);
+}
+
+/* --- Night chapel responsive -------------------------------------------- */
+
+@media (max-width: 1023px) {
+  .stage {
+    height: auto;
+    min-height: 100dvh;
+    overflow-x: clip;
+    overflow-y: visible;
+  }
+
+  .page {
+    padding-right: max(1rem, env(safe-area-inset-right), var(--tg-safe-area-right, 0px));
+    padding-left: max(1rem, env(safe-area-inset-left), var(--tg-safe-area-left, 0px));
+  }
+
+  .header {
+    position: relative;
+    grid-template-columns: auto 1fr auto;
+    min-height: 4rem;
+    background: transparent;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  .brandMark {
+    display: none;
+  }
+
+  .headerTools {
+    grid-column: 3;
+  }
+
+  .soundTrack {
+    display: none;
+  }
+
+  .triptych {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-areas:
+      'altar altar'
+      'left right';
+    gap: 1.75rem 1rem;
+    max-width: 36rem;
+    margin: 0 auto;
+  }
+
+  .altar {
+    grid-area: altar;
+    max-width: 34rem;
+  }
+
+  .window {
+    width: 168px;
+    max-width: 100%;
+  }
+
+  .windowLeft {
+    grid-area: left;
+    justify-self: end;
+  }
+
+  .windowRight {
+    grid-area: right;
+    justify-self: start;
+  }
+
+  .hero {
+    padding-top: 0.75rem;
+  }
+
+  .heartStage {
+    width: min(230px, 62vw);
+  }
+
+  .ripples {
+    top: -4.25rem;
+    height: 26rem;
+  }
+
+  .ripple {
+    top: 1.25rem;
+    width: 14.375rem;
+    height: 14.375rem;
+    margin-left: -7.1875rem;
+  }
+
+  .title {
+    font-size: clamp(2.6rem, 9vw, 3.4rem);
+  }
+
+  .lede {
+    max-width: 27rem;
+    font-size: 20px;
+  }
+
+  .primaryCta {
+    width: 100%;
+    max-width: 30rem;
+  }
+
+  .heroStatus {
+    font-size: 15px;
+  }
+
+  .section {
+    padding: 3rem 0;
+  }
+
+  .sectionHead {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 1rem;
+  }
+
+  .ritualGrid {
+    grid-template-columns: 1fr;
+    gap: 0.9rem;
+  }
+
+  .ritualCard {
+    display: grid;
+    grid-template-columns: 72px minmax(0, 1fr);
+    grid-template-areas:
+      'icon name'
+      'icon desc'
+      'icon enter';
+    align-content: center;
+    justify-items: start;
+    column-gap: 1rem;
+    min-height: 0;
+    padding: 1.1rem 3.2rem 1.1rem 1.1rem;
+    border-radius: 70px 14px 14px 70px !important;
+    text-align: left;
+  }
+
+  .ritualCard::before {
+    inset: 0;
+    border-radius: inherit;
+  }
+
+  .ritualNumeral {
+    top: 0.85rem;
+    right: 1.15rem;
+    left: auto;
+  }
+
+  .ritualIcon {
+    grid-area: icon;
+    width: 72px;
+    height: 72px;
+  }
+
+  .ritualName {
+    grid-area: name;
+    align-self: end;
+    font-size: 26px;
+  }
+
+  .ritualDesc {
+    grid-area: desc;
+    max-width: none;
+    align-self: start;
+    font-size: 15px;
+  }
+
+  .ritualEnter {
+    grid-area: enter;
+    margin-top: 0;
+    padding-top: 0.35rem;
+  }
+
+  .candleRow {
+    gap: 1rem;
+  }
+
+  .traceItem {
+    grid-template-columns: 12px minmax(0, 1fr) auto;
+    grid-template-areas:
+      'dot type time'
+      'dot text text';
+    row-gap: 0.35rem;
+    padding: 0.9rem 0;
+  }
+
+  .traceTime {
+    text-align: right;
+  }
+
+  .pierrotBand {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .footer {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
+
+@media (max-width: 639px) {
+  .page {
+    padding-right: max(1rem, env(safe-area-inset-right), var(--tg-safe-area-right, 0px));
+    padding-left: max(1rem, env(safe-area-inset-left), var(--tg-safe-area-left, 0px));
+  }
+
+  .navGhost {
+    padding: 0 0.75rem;
+    letter-spacing: 0.12em;
+  }
+
+  .headerTools {
+    gap: 0.35rem;
+  }
+
+  .headerTools :global([data-testid='temple-language-switcher'] a) {
+    padding-left: 0.45rem;
+    padding-right: 0.45rem;
+  }
+
+  .soundWrap {
+    padding: 0 0.7rem;
+  }
+
+  .soundButton {
+    letter-spacing: 0.08em;
+  }
+
+  .altar {
+    max-width: none;
+  }
+
+  .heroCopy {
+    margin-top: 0.4rem;
+    text-align: left;
+  }
+
+  .eyebrow,
+  .lede,
+  .heroStatus {
+    text-align: left;
+  }
+
+  .title {
+    font-size: clamp(2.5rem, 11vw, 3.2rem);
+  }
+
+  .lede {
+    margin-left: 0;
+    font-size: 19px;
+  }
+
+  .primaryCta {
+    width: 100%;
+  }
+
+  .candleRow {
+    gap: 0.5rem;
+  }
+
+  .candleAltar {
+    min-height: 150px;
+  }
+
+  .candleBody {
+    width: 18px;
+    height: 50px;
+  }
+
+  .candle:nth-child(2) .candleBody {
+    width: 22px;
+    height: 84px;
+  }
+
+  .candle:nth-child(3) .candleBody {
+    width: 26px;
+    height: 118px;
+  }
+
+  .candleFlame {
+    width: 16px;
+    height: 30px;
+  }
+
+  .candle:nth-child(2) .candleFlame {
+    width: 18px;
+    height: 34px;
+  }
+
+  .candle:nth-child(3) .candleFlame {
+    width: 22px;
+    height: 40px;
+  }
+
+  .candleAmount {
+    min-width: 4.6rem;
+    padding: 0.5rem 0.75rem;
+    font-size: 18px;
+  }
+
+  .tracesActions {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .heartbeat {
+    margin-top: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .heartPulse {
+    animation: none;
+  }
+
+  .ripple {
+    animation: none;
+    opacity: 0.12;
+    transform: scale(2);
+  }
+
+  .candleFlame {
+    animation: none;
+  }
+
+  .ritualCard,
+  .primaryCta,
+  .candleAmount,
+  .pierrotCta {
+    transition: none;
+  }
+
+  .stage *,
+  .stage *::before,
+  .stage *::after {
     scroll-behavior: auto !important;
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
