@@ -916,7 +916,7 @@ export default function TempleClient({
           className={styles.center}
           data-testid="temple-center-scroll"
         >
-          <header className={styles.topbar}>
+          <header className={styles.topbar} data-testid="temple-topbar">
             {!isTelegramApp ? (
               <Link
                 href="/heartandangel/world"
@@ -939,12 +939,17 @@ export default function TempleClient({
               <span className={styles.navMark}>Heart &amp; Angel</span>
             )}
 
-            {!isTelegramApp && (
-              <div className="flex items-center gap-2">
-                <TempleLanguageSwitcher />
-                <SoundToggle className={styles.ghostButton} />
-              </div>
-            )}
+            {/*
+             * The language control belongs to the shared header, not to the
+             * browser-only branch: the Telegram Mini App must be able to switch
+             * EN/RU/DE without leaving the Sanctuary or adding a second
+             * navigation row. Sound stays browser-only so the compact Mini App
+             * header keeps its existing composition.
+             */}
+            <div className="flex items-center gap-2">
+              <TempleLanguageSwitcher />
+              {!isTelegramApp && <SoundToggle className={styles.ghostButton} />}
+            </div>
           </header>
 
           <main className={styles.main}>

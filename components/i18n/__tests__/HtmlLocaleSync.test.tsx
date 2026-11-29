@@ -1,6 +1,11 @@
 import React from 'react';
 import { render } from '@testing-library/react';
 import HtmlLocaleSync from '../HtmlLocaleSync';
+import {
+  TEMPLE_LANGUAGES,
+  TEMPLE_ROUTE_KEYS,
+  localizedTemplePath,
+} from '@/lib/i18n/config';
 
 let pathname = '/ru/temple';
 
@@ -28,5 +33,21 @@ describe('HtmlLocaleSync', () => {
     rerender(<HtmlLocaleSync />);
     expect(document.documentElement.lang).toBe('ar');
     expect(document.documentElement.dir).toBe('ltr');
+  });
+
+  it('keeps document.lang correct for every Temple ritual after route changes', () => {
+    const { rerender } = render(<HtmlLocaleSync />);
+
+    for (const route of TEMPLE_ROUTE_KEYS) {
+      for (const language of TEMPLE_LANGUAGES) {
+        pathname = localizedTemplePath(route, language);
+        rerender(<HtmlLocaleSync />);
+
+        expect({ pathname, lang: document.documentElement.lang }).toEqual({
+          pathname,
+          lang: language,
+        });
+      }
+    }
   });
 });
