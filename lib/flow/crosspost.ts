@@ -82,6 +82,11 @@ export type CrosspostPayload = FlowItemInput & {
   imageUrls?: string[] | null;
   youtubeUrl?: string | null;
   description?: string | null;
+  /**
+   * Internal hand-off for the Bluesky adapter. Keeping the resolved content
+   * avoids re-normalizing a payload whose title heading was already removed.
+   */
+  normalizedContent?: FlowContent | null;
 };
 
 export type CrosspostResult = {
@@ -1019,6 +1024,10 @@ export async function crosspostFlowItem(
             lang: content.language,
             description: content.description,
             imageUrls: content.images.map((image) => image.url),
+            // Keep the exact resolved title/titleSource/body relationship.
+            // The serialized fields above are useful to other consumers, but
+            // title heading removal makes them lossy for a second pass.
+            normalizedContent: content,
           }).catch((error) => {
             console.error('[crosspost:bluesky] Publish failed:', error);
             return {
