@@ -263,6 +263,49 @@ describe('Telegram surface handlers', () => {
     expect(content.message_text).not.toContain('Open the private chat to view this answer');
   });
 
+  it('uses the text channel when a rich answer contains inline-incompatible media', async () => {
+    const calls: Array<{ url: string; body: Record<string, unknown> }> = [];
+    const fetchImpl = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      calls.push({ url, body: init?.body ? JSON.parse(String(init.body)) : {} });
+      if (url.includes('/api/pierrot-web')) {
+        return jsonResponse({
+          reply: 'Фотография с подписью.',
+          rich: {
+            version: 1,
+            blocks: [
+              { type: 'text', markdown: 'Фотография с подписью.' },
+              {
+                type: 'gallery',
+                images: [{ src: 'https://example.test/photo.jpg', alt: 'photo' }],
+              },
+            ],
+          },
+          provider: 'deepseek',
+        });
+      }
+      return jsonResponse({ ok: true, result: true });
+    }) as unknown as typeof fetch;
+
+    const result = await handleInlineQueryUpdate(inlineUpdate('Что на фото?\nПокажи ответ'), {
+      siteUrl: 'https://example.test',
+      botUsername: 'PierrotAi_bot',
+      webhookAuthentic: false,
+      fetchImpl,
+    });
+
+    expect(result.outcome).toBe('answered');
+    const telegram = calls.find((call) => call.url.includes('/answerInlineQuery'));
+    const results = telegram?.body.results as Array<{
+      input_message_content: { type: string; message_text?: string; rich_message?: { html?: string } };
+    }>;
+    const content = results[0].input_message_content;
+    expect(content.type).toBe('text');
+    expect(content.message_text).toContain('<blockquote>Что на фото?\nПокажи ответ</blockquote>');
+    expect(content.message_text).toContain('Фотография с подписью.');
+    expect(content.rich_message?.html || '').not.toContain('<img');
+  });
+
   it('logs a sanitized Telegram 400 when the text fallback also fails', async () => {
     const infoSpy = jest.spyOn(console, 'info').mockImplementation(() => {});
     let answerCalls = 0;

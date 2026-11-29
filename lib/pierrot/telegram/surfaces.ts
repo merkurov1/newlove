@@ -58,6 +58,14 @@ export type TelegramSurfaceResult = {
  */
 export const INLINE_BACKEND_TIMEOUT_MS = 6_000;
 export const INLINE_DELIVERY_TIMEOUT_MS = 3_000;
+/**
+ * Hard cap for one inline update, measured from the moment the handler starts.
+ * It guarantees that a slow backend cannot consume the entire query lifetime
+ * and leave no time for answerInlineQuery (or for its text fallback).
+ */
+export const INLINE_TOTAL_BUDGET_MS = 9_000;
+/** Time kept back for the answerInlineQuery request itself. */
+export const INLINE_DELIVERY_RESERVE_MS = 2_500;
 
 const inlineCache = new Map<string, InlineCacheEntry>();
 
@@ -150,6 +158,10 @@ export async function handleInlineQueryUpdate(
   }
 
   const startedAt = Date.now();
+  const deadlineAt = startedAt + INLINE_TOTAL_BUDGET_MS;
+  const remainingMs = (): number => Math.max(0, deadlineAt - Date.now());
+  const deliveryTimeoutMs = (): number =>
+    Math.max(500, Math.min(INLINE_DELIVERY_TIMEOUT_MS, remainingMs() - 50));
   const correlationId = inlineCorrelationId(query.inlineQueryId);
   const ownerVerified = input.webhookAuthentic && isOwnerTelegramUser(query.senderId);
   const normalized = normalizeInlineQuery(query.query);
@@ -179,7 +191,7 @@ export async function handleInlineQueryUpdate(
       cacheTime: answer.cache_time,
       isPersonal: answer.is_personal,
       button: answer.button as unknown as Record<string, unknown> | undefined,
-      timeoutMs: INLINE_DELIVERY_TIMEOUT_MS,
+      timeoutMs: deliveryTimeoutMs(),
       fetchImpl: input.fetchImpl,
     });
 
@@ -315,6 +327,23 @@ export async function handleInlineQueryUpdate(
 
     let assistant: Awaited<ReturnType<typeof requestTelegramAssistantReply>>;
 
+    const backendBudgetMs = remainingMs() - INLINE_DELIVERY_RESERVE_MS;
+    if (backendBudgetMs < 1_000) {
+      // The query id is about to expire. Calling the backend now would only
+      // spend the remaining window and guarantee a telegram_400 on delivery.
+      logSurface({
+        correlationId,
+        kind: 'inline',
+        stage: 'deadline',
+        outcome: 'failure',
+        durationMs: Date.now() - startedAt,
+        errorCode: 'inline_deadline_exceeded',
+        ...diagnostics(),
+      });
+      await send(buildInlineAnswer({ query: normalized, reply: '', error: true }));
+      return { handled: true, kind: 'inline', outcome: 'failed', correlationId };
+    }
+
     const backendStartedAt = Date.now();
 
     try {
@@ -332,8 +361,9 @@ export async function handleInlineQueryUpdate(
         groupContext: false,
         correlationId,
         // Inline query ids expire. A bounded backend wait keeps enough time to
-        // deliver a result (or a usable error) inside Telegram's window.
-        timeoutMs: INLINE_BACKEND_TIMEOUT_MS,
+        // deliver a result (or a usable error) inside Telegram's window, even
+        // after cache/media checks and the webhook hop.
+        timeoutMs: Math.min(INLINE_BACKEND_TIMEOUT_MS, backendBudgetMs),
         fetchImpl: input.fetchImpl,
       });
       backendDurationMs = Date.now() - backendStartedAt;

@@ -42,4 +42,42 @@ describe('Telegram API error diagnostics', () => {
     expect(isInlineQueryExpired(expired)).toBe(true);
     expect(isInlineQueryExpired(validation)).toBe(false);
   });
+
+  it.each([
+    'Bad Request: QUERY_ID_INVALID',
+    'Bad Request: query_id_invalid',
+    'Bad Request: query is too old',
+    'Bad Request: response timeout expired',
+  ])('recognizes an expired query id variant: %s', (description) => {
+    const error = new TelegramApiError({
+      errorCode: 400,
+      description,
+      retryAfter: null,
+      ambiguous: false,
+    });
+    expect(isInlineQueryExpired(error)).toBe(true);
+  });
+
+  it('does not treat a non-400 or ambiguous error as an expired query id', () => {
+    expect(
+      isInlineQueryExpired(
+        new TelegramApiError({
+          errorCode: 500,
+          description: 'Bad Request: query is too old',
+          retryAfter: null,
+          ambiguous: false,
+        })
+      )
+    ).toBe(false);
+    expect(
+      isInlineQueryExpired(
+        new TelegramApiError({
+          errorCode: 400,
+          description: 'Bad Request: query is too old',
+          retryAfter: null,
+          ambiguous: true,
+        })
+      )
+    ).toBe(false);
+  });
 });

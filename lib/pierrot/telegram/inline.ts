@@ -16,6 +16,30 @@ export const INLINE_MAX_RICH_MESSAGE_CHARS = 30_000;
 const MAX_TITLE = 64;
 const MAX_DESCRIPTION = 160;
 
+/**
+ * Inline rich messages may reference only files that were already uploaded to
+ * Telegram. A rich HTML payload with an external image/video/audio block is
+ * rejected by the Bot API, so those answers use the text channel instead of
+ * losing the answer to a 400.
+ */
+const INLINE_RICH_MEDIA_TAG =
+  /<\s*(?:img|video|audio|figure|tg-document|tg-collage|tg-slideshow|tg-map)\b/i;
+
+/**
+ * Telegram rejects invalid UTF-8 (including lone surrogates) and control
+ * characters in inline results. Model output can contain both, so normalize
+ * before any length/entity calculation.
+ */
+export function sanitizeInlineText(value: unknown): string {
+  const text = String(value ?? '');
+  const wellFormed = typeof text.toWellFormed === 'function' ? text.toWellFormed() : text;
+  return wellFormed.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/g, '');
+}
+
+export function isInlineRichHtmlSupported(html: unknown): boolean {
+  return !INLINE_RICH_MEDIA_TAG.test(String(html ?? ''));
+}
+
 export type InlineTextMessageContent = {
   type: 'text';
   message_text: string;
@@ -77,8 +101,7 @@ export type InlineAnswerInput = {
 };
 
 export function normalizeInlineQuery(value: unknown): string {
-  const text = String(value ?? '')
-    .replace(/\u0000/g, '')
+  const text = sanitizeInlineText(value)
     .replace(/\s+/g, ' ')
     .trim();
   // Slice by code point so a long emoji is never cut into an invalid surrogate.
@@ -117,6 +140,9 @@ function plainFallbackFromReply(reply: string): string {
     .replace(/\r\n?/g, '\n')
     .replace(/```[A-Za-z0-9_+-]{0,32}\s*\n?([\s\S]*?)```/g, (_match, code: string) => code.trim())
     .replace(/`([^`\n]+)`/g, '$1')
+    .replace(/!\[([^\]]*)\]\((https?:\/\/[^\s)]+)\)/g, (_match, alt: string, href: string) =>
+      alt ? `${alt} (${href})` : href
+    )
     .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '$1 ($2)')
     .replace(/^\s{0,3}#{1,6}\s+/gm, '')
     .replace(/\*\*(.+?)\*\*/g, '$1')
@@ -153,14 +179,15 @@ function decodeHtmlEntities(value: string): string {
 }
 
 function richHtmlToTextContent(html: string): InlineTextMessageContent {
-  const text = decodeHtmlEntities(
-    String(html || '')
-      .replace(/<br\s*\/?>/gi, '\n')
-      .replace(/<\/(?:p|div|li|h[1-6]|blockquote|tr|pre)>/gi, '\n')
-      .replace(/<li[^>]*>/gi, '• ')
-      .replace(/<[^>]+>/g, '')
+  const text = sanitizeInlineText(
+    decodeHtmlEntities(
+      sanitizeInlineText(html)
+        .replace(/<br\s*\/?>/gi, '\n')
+        .replace(/<\/(?:p|div|li|h[1-6]|blockquote|tr|pre)>/gi, '\n')
+        .replace(/<li[^>]*>/gi, '• ')
+        .replace(/<[^>]+>/g, '')
+    )
   )
-    .replace(/\u0000/g, '')
     .replace(/[ \t]+\n/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
@@ -185,8 +212,7 @@ function escapeHtml(value: unknown): string {
  * query limit. The visible question never comes from generated content.
  */
 function normalizeSourceText(value: unknown): string {
-  const text = String(value ?? '')
-    .replace(/\u0000/g, '')
+  const text = sanitizeInlineText(value)
     .replace(/\r\n?/g, '\n')
     .trim();
   const characters = Array.from(text);
@@ -268,8 +294,11 @@ function richContent(
   html: string | null | undefined,
   sourceText: string | null | undefined
 ): InlineRichMessageContent | null {
-  const value = String(html || '').trim();
+  const value = sanitizeInlineText(html).trim();
   if (!value) return null;
+  // External media is not allowed in an inline rich message. Returning null
+  // makes buildInlineAnswer use the full text fallback instead.
+  if (!isInlineRichHtmlSupported(value)) return null;
 
   const source = normalizeSourceText(sourceText);
   const composed = source ? `${sourceQuoteHtml(source)}\n${value}` : value;
@@ -283,7 +312,7 @@ export function buildInlineAnswer(input: InlineAnswerInput): InlineAnswer {
   // A separate source keeps line breaks; when a caller supplies only the
   // compacted query, it is still a valid question to show.
   const sourceText = input.sourceText === undefined ? input.query : input.sourceText;
-  const reply = String(input.reply || '').trim();
+  const reply = sanitizeInlineText(input.reply).trim();
   const plain = plainFromReply(reply) || reply;
   const title = compact(input.title || 'Pierrot', MAX_TITLE);
   const description = compact(input.description || plain, MAX_DESCRIPTION);

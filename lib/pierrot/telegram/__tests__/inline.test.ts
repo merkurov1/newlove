@@ -6,7 +6,9 @@ import {
   INLINE_MAX_TEXT_MESSAGE_CHARS,
   inlineResultsForTelegram,
   isInlineQueryReady,
+  isInlineRichHtmlSupported,
   normalizeInlineQuery,
+  sanitizeInlineText,
   textOnlyInlineAnswer,
 } from '../inline';
 
@@ -250,5 +252,65 @@ describe('Telegram Inline Mode question context', () => {
     });
 
     expect(richHtmlOf(answer)).toBe('<blockquote>what   is new?</blockquote>\n<p>Answer</p>');
+  });
+
+  it('never sends external media inside an inline rich message', () => {
+    const sourceText = 'Что на фото?\nПокажи подпись.';
+    const reply = 'На фото есть подпись.';
+    const answer = buildInlineAnswer({
+      query: sourceText,
+      sourceText,
+      reply,
+      richHtml: '<p>На фото есть подпись.</p><img src="https://example.test/photo.jpg"/>',
+    });
+
+    expect(isInlineRichHtmlSupported('<p>Answer</p>')).toBe(true);
+    expect(isInlineRichHtmlSupported('<figure><img src="x"/></figure>')).toBe(false);
+    const content = answer.results[0].input_message_content;
+    expect(content.type).toBe('text');
+    if (content.type !== 'text') throw new Error('Expected text content.');
+    expect(content.message_text).toContain(
+      '<blockquote>Что на фото?\nПокажи подпись.</blockquote>'
+    );
+    expect(content.message_text).toContain('На фото есть подпись.');
+  });
+
+  it('keeps the question and as much of a long answer as possible in the rich fallback', () => {
+    const sourceText = 'Длинный вопрос? '.repeat(40);
+    const reply = 'Длинный ответ. '.repeat(400);
+    const answer = buildInlineAnswer({
+      query: sourceText,
+      sourceText,
+      reply,
+      richHtml: `<p>${reply}</p>`,
+    });
+    expect(answer.results[0].input_message_content.type).toBe('rich_message');
+
+    const fallback = textOnlyInlineAnswer(answer);
+    const content = fallback.results[0].input_message_content;
+    expect(content.type).toBe('text');
+    if (content.type !== 'text') throw new Error('Expected text content.');
+    expect(content.message_text.length).toBeLessThanOrEqual(INLINE_MAX_TEXT_MESSAGE_CHARS);
+    expect(content.message_text).toContain('<blockquote>Длинный вопрос?');
+    expect(content.message_text).toContain('Длинный ответ.');
+    expect(content.message_text).toContain('</blockquote>\n\n');
+  });
+
+  it('removes control characters and lone surrogates before building a result', () => {
+    expect(sanitizeInlineText('a\u0000b\u0001c\u0008d')).toBe('abcd');
+    expect(sanitizeInlineText('ok\nnext\tline')).toBe('ok\nnext\tline');
+    expect(sanitizeInlineText('bad\uD800text')).not.toContain('\uD800');
+
+    const answer = buildInlineAnswer({
+      query: 'question \uD800',
+      sourceText: 'question \uD800',
+      reply: 'answer \u0001 with \uD800',
+      richHtml: '<p>answer \u0001 with \uD800</p>',
+    });
+    const html = richHtmlOf(answer);
+    expect(html).not.toContain('\uD800');
+    expect(html).not.toContain('\u0001');
+    expect(html).toContain('question');
+    expect(html).toContain('answer');
   });
 });

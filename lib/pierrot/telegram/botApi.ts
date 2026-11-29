@@ -220,7 +220,13 @@ export function isRichContentRejected(error: unknown): boolean {
 export function isInlineQueryExpired(error: unknown): boolean {
   if (!(error instanceof TelegramApiError)) return false;
   if (error.info.errorCode !== 400 || error.info.ambiguous) return false;
-  return /query is too old|response timeout expired|query id is invalid/i.test(
-    error.info.description
+  const description = error.info.description;
+  return (
+    /query is too old|response timeout expired|query id is invalid|query_id_invalid|bot_response_timeout/i.test(
+      description
+    ) ||
+    // The cloud Bot API sometimes returns the raw TDLib code instead of the
+    // human-readable sentence.
+    /\bQUERY_ID_INVALID\b/i.test(description)
   );
 }
