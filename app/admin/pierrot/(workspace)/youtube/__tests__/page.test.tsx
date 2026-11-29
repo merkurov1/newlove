@@ -15,13 +15,24 @@ jest.mock('@/components/youtube/YouTubeProjectWorkspace', () => ({
 }));
 
 const { default: YouTubeManagementPage } = require('../page') as {
-  default: (props: { searchParams?: Record<string, string> }) => Promise<unknown>;
+  default: (props: { searchParams?: Promise<Record<string, string>> }) => Promise<unknown>;
 };
 
 const PROJECT_SLUGS = ['art-engine', 'unframed', 'pierrot', 'heart-and-angel'];
 
+const PROJECT_NAMES: Record<string, string> = {
+  'art-engine': 'Art Engine',
+  unframed: 'UNFRAMED',
+  pierrot: 'Pierrot',
+  'heart-and-angel': 'Heart &amp; Angel',
+};
+
 async function renderPage(searchParams: Record<string, string> = {}) {
-  return renderToStaticMarkup((await YouTubeManagementPage({ searchParams })) as never);
+  // Next.js 16 passes searchParams as a Promise. Passing a resolved object here
+  // hid the synchronous-access regression, so the test must model the framework.
+  return renderToStaticMarkup(
+    (await YouTubeManagementPage({ searchParams: Promise.resolve(searchParams) })) as never
+  );
 }
 
 describe('Dedicated YouTube project workspace route', () => {
@@ -34,6 +45,19 @@ describe('Dedicated YouTube project workspace route', () => {
 
     expect(html).toContain(`data-project="${slug}"`);
     expect(html).toContain(`/admin/pierrot/youtube?project=${slug}`);
+    // The heading must reflect the resolved query param, not the default.
+    expect(html).toContain(`<h1 class="pw-page-title">${PROJECT_NAMES[slug]}</h1>`);
+    expect(html).toContain(
+      `<a aria-current="page" href="/admin/pierrot/youtube?project=${slug}">`
+    );
+  });
+
+  it('does not mark the default project active while another project is selected', async () => {
+    const html = await renderPage({ project: 'pierrot' });
+
+    expect(html).not.toContain(
+      '<a aria-current="page" href="/admin/pierrot/youtube?project=art-engine">'
+    );
   });
 
   it('keeps every project in the workspace navigation', async () => {

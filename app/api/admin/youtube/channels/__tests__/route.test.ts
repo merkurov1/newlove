@@ -98,6 +98,7 @@ const channels = require('@/lib/youtube/channels') as {
   disconnectOAuthConnection: jest.Mock;
   checkYouTubeMultichannelSchema: jest.Mock;
   listOAuthConnections: jest.Mock;
+  listProjectBindings: jest.Mock;
   loadConnectionAccessToken: jest.Mock;
   replaceConnectionChannels: jest.Mock;
 };
@@ -155,6 +156,59 @@ describe('multi-channel YouTube owner API', () => {
       'UC_unframed',
     ]);
     expect(JSON.stringify(body)).not.toMatch(/token_ciphertext|refresh_token|access_token/i);
+  });
+
+  it('resolves the active binding for the requested project and does not fall back to another project', async () => {
+    channels.listProjectBindings.mockResolvedValueOnce([
+      {
+        id: 'binding-art',
+        projectSlug: 'art-engine',
+        channelRecordId: 'channel-record-1',
+        channelId: 'UC_art',
+        isActive: true,
+      },
+      {
+        id: 'binding-pierrot',
+        projectSlug: 'pierrot',
+        channelRecordId: 'channel-record-2',
+        channelId: 'UC_unframed',
+        isActive: true,
+      },
+    ]);
+
+    const response = await GET(
+      new Request('https://www.merkurov.love/api/admin/youtube/channels?project=pierrot')
+    );
+    const body = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(body.project).toBe('pierrot');
+    expect(body.active.binding.id).toBe('binding-pierrot');
+    expect(body.active.channel.channelId).toBe('UC_unframed');
+    expect(body.activeByProject['art-engine'].binding.id).toBe('binding-art');
+    expect(body.activeByProject.pierrot.binding.id).toBe('binding-pierrot');
+  });
+
+  it('keeps an unbound project unbound even when other projects have active bindings', async () => {
+    channels.listProjectBindings.mockResolvedValueOnce([
+      {
+        id: 'binding-art',
+        projectSlug: 'art-engine',
+        channelRecordId: 'channel-record-1',
+        channelId: 'UC_art',
+        isActive: true,
+      },
+    ]);
+
+    const response = await GET(
+      new Request('https://www.merkurov.love/api/admin/youtube/channels?project=heart-and-angel')
+    );
+    const body = await response.json();
+
+    expect(body.project).toBe('heart-and-angel');
+    expect(body.active).toBeNull();
+    expect(body.activeByProject['art-engine'].binding.id).toBe('binding-art');
+    expect(body.activeByProject['heart-and-angel']).toBeUndefined();
   });
 
   it('reports missing OAuth env names without exposing any value', async () => {

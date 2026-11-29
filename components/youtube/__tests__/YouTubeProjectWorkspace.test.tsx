@@ -563,6 +563,15 @@ describe('YouTube project switching uses the project binding', () => {
     expect(screen.getByLabelText('Канал')).toHaveValue('channel-unframed');
     expect(screen.getAllByText('unframed@example.com').length).toBeGreaterThan(0);
 
+    // Pierrot deliberately shares the same channel but keeps its own binding.
+    rerender(<YouTubeProjectWorkspace project="pierrot" />);
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('Google-аккаунт')).toHaveValue('connection-unframed');
+    });
+    expect(screen.getByLabelText('Канал')).toHaveValue('channel-unframed');
+    expect(screen.getByRole('heading', { name: 'YouTube · Pierrot' })).toBeInTheDocument();
+
     rerender(<YouTubeProjectWorkspace project="heart-and-angel" />);
 
     await waitFor(() => {
@@ -611,6 +620,10 @@ describe('YouTube project switching uses the project binding', () => {
     // One Google account may own several channels; the other account's channel
     // must disappear from the list.
     expect(optionValues()).toEqual(['', 'channel-unframed', 'channel-heart']);
+    // Switching accounts never preselects the first channel of that account:
+    // the owner must choose explicitly before a bind becomes possible.
+    expect(screen.getByLabelText('Канал')).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'Привязать канал к проекту' })).toBeDisabled();
 
     fireEvent.change(channelSelect, { target: { value: 'channel-heart' } });
     expect(channelSelect).toHaveValue('channel-heart');
@@ -630,6 +643,67 @@ describe('YouTube project switching uses the project binding', () => {
     expect(
       calls.some(([url]) => String(url) === '/api/admin/youtube/channels?project=art-engine')
     ).toBe(true);
+  });
+
+  it('does not repaint the new project when a bind from the previous project resolves late', async () => {
+    let resolveBind: ((value: Response) => void) | undefined;
+
+    global.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input), 'https://example.test');
+
+      if (url.pathname === '/api/admin/youtube/channels' && init?.method === 'POST') {
+        return new Promise<Response>((resolve) => {
+          resolveBind = resolve;
+        });
+      }
+
+      if (url.pathname === '/api/admin/youtube/channels') {
+        return response(multiProjectPayload(url.searchParams.get('project') || 'art-engine'));
+      }
+
+      if (url.pathname.endsWith('/analytics')) {
+        return response({ report: { bound: false, reason: 'unbound in test' } });
+      }
+
+      if (url.pathname.endsWith('/videos')) {
+        return response({
+          page: {
+            channel: { id: 'UC_test', title: null, handle: null },
+            items: [],
+            nextPageToken: null,
+            pageToken: null,
+            totalResults: 0,
+          },
+        });
+      }
+
+      return response({ error: 'not_found' }, false, 404);
+    }) as unknown as typeof fetch;
+
+    const { rerender } = render(<YouTubeProjectWorkspace project="art-engine" />);
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('Google-аккаунт')).toHaveValue('connection-art');
+    });
+    expect(screen.getByLabelText('Канал')).toHaveValue('channel-art');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Привязать канал к проекту' }));
+    await waitFor(() => expect(resolveBind).toBeDefined());
+
+    // The owner switches tab before the bind request finishes.
+    rerender(<YouTubeProjectWorkspace project="unframed" />);
+    await waitFor(() => {
+      expect(screen.getByLabelText('Google-аккаунт')).toHaveValue('connection-unframed');
+    });
+
+    resolveBind?.(response({ ok: true, action: 'bind' }));
+
+    // The late response belongs to art-engine and must not touch UNFRAMED.
+    await waitFor(() => {
+      expect(screen.getByLabelText('Google-аккаунт')).toHaveValue('connection-unframed');
+    });
+    expect(screen.getByLabelText('Канал')).toHaveValue('channel-unframed');
+    expect(screen.queryByText('Канал привязан к проекту.')).not.toBeInTheDocument();
   });
 
   it('does not offer a bind action when an account has no discovered channels yet', async () => {
