@@ -1,8 +1,10 @@
-import type { Metadata } from 'next';
 import TempleAnalyticsBeacon from '@/components/temple/TempleAnalyticsBeacon';
-import { templeMetadata } from '@/lib/i18n/templeMetadata';
 
-export const metadata: Metadata = templeMetadata('sanctuary', 'ru');
+/*
+ * Metadata belongs to the page. A layout-level Sanctuary object would be
+ * inherited by /ru/temple/support and every other child route and could force
+ * their URL back to /ru/temple.
+ */
 
 export default function TempleLayout({
   children,

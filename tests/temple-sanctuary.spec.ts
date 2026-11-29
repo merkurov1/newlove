@@ -420,7 +420,8 @@ test.describe('Temple Sanctuary', () => {
         ).__templeTelegramHeaderColors || []
     );
 
-    expect(headerColors).toContain('#f6f1e8');
+    expect(headerColors).toContain('#080817');
+    expect(headerColors).not.toContain('#f6f1e8');
     expect(headerColors).not.toContain('#141210');
 
     await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));

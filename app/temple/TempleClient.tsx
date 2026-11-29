@@ -129,7 +129,7 @@ const TEMPLE_HOME_COPY: Record<TempleLanguage, TempleHomeCopy> = {
 };
 
 /*
- * Chamber sigils are drawn here rather than imported as generic UI icons. They
+ * Ritual sigils are drawn here rather than imported as generic UI icons. They
  * are abstract engravings — an opening crescent, a falling curl, a sealed
  * circle and a cast star — so the four entrances belong to the Temple's own
  * symbolic language instead of a dashboard icon set. No new figure is drawn.
@@ -191,7 +191,7 @@ const RITUAL_META: Record<
     descriptor: string;
     /** Used for the ritual-specific reveal and focus state. */
     accent: string;
-    /** Only ever a low-opacity chamber light, never a category colour. */
+    /** Only ever a low-opacity ritual light, never a category colour. */
     atmosphere: string;
     /** Each door keeps its own arch silhouette. */
     radius: string;
@@ -1184,10 +1184,7 @@ export default function TempleClient({
             </div>
           </section>
 
-          <section
-            className={`${styles.section} ${styles.ritualsSection}`}
-            aria-label={t.ritualsTitle}
-          >
+          <section className={styles.section} aria-label={t.ritualsTitle}>
             <div className={styles.sectionHead}>
               <div>
                 <p className={styles.sectionEyebrow}>{t.ritualsTitle}</p>
@@ -1320,10 +1317,7 @@ export default function TempleClient({
 
           <AddToHomePrompt className={styles.homeHintSection} />
 
-          <section
-            className={`${styles.section} ${styles.tracesSection}`}
-            aria-label={t.tracesTitle}
-          >
+          <section className={styles.section} aria-label={t.tracesTitle}>
             <div className={styles.sectionHead}>
               <div>
                 <p className={styles.sectionEyebrow}>{t.tracesTitle}</p>

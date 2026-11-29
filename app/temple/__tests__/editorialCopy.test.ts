@@ -157,6 +157,21 @@ describe('Temple editorial standard', () => {
     expect(layout).not.toContain('canonical');
     expect(page).not.toContain('living digital sanctuary');
     expect(layout).not.toContain('living digital sanctuary');
+
+    // Localized Sanctuary layouts follow the same rule: the page owns the
+    // canonical, so /ru|de/temple/support is never rewritten to its parent.
+    for (const [language, pagePath, layoutPath] of [
+      ['ru', 'app/ru/temple/page.tsx', 'app/ru/temple/layout.tsx'],
+      ['de', 'app/de/temple/page.tsx', 'app/de/temple/layout.tsx'],
+    ] as const) {
+      const localizedPage = fs.readFileSync(path.join(ROOT, pagePath), 'utf8');
+      const localizedLayout = fs.readFileSync(path.join(ROOT, layoutPath), 'utf8');
+
+      expect(localizedPage).toContain(`templeMetadata('sanctuary', '${language}')`);
+      expect(localizedLayout).not.toContain('templeMetadata');
+      expect(localizedLayout).not.toContain('openGraph');
+      expect(localizedLayout).not.toContain('canonical');
+    }
   });
 
   it('describes the Telegram native action by what it does', () => {
