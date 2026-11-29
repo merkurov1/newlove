@@ -1,59 +1,101 @@
 /*
  * The Cast — Sanctuary surface
  *
- * Every colour below resolves from the shared Temple token scope in
- * app/temple/temple.module.css. The daylight page composes `tokens`; the
- * ritual-modal page composes `tokensDark`, the same lamplight stone used by
- * the Temple chronicles dialog. There is deliberately no Cast-only palette,
- * gradient or border colour.
+ * There is no Cast palette. Every colour resolves from the shared night-chapel
+ * tokens (`chapel`) in app/temple/temple.module.css, the same vocabulary the
+ * Sanctuary home and the ritual surfaces use. Standalone and modal differ only
+ * in brightness and layout; the palette, typography, hairlines, surfaces and
+ * motion are one system.
  */
 
 .page {
-  composes: tokens from '../temple/temple.module.css';
+  composes: chapel from '../temple/temple.module.css';
 
   position: relative;
   display: flex;
   flex-direction: column;
   width: 100%;
-  overflow-x: hidden;
+  min-height: 100dvh;
+  overflow-x: clip;
   color: var(--ink);
-  color-scheme: light;
-  background: var(--page-wash);
-  background-attachment: fixed;
+  color-scheme: dark;
+  background:
+    radial-gradient(
+      ellipse 70% 46% at 50% 0%,
+      color-mix(in srgb, var(--rose) 72%, transparent) 0%,
+      transparent 72%
+    ),
+    linear-gradient(180deg, var(--violet) 0%, var(--void) 76%);
   font-family: var(--font-label);
   isolation: isolate;
 }
 
 .pageModal {
-  composes: tokensDark from '../temple/temple.module.css';
+  composes: chapel from '../temple/temple.module.css';
 
   position: relative;
   display: flex;
   flex-direction: column;
   width: 100%;
-  overflow-x: hidden;
+  min-height: 100%;
+  overflow-x: clip;
   color: var(--ink);
   color-scheme: dark;
-  background: var(--page-wash);
+  background:
+    radial-gradient(
+      ellipse 88% 54% at 50% 0%,
+      color-mix(in srgb, var(--rose) 52%, transparent) 0%,
+      transparent 74%
+    ),
+    linear-gradient(180deg, var(--violet) 0%, var(--void) 100%);
   font-family: var(--font-label);
   isolation: isolate;
 }
 
-/* The same paper grain that sits under the Temple homepage. */
+/* The same altar grain that sits under the Sanctuary home. */
 .page::before,
 .pageModal::before {
   position: absolute;
   z-index: 0;
   inset: 0;
-  background-image: var(--grain);
-  background-size: 5px 5px;
+  background-image:
+    radial-gradient(
+      color-mix(in srgb, var(--ink) 9%, transparent) 0.6px,
+      transparent 0.7px
+    ),
+    radial-gradient(
+      color-mix(in srgb, var(--gold) 5%, transparent) 0.5px,
+      transparent 0.6px
+    );
+  background-position:
+    0 0,
+    3px 4px;
+  background-size:
+    7px 7px,
+    11px 11px;
   content: '';
-  opacity: 0.5;
+  opacity: 0.32;
   pointer-events: none;
 }
 
-.pageModal::before {
-  opacity: 0.35;
+/* One low rose aura above the altar, never a second background system. */
+.page::after {
+  position: absolute;
+  z-index: 0;
+  top: clamp(2rem, 10vh, 7rem);
+  left: 50%;
+  width: min(40rem, 100vw);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--rose) 30%, transparent) 0%,
+    color-mix(in srgb, var(--violet) 22%, transparent) 44%,
+    transparent 70%
+  );
+  content: '';
+  transform: translateX(-50%);
+  pointer-events: none;
 }
 
 .page ::selection,
@@ -68,7 +110,7 @@
   width: 100%;
   max-width: 38rem;
   margin: 0 auto;
-  padding: clamp(4.5rem, 10vh, 7rem) 1.25rem 0;
+  padding: clamp(5.2rem, 12vh, 7.5rem) 1.25rem 0;
   text-align: center;
 }
 
@@ -77,23 +119,23 @@
   align-items: center;
   gap: 0.5rem;
   margin: 0;
-  color: var(--muted);
+  color: var(--gold);
   font-family: var(--font-label);
   font-size: 9px;
   font-weight: 600;
-  letter-spacing: 0.42em;
-  line-height: 1;
+  letter-spacing: 0.3em;
+  line-height: 1.4;
   text-transform: uppercase;
 }
 
 .pageTitle {
   margin: 0.55rem 0 0;
-  color: var(--ink);
+  color: var(--heading);
   font-family: var(--font-display);
   font-size: clamp(2.8rem, 7vh, 4rem);
-  font-weight: 400;
+  font-weight: 300;
   letter-spacing: -0.02em;
-  line-height: 0.95;
+  line-height: 1;
 }
 
 .displayLede {
@@ -141,19 +183,25 @@
   overflow: hidden;
   padding: clamp(1.25rem, 3vw, 2rem);
   border: 1px solid var(--line);
-  border-radius: 0.4rem;
-  background: var(--card);
+  border-radius: 0.6rem;
+  background:
+    radial-gradient(
+      ellipse 90% 52% at 50% 0%,
+      color-mix(in srgb, var(--gold) 8%, transparent) 0%,
+      transparent 72%
+    ),
+    color-mix(in srgb, var(--violet) 58%, transparent);
   box-shadow:
-    inset 0 1px 0 var(--panel-sheen),
-    var(--shadow-object);
+    inset 0 1px 0 color-mix(in srgb, var(--ink) 7%, transparent),
+    0 26px 64px -34px color-mix(in srgb, var(--void) 78%, transparent);
   text-align: center;
 }
 
 .panel::before {
   position: absolute;
   top: 0;
-  right: 24%;
-  left: 24%;
+  right: 18%;
+  left: 18%;
   height: 1px;
   background: linear-gradient(90deg, transparent, var(--gold-soft), transparent);
   content: '';
@@ -165,34 +213,48 @@
   width: 100%;
   padding: clamp(1.1rem, 2.6vw, 1.6rem);
   border: 1px solid var(--line);
-  border-radius: 0.4rem;
-  background: var(--control);
-  box-shadow: inset 0 1px 0 var(--panel-sheen);
+  border-radius: 0.5rem;
+  background: color-mix(in srgb, var(--void) 30%, transparent);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--ink) 5%, transparent);
 }
 
 .heading {
   margin: 1rem 0 0;
-  color: var(--ink);
+  color: var(--heading);
   font-family: var(--font-display);
   font-size: clamp(1.9rem, 4.5vh, 2.5rem);
-  font-weight: 500;
-  letter-spacing: 0.015em;
+  font-weight: 400;
+  letter-spacing: 0.04em;
   line-height: 1.05;
 }
 
 .rule {
-  width: 3.5rem;
+  position: relative;
+  width: min(13rem, 68%);
   height: 1px;
   margin: 1.1rem auto 0;
-  background: var(--gold-soft);
+  background: linear-gradient(90deg, transparent, var(--gold-soft), transparent);
+}
+
+.rule::after {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  padding: 0 0.5rem;
+  background: color-mix(in srgb, var(--violet) 58%, transparent);
+  color: var(--gold);
+  content: '✦';
+  font-size: 8px;
+  line-height: 1;
+  transform: translate(-50%, -50%);
 }
 
 .disclosure {
   margin-top: 1.5rem;
   padding: 0.9rem 1rem;
   border: 1px solid var(--line);
-  border-radius: 0.3rem;
-  background: var(--control);
+  border-radius: 0.4rem;
+  background: color-mix(in srgb, var(--void) 32%, transparent);
   text-align: left;
 }
 
@@ -230,8 +292,8 @@
   min-height: 3.25rem;
   padding: 0.8rem 1rem;
   border: 1px solid var(--line);
-  border-radius: 0.3rem;
-  background: var(--control);
+  border-radius: 0.45rem;
+  background: color-mix(in srgb, var(--void) 26%, transparent);
   color: var(--ink);
   cursor: pointer;
   transition:
@@ -242,7 +304,7 @@
 .choice:hover,
 .choice:focus-visible {
   border-color: var(--gold);
-  background: var(--control-hover);
+  background: color-mix(in srgb, var(--violet) 52%, transparent);
 }
 
 .choice:focus-visible {
@@ -260,23 +322,42 @@
 }
 
 .questionPanel {
+  position: relative;
   padding: clamp(1rem, 3vw, 1.5rem);
+  overflow: hidden;
   border: 1px solid var(--line);
-  border-radius: 0.4rem;
-  background: var(--card);
-  box-shadow: inset 0 1px 0 var(--panel-sheen);
-  color: var(--ink);
+  border-radius: 0.55rem;
+  background:
+    radial-gradient(
+      ellipse 92% 48% at 50% 0%,
+      color-mix(in srgb, var(--gold) 7%, transparent) 0%,
+      transparent 72%
+    ),
+    color-mix(in srgb, var(--violet) 46%, transparent);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--ink) 6%, transparent);
+  color: var(--heading);
   font-family: var(--font-display);
   font-size: clamp(1.15rem, 2.6vh, 1.5rem);
   line-height: 1.5;
+}
+
+.questionPanel::before {
+  position: absolute;
+  top: 0;
+  right: 20%;
+  left: 20%;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--gold-soft), transparent);
+  content: '';
+  pointer-events: none;
 }
 
 .input {
   width: 100%;
   padding: 0.85rem 1rem;
   border: 1px solid var(--line-strong);
-  border-radius: 0.3rem;
-  background: var(--input-bg);
+  border-radius: 0.45rem;
+  background: color-mix(in srgb, var(--void) 34%, transparent);
   color: var(--ink);
   font-family: var(--font-label);
   font-size: 0.9rem;
@@ -289,10 +370,16 @@
 
 .input::placeholder {
   color: var(--faint);
+  opacity: 0.8;
+}
+
+.input:hover {
+  border-color: var(--gold-soft);
 }
 
 .input:focus-visible {
   border-color: var(--gold);
+  background-color: color-mix(in srgb, var(--void) 48%, transparent);
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
@@ -306,53 +393,67 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 0.5rem;
   min-height: 44px;
   padding: 0.7rem 1.3rem;
   border: 1px solid var(--line);
-  border-radius: 0.3rem;
-  background: var(--control);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--void) 26%, transparent);
   color: var(--ink);
   font-family: var(--font-label);
   font-size: 9px;
   font-weight: 600;
   letter-spacing: 0.18em;
-  line-height: 1;
+  line-height: 1.3;
   text-align: center;
   text-transform: uppercase;
   transition:
     border-color 180ms ease,
-    background-color 180ms ease;
+    background-color 180ms ease,
+    transform 180ms ease,
+    opacity 180ms ease;
 }
 
 .primary {
-  border-color: var(--gold-soft);
-  background: color-mix(in srgb, var(--gold) 12%, transparent);
+  border-color: color-mix(in srgb, var(--coral) 72%, transparent);
+  background: linear-gradient(180deg, var(--coral-soft) 0%, var(--coral) 100%);
+  color: var(--void);
   font-weight: 700;
   letter-spacing: 0.22em;
+  box-shadow: 0 14px 32px -18px color-mix(in srgb, var(--coral) 68%, transparent);
 }
 
 .primary:hover:not(:disabled),
 .primary:focus-visible:not(:disabled) {
-  border-color: var(--gold);
-  background: color-mix(in srgb, var(--gold) 20%, transparent);
+  border-color: var(--coral-soft);
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--coral-soft) 82%, var(--heading)) 0%,
+    color-mix(in srgb, var(--coral) 86%, var(--heading)) 100%
+  );
 }
 
 .secondary:hover:not(:disabled),
 .secondary:focus-visible:not(:disabled) {
-  border-color: var(--gold-soft);
-  background: var(--control-hover);
+  border-color: var(--gold);
+  background: color-mix(in srgb, var(--violet) 52%, transparent);
+}
+
+.primary:active:not(:disabled),
+.secondary:active:not(:disabled) {
+  transform: scale(0.985);
 }
 
 .primary:focus-visible,
 .secondary:focus-visible {
   outline: 2px solid var(--focus);
-  outline-offset: 2px;
+  outline-offset: 3px;
 }
 
 .primary:disabled,
 .secondary:disabled {
   cursor: not-allowed;
-  opacity: 0.45;
+  opacity: 0.42;
 }
 
 .bodyText {
@@ -385,7 +486,7 @@
 .cursor {
   display: inline-block;
   background: var(--gold);
-  color: var(--canvas);
+  color: var(--void);
 }
 
 .error {
@@ -413,7 +514,7 @@
 }
 
 .stampSurface {
-  background: var(--card-solid);
+  background: color-mix(in srgb, var(--void) 82%, transparent);
 }
 
 .stampVoid {
@@ -422,18 +523,18 @@
 }
 
 .stampNoise {
+  color: var(--coral);
+  border-color: var(--coral);
+}
+
+.stampStone {
   color: var(--gold);
   border-color: var(--gold);
 }
 
-.stampStone {
-  color: var(--ink);
-  border-color: var(--line-strong);
-}
-
 .stampUnframed {
-  color: var(--ink);
-  border-color: var(--ink);
+  color: var(--heading);
+  border-color: var(--line-strong);
 }
 
 /*
@@ -443,7 +544,7 @@
  */
 @media (max-width: 640px) {
   .masthead {
-    padding-top: clamp(3.5rem, 9vh, 5rem);
+    padding-top: clamp(4.5rem, 11vh, 6rem);
   }
 
   .pageTitle {
@@ -478,4 +579,3 @@
     line-height: 1.5;
   }
 }
-

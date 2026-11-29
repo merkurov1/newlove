@@ -15,7 +15,7 @@ export default function TempleTopBar({
   right?: ReactNode;
   /**
    * `ritual` is the dark amber chrome used by the older ritual routes.
-   * `sanctuary` reads the shared Temple token scope instead, so a light page
+   * `sanctuary` reads the shared Temple token scope instead, so a chapel page
    * such as /cast can reuse this bar without a second header component.
    */
   tone?: 'ritual' | 'sanctuary';
@@ -43,12 +43,23 @@ export default function TempleTopBar({
         className="temple-topbar__back"
         aria-label={label}
       >
-        <span aria-hidden="true">
-          ←
+        <span className="temple-topbar__back-full" aria-hidden="true">
+          <span aria-hidden="true">
+            ←
+          </span>
+
+          <span>
+            {label}
+          </span>
         </span>
 
-        <span>
-          {label}
+        {/*
+         * Narrow phones keep the same destination and accessible name but use
+         * the localized short ritual label, so the header never truncates the
+         * control while the language and sound tools remain reachable.
+         */}
+        <span className="temple-topbar__back-short" aria-hidden="true">
+          {backTo === 'temple' ? copy.ritualModal.backToTemple : `← ${label}`}
         </span>
       </Link>
 

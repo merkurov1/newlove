@@ -1156,6 +1156,32 @@
   --focus: #ffd58a;
   --danger: #ffb3a4;
 
+  /*
+   * The generic `tokens` vocabulary is completed for the night field. Without
+   * these, a child that reuses shared chrome (for example TempleTopBar) would
+   * still inherit the daylight control and canvas values.
+   */
+  --canvas: #080817;
+  --canvas-deep: #080817;
+  --stone: #161236;
+  --stone-carved: #120f26;
+  --stone-light: #1b1640;
+  --card-solid: #100e24;
+  --lead: #f1e9d8;
+  --control: rgba(255, 255, 255, 0.045);
+  --control-hover: rgba(255, 255, 255, 0.09);
+  --input-bg: rgba(8, 8, 23, 0.42);
+  --panel-sheen: rgba(255, 255, 255, 0.06);
+  --page-wash:
+    radial-gradient(
+      ellipse 52% 640px at 50% 300px,
+      #3a1530 0%,
+      #161236 55%,
+      #080817 100%
+    );
+  --grain: radial-gradient(rgba(241, 233, 216, 0.05) 0.6px, transparent 0.6px);
+  --shadow-object: 0 30px 80px rgba(4, 3, 12, 0.55);
+
   --font-display: var(--font-cormorant), 'Cormorant Garamond', Georgia, serif;
   --font-label: var(--font-inter), system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
 }

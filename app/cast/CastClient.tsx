@@ -37,10 +37,10 @@ const CAST_DRAFT_KEY = 'cast:draft:v1';
 export type CastVariant = 'page' | 'modal';
 
 /*
- * There is no Cast palette. `cast.module.css` composes the shared Sanctuary
- * tokens (`tokens` for the standalone daylight page, `tokensDark` for the
- * ritual-modal lamplight surface) from app/temple/temple.module.css, so the
- * homepage, the Cast and the chronicles dialog all read from one place.
+ * There is no Cast palette. `cast.module.css` composes the shared night-chapel
+ * scope (`chapel`) from app/temple/temple.module.css. Standalone and modal
+ * differ only in brightness and layout, so the homepage, the Cast and the
+ * ritual shell all read from one place.
  */
 
 const ARCHETYPES = [
@@ -742,8 +742,8 @@ export default function CastClient({
         isModal ? styles.pageModal : styles.page
       }`}
       data-cast-variant={variant}
-      data-cast-surface={isModal ? 'lamplight' : 'daylight'}
-      data-temple-theme={isModal ? undefined : 'light'}
+      data-cast-surface={isModal ? 'lamplight' : 'night-chapel'}
+      data-temple-theme={isModal ? undefined : 'dark'}
       lang={activeLanguage}
     >
       {!isModal && <TempleTopBar backTo="temple" tone="sanctuary" />}
