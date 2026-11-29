@@ -58,6 +58,7 @@
     "deploy:local": "node scripts/deploy_hardhat.js",
     "mint:local": "node scripts/mint_and_transfer.js",
     "db:diag": "tsc db_diagnostics.ts && node db_diagnostics.js",
+    "db:audit:migrations": "node scripts/audit-migration-history.mjs",
     "seo:check": "node --experimental-strip-types scripts/seo-check.ts",
     "media:analyze": "tsx scripts/media-analysis-run.ts",
     "brain:ingestion-recovery": "npx tsx scripts/knowledge/brain-ingestion-recovery.ts",
