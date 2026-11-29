@@ -10,6 +10,7 @@ import {
   resolveHomeScreenPrompt,
   type HomeScreenStatus,
 } from '@/lib/telegram/homeScreen';
+import { useTempleLocale } from '@/components/temple/TempleLocaleProvider';
 
 /**
  * A discreet, dismissible Home Screen offer. It never blocks the Temple and
@@ -26,6 +27,8 @@ export default function AddToHomePrompt({
   const [supported, setSupported] = useState(false);
   const [ready, setReady] = useState(false);
   const [dismissedAt, setDismissedAt] = useState<number | null>(null);
+  const { copy } = useTempleLocale();
+  const t = copy.sanctuary.addToHome;
 
   useEffect(() => {
     if (!isTelegram) return;
@@ -102,10 +105,10 @@ export default function AddToHomePrompt({
             id="temple-add-to-home-title"
             className="font-mono text-[8px] uppercase tracking-[.22em] opacity-55"
           >
-            Add to Home
+            {t.title}
           </p>
           <p className="mt-0.5 font-serif text-[13px] leading-snug opacity-75">
-            Keep the Temple one tap away.
+            {t.body}
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
@@ -114,14 +117,14 @@ export default function AddToHomePrompt({
             onClick={add}
             className="min-h-[44px] min-w-[44px] rounded-full border border-amber-400/40 px-3 font-mono text-[9px] uppercase tracking-[.14em]"
           >
-            Add
+            {t.add}
           </button>
           <button
             type="button"
             onClick={dismiss}
             className="min-h-[44px] min-w-[44px] px-2 font-mono text-[9px] uppercase tracking-[.14em] opacity-55"
           >
-            Not now
+            {t.later}
           </button>
         </div>
       </div>

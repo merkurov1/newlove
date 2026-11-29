@@ -3,6 +3,8 @@
 import Link from 'next/link';
 import SoundToggle from '@/components/SoundToggle';
 import type { ReactNode } from 'react';
+import { useTempleLocale } from '@/components/temple/TempleLocaleProvider';
+import TempleLanguageSwitcher from '@/components/i18n/TempleLanguageSwitcher';
 
 export default function TempleTopBar({
   backTo = 'world',
@@ -18,15 +20,17 @@ export default function TempleTopBar({
    */
   tone?: 'ritual' | 'sanctuary';
 }) {
+  const { copy, path } = useTempleLocale();
+
   const href =
     backTo === 'world'
       ? '/heartandangel/world'
-      : '/temple';
+      : path('sanctuary');
 
   const label =
     backTo === 'world'
-      ? 'Back to World'
-      : 'Back to Temple';
+      ? copy.nav.backToWorld
+      : copy.nav.backToTemple;
 
   return (
     <div
@@ -49,6 +53,8 @@ export default function TempleTopBar({
       </Link>
 
       <div className="temple-topbar__actions">
+        <TempleLanguageSwitcher className="mr-2" />
+
         <SoundToggle
           className={
             tone === 'sanctuary'

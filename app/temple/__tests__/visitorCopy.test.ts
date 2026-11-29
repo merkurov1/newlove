@@ -66,9 +66,18 @@ describe('Temple visitor copy inventory', () => {
       'utf8'
     );
 
-    expect(temple).toContain('This visit stays between you and the Temple.');
-    expect(temple).toContain('No traces yet. The first ritual will leave a mark.');
-    expect(chronicles).toContain('The chronicle is still empty.');
-    expect(chronicles).toContain('Rituals kept');
+    const dictionary = fs.readFileSync(
+      path.join(ROOT, 'lib/i18n/temple.ts'),
+      'utf8'
+    );
+
+    expect(temple).toContain('t.leftWithoutTrace');
+    expect(temple).toContain('t.tracesEmpty');
+    expect(chronicles).toContain('t.empty');
+    expect(chronicles).toContain('t.ritualsKept');
+    expect(dictionary).toContain('This visit stays between you and the Temple.');
+    expect(dictionary).toContain('No traces yet. The first ritual will leave a mark.');
+    expect(dictionary).toContain('The chronicle is still empty.');
+    expect(dictionary).toContain('Rituals kept');
   });
 });

@@ -16,6 +16,8 @@ import {
   RITUAL_TIMER_EVENT,
   getRitualTimerLabel,
 } from './useRitualModalTimer';
+import { useTempleLocale } from '@/components/temple/TempleLocaleProvider';
+import { templeRouteFromPath } from '@/lib/i18n/config';
 
 const MODAL_ACCENTS: Record<string, string> = {
   '/heartandangel/calm': '#5d7f9b',
@@ -44,6 +46,7 @@ export default function RitualModal({
 }) {
   const router = useRouter();
   const pathname = usePathname();
+  const { copy, path } = useTempleLocale();
   const goBack = router.back;
   const isActiveRoute = pathname === canonicalPath;
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -178,7 +181,7 @@ export default function RitualModal({
         className="temple-modal__dialog"
         role="dialog"
         aria-modal="true"
-        aria-label={`${title} ritual`}
+        aria-label={`${title} ${copy.nav.ritualSuffix}`}
         tabIndex={-1}
       >
         <header className="temple-modal__header">
@@ -187,7 +190,7 @@ export default function RitualModal({
             type="button"
             onClick={closeWithReveal}
           >
-            ← Temple
+            {copy.ritualModal.backToTemple}
           </button>
           <strong>{title}</strong>
           {timerLabel && (
@@ -199,7 +202,7 @@ export default function RitualModal({
             </span>
           )}
           <Link href={canonicalPath} replace>
-            Full page ↗
+            {copy.ritualModal.fullPage}
           </Link>
         </header>
 
@@ -212,17 +215,33 @@ export default function RitualModal({
           {children}
         </div>
 
-        <nav className="temple-modal__dock" aria-label="Switch ritual">
-          {TEMPLE_RITUAL_LINKS.map(({ label, href }) => (
-            <Link
-              key={href}
-              href={href}
-              replace
-              aria-current={href === canonicalPath ? 'page' : undefined}
-            >
-              {label}
-            </Link>
-          ))}
+        <nav className="temple-modal__dock" aria-label={copy.nav.switchRitual}>
+          {TEMPLE_RITUAL_LINKS.map(({ label, href }) => {
+            const route = templeRouteFromPath(href)?.route;
+            const localizedHref = route ? path(route) : href;
+            const key = route ?? href;
+            const localizedLabel =
+              route === 'calm'
+                ? copy.sanctuary.ritualNames.calm
+                : route === 'letitgo'
+                  ? copy.sanctuary.ritualNames.letitgo
+                  : route === 'absolution'
+                    ? copy.sanctuary.ritualNames.absolution
+                    : route === 'cast'
+                      ? copy.sanctuary.ritualNames.cast
+                      : label;
+
+            return (
+              <Link
+                key={key}
+                href={localizedHref}
+                replace
+                aria-current={localizedHref === canonicalPath ? 'page' : undefined}
+              >
+                {localizedLabel}
+              </Link>
+            );
+          })}
         </nav>
       </div>
     </div>

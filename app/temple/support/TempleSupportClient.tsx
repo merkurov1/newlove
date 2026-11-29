@@ -20,8 +20,34 @@ import {
 } from '@/lib/tributes/checkoutClient';
 import { readPublicIdentityPreference } from '@/lib/temple/publicIdentity';
 import styles from '../temple.module.css';
+import { useTempleLocale } from '@/components/temple/TempleLocaleProvider';
+import TempleLanguageSwitcher from '@/components/i18n/TempleLanguageSwitcher';
+import type { TempleCopy } from '@/lib/i18n/temple';
 
 const PRESETS = [5, 20, 100] as const;
+
+/**
+ * The checkout route answers in technical English. RU and DE get a translated
+ * fallback instead of a mixed-language error under the amount buttons.
+ */
+function localizeSupportError(
+  message: string,
+  language: 'en' | 'ru' | 'de',
+  copy: TempleCopy['support']
+): string {
+  if (language === 'en') {
+    return message || copy.checkoutError;
+  }
+
+  if (/amount/i.test(message)) {
+    return copy.invalidAmount(
+      String(MIN_TRIBUTE_AMOUNT),
+      formatAmount(MAX_TRIBUTE_AMOUNT)
+    );
+  }
+
+  return copy.checkoutError;
+}
 
 function formatAmount(amount: number): string {
   return Number.isInteger(amount) ? String(amount) : amount.toFixed(2);
@@ -37,6 +63,8 @@ function formatAmount(amount: number): string {
  * page. The visitor still confirms payment on Stripe's hosted checkout.
  */
 export default function TempleSupportClient() {
+  const { copy, language, path } = useTempleLocale();
+  const t = copy.support;
   const [customText, setCustomText] = useState('');
   const [pending, setPending] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -65,7 +93,8 @@ export default function TempleSupportClient() {
         const { url } = await createTributeCheckout({
           amount,
           donorName,
-          message: 'Tribute to the Digital Temple',
+          message: t.heading,
+          locale: language,
           publicIdentity: readPublicIdentityPreference(),
           search:
             typeof window !== 'undefined'
@@ -80,9 +109,11 @@ export default function TempleSupportClient() {
         console.error('Temple support checkout error:', checkoutError);
         setPending(null);
         setError(
-          checkoutError instanceof Error
-            ? checkoutError.message
-            : 'The secure checkout could not be opened. Please try again.'
+          localizeSupportError(
+            checkoutError instanceof Error ? checkoutError.message : '',
+            language,
+            t
+          )
         );
       }
     },
@@ -94,9 +125,10 @@ export default function TempleSupportClient() {
 
     if (amount === null) {
       setError(
-        `Enter an amount between $${MIN_TRIBUTE_AMOUNT} and $${formatAmount(
-          MAX_TRIBUTE_AMOUNT
-        )}.`
+        t.invalidAmount(
+          String(MIN_TRIBUTE_AMOUNT),
+          formatAmount(MAX_TRIBUTE_AMOUNT)
+        )
       );
       return;
     }
@@ -109,21 +141,21 @@ export default function TempleSupportClient() {
     <div className={styles.supportStage} data-temple-theme="light">
       <div className={styles.supportShell}>
         <header className={styles.supportHeader}>
-          <Link href="/temple" className={styles.navLink}>
+          <Link href={path('sanctuary')} className={styles.navLink}>
             <span aria-hidden="true">←</span>
-            <span>Temple</span>
+            <span>{t.backToTemple}</span>
           </Link>
-          <span className={styles.navMark}>Heart &amp; Angel</span>
+          <div className="flex items-center gap-3">
+            <TempleLanguageSwitcher />
+            <span className={styles.navMark}>Heart &amp; Angel</span>
+          </div>
         </header>
 
         <main data-testid="temple-support-step">
           <div className={styles.supportHero}>
-            <p className={styles.supportEyebrow}>THE SANCTUARY</p>
-            <h1 className={styles.supportHeading}>Support the Temple</h1>
-            <p className={styles.supportLead}>
-              Choose an amount. Secure checkout opens right away; nothing is
-              charged until you confirm it there.
-            </p>
+            <p className={styles.supportEyebrow}>{t.eyebrow}</p>
+            <h1 className={styles.supportHeading}>{t.heading}</h1>
+            <p className={styles.supportLead}>{t.lead}</p>
           </div>
 
           <section
@@ -131,7 +163,7 @@ export default function TempleSupportClient() {
             aria-labelledby="support-amount-title"
           >
             <p id="support-amount-title" className={styles.supportFormLabel}>
-              Choose an amount
+              {t.chooseAmount}
             </p>
 
             <div className={styles.supportPresets}>
@@ -142,10 +174,10 @@ export default function TempleSupportClient() {
                   onClick={() => void startCheckout(amount, true)}
                   disabled={pending !== null}
                   className={styles.supportPreset}
-                  aria-label={`Support the Temple with $${amount}`}
-                  title={`Continue to secure checkout for $${amount}`}
+                  aria-label={t.supportAmount(amount)}
+                  title={t.supportAmountTitle(amount)}
                 >
-                  {pending === amount ? 'Opening…' : `$${amount}`}
+                  {pending === amount ? t.opening : `$${amount}`}
                 </button>
               ))}
             </div>
@@ -156,8 +188,8 @@ export default function TempleSupportClient() {
                 inputMode="decimal"
                 autoComplete="off"
                 pattern="[0-9]*[.,]?[0-9]{0,2}"
-                aria-label="Custom tribute amount in US dollars"
-                placeholder="Custom amount"
+                aria-label={t.customAria}
+                placeholder={t.customPlaceholder}
                 className={styles.customInput}
                 value={customText}
                 onChange={(event) => {
@@ -181,7 +213,7 @@ export default function TempleSupportClient() {
                 disabled={pending !== null || !customText.trim()}
                 className={styles.supportSubmit}
               >
-                Continue
+                {t.continue}
               </button>
             </div>
 
@@ -193,8 +225,8 @@ export default function TempleSupportClient() {
 
             <p className={styles.supportStatus} aria-live="polite">
               {pending !== null
-                ? 'Opening secure checkout…'
-                : 'Preset amounts open secure checkout right away.'}
+                ? t.opening
+                : t.status}
             </p>
           </section>
 
@@ -204,8 +236,7 @@ export default function TempleSupportClient() {
               aria-hidden="true"
               style={{ display: 'inline', verticalAlign: '-2px' }}
             />{' '}
-            Payment is handled securely by Stripe. Nothing is charged until you
-            confirm it there.
+            {t.stripe}
           </p>
 
           <p className={styles.secureNote}>
@@ -214,7 +245,7 @@ export default function TempleSupportClient() {
               aria-hidden="true"
               style={{ display: 'inline', verticalAlign: '-2px' }}
             />{' '}
-            Your tribute helps keep the Temple open. Thank you.
+            {t.thanks}
           </p>
         </main>
       </div>

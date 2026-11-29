@@ -3,6 +3,7 @@ import { createServerClient } from '@supabase/ssr';
 import type { CookieOptions } from '@supabase/ssr';
 import { needsAuthRefresh } from '@/lib/auth/routeProtection';
 import { canonicalHostRedirect } from '@/lib/seo/canonicalHost';
+import { DEFAULT_LANGUAGE, languageFromPath } from '@/lib/i18n/config';
 
 type CookieToSet = {
   name: string;
@@ -12,6 +13,11 @@ type CookieToSet = {
 
 export async function proxy(request: NextRequest) {
   const { pathname, searchParams } = request.nextUrl;
+
+  // The root layout reads this header to render the correct <html lang> and
+  // dir in the server response. It is derived only from the real URL prefix.
+  request.headers.set('x-path-locale', languageFromPath(pathname));
+  request.headers.set('x-default-locale', DEFAULT_LANGUAGE);
 
   // Single canonical origin. This is enforced here as well as in
   // next.config.js because production currently answers the apex host with

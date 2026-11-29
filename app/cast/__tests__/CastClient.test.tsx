@@ -1,6 +1,7 @@
 import React from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import CastClient from '@/app/cast/CastClient';
+import { TempleLocaleProvider } from '@/components/temple/TempleLocaleProvider';
 
 const CAST_DRAFT_KEY = 'cast:draft:v1';
 
@@ -432,5 +433,23 @@ describe('Cast analysis, result and email capture', () => {
 
     expect(screen.getByText('The reading could not be completed. Please try again.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Try the reading again/i })).toBeEnabled();
+  });
+
+  it('offers German as a first-class reading language and uses localized chrome', () => {
+    render(
+      <TempleLocaleProvider language="de">
+        <CastClient />
+      </TempleLocaleProvider>
+    );
+
+    expect(screen.getByRole('heading', { name: 'Sprache wählen' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Weiter auf Deutsch' })
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Weiter auf Deutsch' }));
+
+    expect(screen.getByText('Frage 01 / 10')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'WEITER' })).toBeInTheDocument();
   });
 });

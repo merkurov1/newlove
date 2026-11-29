@@ -3,6 +3,7 @@
 import React from 'react';
 import { Volume2, Radio } from 'lucide-react';
 import { useTempleAudio } from './AudioContext';
+import { useTempleLocale } from './temple/TempleLocaleProvider';
 
 interface SoundToggleProps {
   className?: string;
@@ -16,12 +17,13 @@ export default function SoundToggle({
   showTextOnMobile = false,
 }: SoundToggleProps) {
   const { isPlaying, toggleAudio } = useTempleAudio();
+  const { copy } = useTempleLocale();
 
   return (
     <button
       type="button"
       onClick={toggleAudio}
-      aria-label={isPlaying ? 'Pause ambient audio' : 'Play ambient audio'}
+      aria-label={isPlaying ? copy.nav.pauseAudio : copy.nav.playAudio}
       aria-pressed={isPlaying}
       className={`flex min-h-[44px] items-center gap-2 rounded-full backdrop-blur-md transition-all text-xs font-medium tracking-wide shadow-sm cursor-pointer ${className}`}
     >
@@ -31,7 +33,7 @@ export default function SoundToggle({
         <Radio size={14} />
       )}
       <span className={showTextOnMobile ? '' : 'hidden sm:inline'}>
-        {isPlaying ? 'Sound On' : 'Sound Off'}
+        {isPlaying ? copy.nav.soundOn : copy.nav.soundOff}
       </span>
     </button>
   );

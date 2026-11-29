@@ -8,6 +8,7 @@ import {
   within,
 } from '@testing-library/react';
 import TempleClient from '../TempleClient';
+import { TempleLocaleProvider } from '@/components/temple/TempleLocaleProvider';
 import { TEMPLE_HOME_ASSETS } from '@/lib/temple/homeAssets';
 import { resolveVigilFlame } from '@/lib/vigil/flame';
 
@@ -1055,5 +1056,104 @@ describe('Temple home composition', () => {
       ).toBeNull()
     );
     await waitFor(() => expect(trigger).toHaveFocus());
+  });
+
+  it('renders the Russian Sanctuary and keeps every ritual route localized', () => {
+    render(
+      <TempleLocaleProvider language="ru">
+        <TempleClient />
+      </TempleLocaleProvider>
+    );
+
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
+      'Цифровой храм'
+    );
+    expect(screen.getByRole('heading', { name: 'Ритуалы' })).toBeInTheDocument();
+
+    const ritualLinks = Array.from(
+      document.querySelectorAll('a[data-ritual]')
+    ).map((link) => link.getAttribute('href'));
+
+    expect(ritualLinks).toEqual([
+      '/ru/heartandangel/calm',
+      '/ru/heartandangel/letitgo',
+      '/ru/absolution',
+      '/ru/cast',
+    ]);
+
+    const chambers = screen.getByRole('region', { name: 'Залы' });
+    expect(within(chambers).getByText('Наследие')).toBeInTheDocument();
+    expect(within(chambers).getByText('Медиаархив')).toBeInTheDocument();
+  });
+
+  it('translates public Chronicles wording without touching visitor names', async () => {
+    render(
+      <TempleLocaleProvider language="ru">
+        <TempleClient />
+      </TempleLocaleProvider>
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Хроники' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Хроники' });
+
+    expect(within(dialog).getByText('Отпустил бремя')).toBeInTheDocument();
+    expect(
+      within(dialog).queryByText('Released a burden and let it go.')
+    ).toBeNull();
+    expect(within(dialog).getByText(/Alice/)).toBeInTheDocument();
+  });
+
+  it('renders German Sanctuary copy without falling back to English', () => {
+    render(
+      <TempleLocaleProvider language="de">
+        <TempleClient />
+      </TempleLocaleProvider>
+    );
+
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
+      'Digitaler Tempel'
+    );
+    expect(screen.getByRole('heading', { name: 'Rituale' })).toBeInTheDocument();
+    expect(screen.getByText('Das Heiligtum · Digitaler Tempel')).toBeInTheDocument();
+  });
+
+  it('translates the server trace wording for RU and DE', () => {
+    global.fetch = jest.fn(
+      () => new Promise<Response>(() => undefined)
+    ) as unknown as typeof fetch;
+
+    const feed = feedPayload() as unknown as Parameters<
+      typeof TempleClient
+    >[0]['initialFeed'];
+
+    const ru = render(
+      <TempleLocaleProvider language="ru">
+        <TempleClient initialFeed={feed} />
+      </TempleLocaleProvider>
+    );
+
+    const ruTraces = screen.getByRole('region', { name: 'Следы' });
+    expect(
+      within(ruTraces).getByText('Отпустил бремя')
+    ).toBeInTheDocument();
+    expect(
+      within(ruTraces).queryByText('Released a burden and let it go.')
+    ).toBeNull();
+    ru.unmount();
+
+    render(
+      <TempleLocaleProvider language="de">
+        <TempleClient initialFeed={feed} />
+      </TempleLocaleProvider>
+    );
+
+    const deTraces = screen.getByRole('region', { name: 'Spuren' });
+    expect(
+      within(deTraces).getByText('Ließ eine Last los')
+    ).toBeInTheDocument();
+    expect(
+      within(deTraces).queryByText('Released a burden and let it go.')
+    ).toBeNull();
   });
 });

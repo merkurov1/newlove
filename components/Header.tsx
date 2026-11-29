@@ -57,6 +57,18 @@ export default function Header() {
   const telegramApp = useIsTelegram();
   const pathname = usePathname() || '';
   const normalizedPath = pathname.replace(/\/$/, '') || '/';
+  const templeLocale = normalizedPath.startsWith('/ru/')
+    ? 'ru'
+    : normalizedPath.startsWith('/de/')
+      ? 'de'
+      : null;
+  const templeHref = templeLocale ? `/${templeLocale}/temple` : '/temple';
+  const isTempleRoute =
+    normalizedPath === '/temple' ||
+    normalizedPath.startsWith('/temple/') ||
+    /^\/(ru|de)\/(temple|cast|vigil|absolution|tribute|heartandangel\/)/.test(
+      normalizedPath
+    );
   const isFlowRoute = normalizedPath === '/flow';
 
   const profileRef = useRef<HTMLDivElement | null>(null);
@@ -532,10 +544,7 @@ export default function Header() {
                       onClick={closeSiteMenu}
                       className={sectionLinkClass(
                         normalizedPath.startsWith('/heartandangel') ||
-                          normalizedPath.startsWith('/temple') ||
-                          normalizedPath === '/vigil' ||
-                          normalizedPath === '/absolution' ||
-                          normalizedPath === '/tribute'
+                          isTempleRoute
                       )}
                     >
                       HEART &amp; ANGEL
@@ -543,10 +552,14 @@ export default function Header() {
 
                     <div className="pl-3.5 space-y-1.5 border-l border-stone-200/80 font-bold uppercase tracking-[0.15em] text-xs text-stone-500">
                       <Link
-                        href="/temple"
+                        href={templeHref}
                         onClick={closeSiteMenu}
                         className={submenuClass(
-                          normalizedPath === '/temple' || normalizedPath.startsWith('/temple/')
+                          normalizedPath === '/temple' ||
+                            normalizedPath.startsWith('/temple/') ||
+                            /^\/(ru|de)\/(temple|cast|vigil|absolution|tribute|heartandangel\/)/.test(
+                              normalizedPath
+                            )
                         )}
                       >
                         TEMPLE

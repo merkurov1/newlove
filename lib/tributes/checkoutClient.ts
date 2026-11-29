@@ -8,6 +8,8 @@ export type TributeCheckoutRequest = {
   publicIdentity?: boolean;
   /** The current query string, used only for opaque Pierrot attribution. */
   search?: string | null;
+  /** Return the checkout to the same localized Tribute page. */
+  locale?: 'en' | 'ru' | 'de';
 };
 
 export type TributeCheckout = {
@@ -64,6 +66,7 @@ export async function createTributeCheckout({
   message = 'Tribute to the Digital Temple',
   publicIdentity = false,
   search = null,
+  locale = 'en',
 }: TributeCheckoutRequest): Promise<TributeCheckout> {
   const attribution = readPierrotTributeAttribution(search);
 
@@ -79,6 +82,7 @@ export async function createTributeCheckout({
       donor_name: donorName,
       message,
       public_identity: publicIdentity === true,
+      locale,
       ...(attribution ? { pierrotAttribution: attribution } : {}),
     }),
   });

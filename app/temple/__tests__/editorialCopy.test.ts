@@ -126,9 +126,9 @@ describe('Temple editorial standard', () => {
     }
   });
 
-  it('keeps the four ritual descriptors identical on the home and in Telegram', () => {
-    const home = fs.readFileSync(
-      path.join(ROOT, 'app/temple/TempleClient.tsx'),
+  it('keeps the four ritual descriptors identical in the dictionary and in Telegram', () => {
+    const dictionary = fs.readFileSync(
+      path.join(ROOT, 'lib/i18n/temple.ts'),
       'utf8'
     );
     const telegram = fs.readFileSync(
@@ -142,7 +142,7 @@ describe('Temple editorial standard', () => {
       'Confession · Lightness',
       'A question · Fate',
     ]) {
-      expect(home).toContain(descriptor);
+      expect(dictionary).toContain(descriptor);
       expect(telegram).toContain(descriptor);
     }
   });
@@ -156,11 +156,16 @@ describe('Temple editorial standard', () => {
       path.join(ROOT, 'app/temple/layout.tsx'),
       'utf8'
     );
+    const dictionary = fs.readFileSync(
+      path.join(ROOT, 'lib/i18n/temple.ts'),
+      'utf8'
+    );
     const canonical =
       'A quiet digital temple of presence, ritual, and traces. Enter the Sanctuary and leave a trace.';
 
-    expect(page).toContain(canonical);
-    expect(layout).toContain(canonical);
+    expect(dictionary).toContain(canonical);
+    expect(page).toContain("templeMetadata('sanctuary', 'en')");
+    expect(layout).toContain("templeMetadata('sanctuary', 'en')");
     expect(page).not.toContain('living digital sanctuary');
     expect(layout).not.toContain('living digital sanctuary');
   });
@@ -171,8 +176,8 @@ describe('Temple editorial standard', () => {
       'utf8'
     );
 
-    expect(source).toContain('text: \'ENTER THE VIGIL\'');
-    expect(source).toContain("router.push('/vigil')");
+    expect(source).toContain('text: t.enterVigil');
+    expect(source).toContain("router.push(path('vigil'))");
     expect(source).not.toContain('KEEP THE VIGIL');
   });
 });
