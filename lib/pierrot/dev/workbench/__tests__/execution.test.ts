@@ -17,6 +17,7 @@ jest.mock('../store', () => ({
   getTaskRowUnscoped: jest.fn(),
   getWorker: jest.fn(),
   isExecutionRetrySchemaReady: jest.fn(async () => true),
+  isExecutionModeSchemaReady: jest.fn(async () => true),
   isUuid: jest.fn(),
   leaseExpiryIso: jest.fn(),
   listAttempts: jest.fn(),
@@ -735,6 +736,88 @@ describe('authoritative pull request lifecycle', () => {
     expect(github.createPullRequestForAttempt).not.toHaveBeenCalled();
     const events = asMock(store.appendEvent).mock.calls.map(([event]) => event.type);
     expect(events).toContain('pull_request.verification_failed');
+  });
+});
+
+describe('incremental completion', () => {
+  const headSha = 'e'.repeat(40);
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    asMock(store.getAttempt).mockResolvedValue({
+      ...attempt,
+      status: 'running',
+      branch: 'pierrot/dev/integration',
+      headSha,
+      changedFiles: ['lib/example.ts'],
+      warnings: [],
+      verification: {},
+    });
+    asMock(store.patchAttempt).mockImplementation(async (_id: string, patch: object) => ({
+      ...attempt,
+      status: 'completed',
+      branch: 'pierrot/dev/integration',
+      headSha,
+      changedFiles: ['lib/example.ts'],
+      warnings: [],
+      ...patch,
+    }));
+    asMock(store.patchTask).mockResolvedValue({ ...task, status: 'verified' });
+    asMock(store.getTaskRowUnscoped).mockResolvedValue({
+      ...task,
+      status: 'in_progress',
+      repository: 'merkurov1/newlove',
+      executionMode: 'incremental',
+      pullRequests: [],
+    });
+    asMock(store.clearWorkerAttempt).mockResolvedValue(undefined);
+    asMock(store.settleBatchForTask).mockResolvedValue(undefined);
+    asMock(store.appendEvent).mockResolvedValue(undefined);
+    asMock(store.getSetting).mockResolvedValue({});
+    asMock(github.getBranchHead).mockResolvedValue(headSha);
+  });
+
+  it('marks the task verified with the commit and baseline report, without a PR', async () => {
+    await completeAttempt(attempt.workerId, attempt.id, {
+      exitCode: 0,
+      headSha,
+      changedFiles: ['lib/example.ts'],
+      commands: [{ name: 'pnpm typecheck', status: 'passed', detail: 'exit 0' }],
+      summary: 'Incremental change',
+    });
+
+    expect(store.patchTask).toHaveBeenCalledWith(
+      attempt.taskId,
+      expect.objectContaining({
+        status: 'verified',
+        integration_commit_sha: headSha,
+        verification_status: 'baseline_passed',
+        baseline_verification: expect.objectContaining({ status: 'passed' }),
+      })
+    );
+    expect(github.createPullRequestForAttempt).not.toHaveBeenCalled();
+    expect(notifications.notifyDevOwner).toHaveBeenCalled();
+  });
+
+  it('blocks a failed baseline instead of committing it as successful', async () => {
+    await expect(
+      completeAttempt(attempt.workerId, attempt.id, {
+        exitCode: 0,
+        headSha,
+        changedFiles: ['lib/example.ts'],
+        commands: [{ name: 'pnpm test', status: 'failed', detail: 'exit 1' }],
+        summary: 'Incremental change',
+      })
+    ).rejects.toMatchObject({ code: 'DEV_BASELINE_VERIFICATION_FAILED' });
+
+    expect(store.patchTask).toHaveBeenCalledWith(
+      attempt.taskId,
+      expect.objectContaining({
+        status: 'blocked',
+        last_error_code: 'DEV_BASELINE_VERIFICATION_FAILED',
+      })
+    );
+    expect(github.createPullRequestForAttempt).not.toHaveBeenCalled();
   });
 });
 

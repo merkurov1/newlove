@@ -36,6 +36,14 @@ import {
   triggerNextTaskDispatch,
 } from '@/lib/pierrot/dev/workbench/dispatchTrigger';
 import {
+  ReleaseGateError,
+  beginRelease,
+  completeRelease,
+  failRelease,
+  getReleaseGateStatus,
+  verifyReleaseTarget,
+} from '@/lib/pierrot/dev/workbench/releaseGate';
+import {
   WORKER_LEASE_SECONDS,
   WORKER_MAX_POLL_INTERVAL_MS,
   WORKER_MIN_POLL_INTERVAL_MS,
@@ -156,6 +164,9 @@ function errorResponse(error: unknown) {
   }
   if (error instanceof WorkbenchGitHubError) {
     return json({ error: error.message, code: error.code }, error.status === 403 ? 403 : 502);
+  }
+  if (error instanceof ReleaseGateError) {
+    return json({ error: error.message, code: error.code }, error.status);
   }
   console.error('[Pierrot Dev Worker API] request failed', {
     code: error instanceof Error ? error.name : 'unknown',
@@ -535,6 +546,75 @@ export async function POST(req: Request) {
           pollIntervalMs: WORKER_POLL_INTERVAL_MS,
           idleGraceSeconds: idleGraceSeconds(),
         });
+      }
+
+      case 'release_status': {
+        const status = await getReleaseGateStatus(
+          text(body.repository, 40) === 'pierrot' ? 'pierrot' : 'newlove'
+        );
+        return json({ ok: true, release: status, serverTime: new Date().toISOString() });
+      }
+
+      case 'release_begin': {
+        const state = await beginRelease({
+          source: text(body.source, 160) || `release:${workerId}`,
+          runUrl: text(body.runUrl, 500) || null,
+          runner: text(body.runner, 200) || null,
+          repository: text(body.repository, 40) === 'pierrot' ? 'pierrot' : 'newlove',
+        });
+        return json({ ok: true, release: state, serverTime: new Date().toISOString() });
+      }
+
+      case 'release_verify': {
+        const id = text(body.releaseId, 160);
+        const expectedSha = text(body.expectedSha, 80);
+        if (!id || !expectedSha) {
+          return json({ error: 'releaseId and expectedSha are required.' }, 400);
+        }
+        const state = await verifyReleaseTarget({
+          id,
+          expectedSha,
+          repository: text(body.repository, 40) === 'pierrot' ? 'pierrot' : 'newlove',
+        });
+        return json({ ok: true, release: state, serverTime: new Date().toISOString() });
+      }
+
+      case 'release_complete': {
+        const id = text(body.releaseId, 160);
+        const promotedSha = text(body.promotedSha, 80);
+        if (!id || !promotedSha) {
+          return json({ error: 'releaseId and promotedSha are required.' }, 400);
+        }
+        const state = await completeRelease({
+          id,
+          promotedSha,
+          mainHead: text(body.mainHead, 80) || null,
+          repository: text(body.repository, 40) === 'pierrot' ? 'pierrot' : 'newlove',
+        });
+        return json({ ok: true, release: state, serverTime: new Date().toISOString() });
+      }
+
+      case 'release_fail': {
+        const id = text(body.releaseId, 160);
+        if (!id) return json({ error: 'releaseId is required.' }, 400);
+        const stage = text(body.stage, 40);
+        const state = await failRelease({
+          id,
+          stage: [
+            'preflight',
+            'verify',
+            'build',
+            'promote',
+            'verify-production',
+            'done',
+            'failed',
+          ].includes(stage)
+            ? (stage as Parameters<typeof failRelease>[0]['stage'])
+            : 'failed',
+          reason: text(body.reason, 4000) || 'Release failed.',
+          runUrl: text(body.runUrl, 500) || null,
+        });
+        return json({ ok: true, release: state, serverTime: new Date().toISOString() });
       }
 
       case 'event': {

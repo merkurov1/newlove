@@ -132,12 +132,14 @@ jobs:
           node --check scripts/pierrot/dev-worker.mjs
           node --check scripts/pierrot/dev-worker-lib.mjs
           node --check scripts/pierrot/actions-preflight.mjs
+          node --check scripts/pierrot/release-control.mjs
 
       - name: Executor unit tests
         run: |
           node --test \
             scripts/pierrot/__tests__/dev-worker-lib.test.mjs \
-            scripts/pierrot/__tests__/actions-executor.test.mjs
+            scripts/pierrot/__tests__/actions-executor.test.mjs \
+            scripts/pierrot/__tests__/release-pipeline.test.mjs
 
   migration:
     name: Migration apply and rollback

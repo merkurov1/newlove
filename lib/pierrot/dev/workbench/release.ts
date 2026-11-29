@@ -3,7 +3,8 @@ import { getDevRepositoryConfig } from '../repositories';
 import type { DevRepositoryKey } from '../types';
 import { commitUrl, getBranchHead, getCommitRange, getLatestProductionDeployment } from './github';
 import { getFinalizationReport } from './finalization';
-import { isWorkbenchSchemaReady } from './store';
+import { isWorkbenchSchemaReady, isExecutionModeSchemaReady } from './store';
+import { INCREMENTAL_INTEGRATION_BRANCH } from './executionMode';
 import type { DevReleaseCheck, DevReleaseCommit, DevReleaseOverview } from './types';
 
 assertServerOnly('lib/pierrot/dev/workbench/release');
@@ -76,6 +77,39 @@ export async function getReleaseOverview(
     blockers.push(detail);
   }
 
+  let integrationSha: string | null = null;
+  let integrationError: string | null = null;
+  try {
+    integrationSha = await getBranchHead(repository, INCREMENTAL_INTEGRATION_BRANCH);
+  } catch (error) {
+    integrationError = messageOf(error);
+  }
+
+  // The explicit release promotes the accumulated integration branch. Before
+  // the first incremental task lands there is no branch yet; fall back to main
+  // so the readiness report still explains what would be released.
+  const targetSha = integrationSha || mainSha;
+  if (integrationSha) {
+    checks.push(
+      releaseCheck(
+        'integration',
+        'Integration branch',
+        'ok',
+        `${INCREMENTAL_INTEGRATION_BRANCH} is at ${shortSha(integrationSha)}. This is the exact release target.`
+      )
+    );
+  } else {
+    checks.push(
+      releaseCheck(
+        'integration',
+        'Integration branch',
+        'warn',
+        integrationError ||
+          `No ${INCREMENTAL_INTEGRATION_BRANCH} branch yet. A release would fall back to ${shortSha(mainSha)}.`
+      )
+    );
+  }
+
   const deployment = await getLatestProductionDeployment(repository);
 
   if (deployment.commitSha) {
@@ -104,12 +138,12 @@ export async function getReleaseOverview(
   let commits: DevReleaseCommit[] = [];
   let compareError: string | null = null;
 
-  if (mainSha && deployment.commitSha) {
-    if (mainSha.toLowerCase() === deployment.commitSha.toLowerCase()) {
+  if (targetSha && deployment.commitSha) {
+    if (targetSha.toLowerCase() === deployment.commitSha.toLowerCase()) {
       behindBy = 0;
     } else {
       try {
-        const range = await getCommitRange(repository, deployment.commitSha, mainSha);
+        const range = await getCommitRange(repository, deployment.commitSha, targetSha);
         behindBy = range.aheadBy;
         productionAheadBy = range.behindBy;
         commits = [...range.commits]
@@ -130,32 +164,32 @@ export async function getReleaseOverview(
   }
 
   if (productionAheadBy > 0) {
-    const detail = `Production has ${productionAheadBy} commit(s) that are not in ${branch}. Reconcile the divergence before releasing ${shortSha(mainSha)}.`;
-    checks.push(releaseCheck('behind', 'Main vs production', 'error', detail));
+    const detail = `Production has ${productionAheadBy} commit(s) that are not in main or the release target. Reconcile the divergence before releasing ${shortSha(targetSha)}.`;
+    checks.push(releaseCheck('behind', 'Release target vs production', 'error', detail));
     blockers.push(detail);
   } else if (behindBy === 0) {
     checks.push(
       releaseCheck(
         'behind',
-        'Main vs production',
+        'Release target vs production',
         'ok',
-        'Production already runs the main head commit. Nothing to release.'
+        'Production already runs the release target. Nothing to release.'
       )
     );
   } else if (behindBy !== null && behindBy > 0) {
     checks.push(
       releaseCheck(
         'behind',
-        'Main vs production',
+        'Release target vs production',
         'ok',
-        `${behindBy} commit(s) landed in main and are not in production yet.`
+        `${behindBy} commit(s) are accumulated for the next release and are not in production yet.`
       )
     );
   } else {
     const detail =
       compareError ||
-      'Main cannot be compared with the production commit until both SHAs are readable.';
-    checks.push(releaseCheck('behind', 'Main vs production', 'unknown', detail));
+      'The release target cannot be compared with the production commit until both SHAs are readable.';
+    checks.push(releaseCheck('behind', 'Release target vs production', 'unknown', detail));
     if (compareError) blockers.push(detail);
   }
 
@@ -179,6 +213,28 @@ export async function getReleaseOverview(
     blockers.push('The additive workbench migration is not applied.');
   }
 
+  let executionModeReady = false;
+  try {
+    executionModeReady = await isExecutionModeSchemaReady();
+  } catch {
+    executionModeReady = false;
+  }
+  checks.push(
+    releaseCheck(
+      'execution-mode-schema',
+      'Execution mode migration',
+      executionModeReady ? 'ok' : integrationSha ? 'error' : 'warn',
+      executionModeReady
+        ? 'The additive execution-mode migration is applied.'
+        : integrationSha
+          ? 'The integration branch exists but the additive execution-mode migration is not applied.'
+          : 'No integration branch and no execution-mode migration yet.'
+    )
+  );
+  if (integrationSha && !executionModeReady) {
+    blockers.push('The additive execution-mode migration is not applied.');
+  }
+
   const finalization = await getFinalizationReport();
   if (finalization && ['blocked', 'failed'].includes(finalization.stage)) {
     const detail =
@@ -200,7 +256,7 @@ export async function getReleaseOverview(
   }
 
   const canRelease =
-    Boolean(mainSha) &&
+    Boolean(targetSha) &&
     Boolean(deployment.commitSha) &&
     productionAheadBy === 0 &&
     behindBy !== null &&
@@ -227,7 +283,7 @@ export async function getReleaseOverview(
     : {
         available: false,
         reason:
-          'Production release execution is not connected in this deployment. The exact target SHA is shown, but Admin only reports readiness.',
+          'Production release execution is not connected in this read-only console. Use the owner-triggered Pierrot Release workflow.',
         url: null,
       };
 
@@ -238,12 +294,23 @@ export async function getReleaseOverview(
     main: mainSha
       ? { sha: mainSha, shortSha: shortSha(mainSha) || '', url: commitUrl(repository, mainSha) }
       : null,
+    integration: integrationSha
+      ? {
+          sha: integrationSha,
+          shortSha: shortSha(integrationSha) || '',
+          url: commitUrl(repository, integrationSha),
+        }
+      : null,
     production: {
       ...deployment,
       shortSha: shortSha(deployment.commitSha),
     },
-    target: mainSha
-      ? { sha: mainSha, shortSha: shortSha(mainSha) || '', url: commitUrl(repository, mainSha) }
+    target: targetSha
+      ? {
+          sha: targetSha,
+          shortSha: shortSha(targetSha) || '',
+          url: commitUrl(repository, targetSha),
+        }
       : null,
     behindBy,
     commits,

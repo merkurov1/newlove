@@ -6,6 +6,11 @@ Scope: migrate Pierrot Dev execution from the long-lived GitHub Codespace to
 ephemeral GitHub Actions runners **without** changing the product, the queue or
 the review/merge rules. Codespaces stay available as the manual reserve.
 
+> Per-task execution modes and the explicit release workflow are documented in
+> [`docs/pierrot-dev-release-pipeline.md`](./pierrot-dev-release-pipeline.md).
+> This file still describes the legacy isolated-branch/PR flow used by the two
+> grandfathered tasks.
+
 ---
 
 ## 1. Audit (before executor changes)

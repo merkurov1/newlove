@@ -1,0 +1,151 @@
+name: Pierrot Release
+
+# Explicit owner-only release.
+#
+# A task commit is never deployed on its own. This workflow is the single
+# release trigger: it pauses the queue, refuses while a task is running, runs
+# the full test suite and one production build, then fast-forwards `main` to the
+# exact accumulated integration commit. The existing Vercel Git integration
+# performs the production deployment for `main`.
+#
+# No pull_request trigger exists, so fork/untrusted code never receives secrets.
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Type "release" to confirm the production release.'
+        required: true
+        type: string
+      runner_label:
+        description: 'Runner label. Reuse the existing Codespaces self-hosted runner label where configured; otherwise ubuntu-latest.'
+        required: false
+        default: 'ubuntu-latest'
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: pierrot-release
+  cancel-in-progress: false
+
+env:
+  NEXT_TELEMETRY_DISABLED: '1'
+  PIERROT_DEV_API_URL: ${{ vars.PIERROT_DEV_API_URL || 'https://www.merkurov.love' }}
+  PIERROT_RELEASE_CONTEXT: ${{ runner.temp }}/pierrot-release-context.json
+  GITHUB_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+jobs:
+  release:
+    name: Verify and promote the integration branch
+    runs-on: ${{ inputs.runner_label || 'ubuntu-latest' }}
+    timeout-minutes: 120
+    steps:
+      - name: Confirm owner intent
+        if: ${{ inputs.confirm != 'release' }}
+        run: |
+          echo "::error::Release refused. workflow_dispatch input confirm must be exactly 'release'."
+          exit 1
+
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          run_install: false
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Release preflight (pause queue, record exact target)
+        env:
+          PIERROT_DEV_WORKER_TOKEN: ${{ secrets.PIERROT_DEV_WORKER_TOKEN }}
+        run: |
+          echo "RELEASE_STAGE=preflight" >> "$GITHUB_ENV"
+          node scripts/pierrot/release-control.mjs preflight
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck (full)
+        run: |
+          echo "RELEASE_STAGE=verify" >> "$GITHUB_ENV"
+          pnpm typecheck
+
+      - name: Lint (full)
+        run: pnpm lint
+
+      - name: Unit and integration tests (full, once)
+        run: pnpm test --runInBand
+
+      - name: Production build (once)
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: https://placeholder.supabase.co
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: placeholder-anon-key
+          SUPABASE_URL: https://placeholder.supabase.co
+          SUPABASE_ANON_KEY: placeholder-anon-key
+          SUPABASE_SERVICE_ROLE_KEY: placeholder-service-role-key
+        run: |
+          echo "RELEASE_STAGE=build" >> "$GITHUB_ENV"
+          pnpm build
+
+      - name: Verify target and fast-forward main
+        env:
+          PIERROT_DEV_WORKER_TOKEN: ${{ secrets.PIERROT_DEV_WORKER_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.PIERROT_DEV_PUSH_TOKEN || secrets.GITHUB_TOKEN }}
+        run: |
+          echo "RELEASE_STAGE=promote" >> "$GITHUB_ENV"
+          git config --global http.https://github.com/.extraheader "AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)"
+          node scripts/pierrot/release-control.mjs promote
+          echo "RELEASE_STAGE=verify-production" >> "$GITHUB_ENV"
+
+      - name: Record failure and recovery path
+        if: failure()
+        env:
+          PIERROT_DEV_WORKER_TOKEN: ${{ secrets.PIERROT_DEV_WORKER_TOKEN }}
+          RELEASE_FAILURE_STAGE: ${{ env.RELEASE_STAGE }}
+          RELEASE_FAILURE_REASON: ${{ github.job }} failed; inspect the run logs for the failing stage. No release was promoted unless the promote step completed.
+        run: node scripts/pierrot/release-control.mjs fail
+
+      - name: Write non-secret release summary
+        if: always()
+        run: |
+          node - <<'NODE'
+          const fs = require('node:fs');
+          let context = null;
+          try {
+            context = JSON.parse(fs.readFileSync(process.env.PIERROT_RELEASE_CONTEXT, 'utf8'));
+          } catch {}
+          const summary = {
+            repository: process.env.GITHUB_REPOSITORY || null,
+            runId: process.env.GITHUB_RUN_ID || null,
+            runAttempt: process.env.GITHUB_RUN_ATTEMPT || null,
+            runUrl: process.env.GITHUB_RUN_URL || null,
+            stage: process.env.RELEASE_STAGE || null,
+            releaseId: context?.releaseId || null,
+            integrationBranch: context?.integrationBranch || null,
+            targetSha: context?.expectedSha || null,
+            mainHeadAtStart: context?.mainHead || null,
+            commitRange: context?.commitRange || null,
+            secretsIncluded: false,
+            generatedAt: new Date().toISOString(),
+          };
+          fs.writeFileSync('pierrot-release-summary.json', JSON.stringify(summary, null, 2));
+          NODE
+
+      - name: Upload non-secret release summary
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: pierrot-release-summary-${{ github.run_id }}-${{ github.run_attempt }}
+          path: pierrot-release-summary.json
+          if-no-files-found: ignore
+          retention-days: 14

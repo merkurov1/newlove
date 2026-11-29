@@ -23,6 +23,7 @@ export function buildExecutionPrompt(input: {
   repositoryFullName: string;
   baseRef: string;
   baseCommit: string | null;
+  executionMode?: 'legacy' | 'incremental';
 }): string {
   const { task } = input;
   const lines: string[] = [];
@@ -33,6 +34,7 @@ export function buildExecutionPrompt(input: {
     `Task ID: ${task.id}`,
     `Attempt ID: ${input.attemptId}`,
     `Attempt: ${input.attemptNumber}`,
+    `Execution mode: ${input.executionMode || 'legacy'}`,
     `Repository: ${input.repositoryFullName}`,
     `Base ref: ${input.baseRef}`,
     input.baseCommit ? `Base commit: ${input.baseCommit}` : '',
@@ -41,15 +43,21 @@ export function buildExecutionPrompt(input: {
     `## Execution rules`,
     ``,
     `1. Work only inside the current repository working directory. Do not leave it.`,
-    `2. Do not run git commands that rewrite history, switch branches, push, create pull requests, merge or deploy. The runner owns git, push, commit and PR creation.`,
+    `2. Do not run git commands that rewrite history, switch branches, push, create pull requests, merge or deploy. The runner owns git, push and commit. The server creates a PR only in legacy mode.`,
     `3. Never read, print, copy or modify secrets: .env files, credential files, private keys, tokens, Supabase service keys, GitHub tokens or production credentials.`,
     `4. Do not deploy to production, do not call Vercel or Supabase management APIs, do not enable paid services.`,
     `5. Do not modify unrelated modules. Keep the diff focused on the task.`,
-    `6. Run the relevant lint, typecheck and tests for the touched area when they exist and are reasonably fast. Never claim a command passed unless it actually ran and exited 0.`,
-    `7. Do not add a migration unless the task explicitly requires it. Migrations must be additive and must not be applied to production.`,
-    `8. Keep every user-facing flow working. Preserve existing URLs and data compatibility.`,
-    `9. Resource limits: execution timeout ${Math.round(EXECUTION_LIMITS.timeoutMs / 60000)} minutes, at most ${EXECUTION_LIMITS.maxFilesChanged} changed files.`,
-    `10. If the task is blocked or under-specified, stop and explain the blocker instead of inventing scope.`,
+    `6. Run the relevant lint, typecheck and tests for the touched area when they exist and are reasonably fast. Do not run a production build or the full suite. Never claim a command passed unless it actually ran and exited 0.`,
+    ...(input.executionMode === 'incremental'
+      ? [
+          `7. This task commits to one shared integration branch. A release is a separate owner action. Do not open a pull request or trigger a Preview.`,
+          `8. Report at least one passing baseline command and no failed command. A failed or missing baseline blocks the task instead of committing it as successful.`,
+        ]
+      : []),
+    `9. Do not add a migration unless the task explicitly requires it. Migrations must be additive and must not be applied to production.`,
+    `10. Keep every user-facing flow working. Preserve existing URLs and data compatibility.`,
+    `11. Resource limits: execution timeout ${Math.round(EXECUTION_LIMITS.timeoutMs / 60000)} minutes, at most ${EXECUTION_LIMITS.maxFilesChanged} changed files.`,
+    `12. If the task is blocked or under-specified, stop and explain the blocker instead of inventing scope.`,
     ``,
     `## Required final answer`,
     ``,

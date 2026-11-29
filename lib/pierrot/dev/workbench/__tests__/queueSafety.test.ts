@@ -15,6 +15,7 @@ jest.mock('../store', () => ({
   getTaskRow: jest.fn(),
   getTaskRowUnscoped: jest.fn(),
   isExecutionRetrySchemaReady: jest.fn(async () => true),
+  isExecutionModeSchemaReady: jest.fn(async () => true),
   isUuid: jest.fn(),
   leaseExpiryIso: jest.fn(),
   listAttempts: jest.fn(),

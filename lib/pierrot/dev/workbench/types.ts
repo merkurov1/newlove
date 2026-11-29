@@ -30,6 +30,17 @@ export type DevAttemptStatus =
 
 export type DevBatchStatus = 'draft' | 'active' | 'paused' | 'completed' | 'archived';
 
+export type DevBaselineVerification = {
+  status: 'passed' | 'failed' | 'not_run';
+  required: boolean;
+  commands: Array<{ name: string; status: 'passed' | 'failed' | 'skipped'; detail: string }>;
+  passed: string[];
+  failed: string[];
+  skipped: string[];
+  reason: string;
+  checkedAt: string;
+};
+
 export type DevActionsDispatchStatus =
   | 'requested'
   | 'accepted'
@@ -70,6 +81,18 @@ export type DevWorkbenchTask = {
    * manual reserve. `null` keeps legacy tasks claimable by either executor.
    */
   assignedExecutor?: 'actions' | 'codespace' | null;
+  /**
+   * Durable execution flow. `legacy` keeps the isolated attempt branch, pull
+   * request, full CI and Preview flow. `incremental` commits to one shared
+   * integration branch and is released explicitly by the owner.
+   */
+  executionMode: 'legacy' | 'incremental';
+  /** Baseline report persisted with a successful incremental commit. */
+  baselineVerification?: DevBaselineVerification | null;
+  /** Exact commit produced by this task on the shared integration branch. */
+  integrationCommitSha?: string | null;
+  /** Set when the task's commit was included in a successful release. */
+  releasedAt?: string | null;
   /**
    * Timestamp of the last repository_dispatch request. Non-null marks a
    * dispatch as already requested so Admin polling cannot launch duplicates.
@@ -808,8 +831,10 @@ export type DevReleaseOverview = {
   branch: string;
   checkedAt: string;
   main: { sha: string; shortSha: string; url: string } | null;
+  /** Accumulated incremental commits that the explicit release promotes. */
+  integration?: { sha: string; shortSha: string; url: string } | null;
   production: (DevDeploymentStatus & { shortSha: string | null }) | null;
-  /** Exact commit a Deploy action would release: the main branch head. */
+  /** Exact commit a Deploy action would release: the integration branch head. */
   target: { sha: string; shortSha: string; url: string } | null;
   behindBy: number | null;
   commits: DevReleaseCommit[];

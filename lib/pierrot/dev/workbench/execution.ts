@@ -18,6 +18,7 @@ import {
   getTaskRow,
   getTaskRowUnscoped,
   getWorker,
+  isExecutionModeSchemaReady,
   isExecutionRetrySchemaReady,
   isUuid,
   leaseExpiryIso,
@@ -40,6 +41,13 @@ import {
   truncateText,
 } from './state';
 import { buildExecutionPrompt } from './prompt';
+import {
+  INCREMENTAL_INTEGRATION_BRANCH,
+  baselineBlocksCompletion,
+  evaluateBaselineVerification,
+  executionModeForTask,
+  isIncrementalMode,
+} from './executionMode';
 import { decideExecutionRetry } from './retry';
 import { collectAttemptEvidence } from './evidence';
 import { buildAttemptCost } from './costs';
@@ -247,6 +255,7 @@ export async function claimTaskForWorker(
     repositoryFullName: config.fullName,
     baseRef: claim.attempt.baseRef || material.baseRef,
     baseCommit: claim.attempt.baseCommit || material.baseCommit,
+    executionMode: claim.task.executionMode,
   });
 
   return { task: claim.task, attempt: claim.attempt, prompt };
@@ -586,20 +595,25 @@ export async function completeAttempt(
   if (attempt.status === 'completed') {
     const existingTask = await getTaskRowUnscoped(attempt.taskId);
     if (existingTask) {
-      // The attempt is already terminal. A PR read/create failure must not stop
-      // the completion notification: the claim key makes the send idempotent,
-      // so a later successful retry cannot announce it twice.
-      let pullRequestError: unknown = null;
-      try {
-        await ensurePullRequest({ task: existingTask, attempt, workerId });
-      } catch (error) {
-        pullRequestError = error;
+      // A retry of an already completed incremental attempt must not create a
+      // pull request or Preview; the commit is already on the integration
+      // branch and verified by its baseline report.
+      if (!isIncrementalMode(existingTask.executionMode)) {
+        // The attempt is already terminal. A PR read/create failure must not
+        // stop the completion notification: the claim key makes the send
+        // idempotent, so a later successful retry cannot announce it twice.
+        let pullRequestError: unknown = null;
+        try {
+          await ensurePullRequest({ task: existingTask, attempt, workerId });
+        } catch (error) {
+          pullRequestError = error;
+        }
+        if (pullRequestError) throw pullRequestError;
       }
       const completedTask = await getTaskRowUnscoped(attempt.taskId);
       if (completedTask) {
         await notifyTaskCompleted(completedTask, attempt, attemptId);
       }
-      if (pullRequestError) throw pullRequestError;
     }
     return {
       attempt: (await getAttempt(attemptId)) || attempt,
@@ -620,10 +634,22 @@ export async function completeAttempt(
       : null;
   const changedFiles = normalizeFiles(result.changedFiles);
 
-  if (attempt.branch !== expectedBranch(attempt.taskId, attempt.attemptNumber)) {
+  const taskForMode = await getTaskRowUnscoped(attempt.taskId);
+  const executionMode = executionModeForTask(
+    attempt.taskId,
+    taskForMode?.executionMode ?? 'legacy'
+  );
+  const incremental = isIncrementalMode(executionMode);
+  const expectedAttemptBranch = incremental
+    ? INCREMENTAL_INTEGRATION_BRANCH
+    : expectedBranch(attempt.taskId, attempt.attemptNumber);
+
+  if (attempt.branch !== expectedAttemptBranch) {
     throw new WorkbenchExecutionError(
       'ATTEMPT_BRANCH_MISMATCH',
-      'Attempt branch does not match the expected pierrot/dev/<task>/<attempt> branch.'
+      incremental
+        ? `Incremental attempt branch must be ${INCREMENTAL_INTEGRATION_BRANCH}.`
+        : 'Attempt branch does not match the expected pierrot/dev/<task>/<attempt> branch.'
     );
   }
 
@@ -631,6 +657,128 @@ export async function completeAttempt(
   const warnings = Array.isArray(result.warnings)
     ? result.warnings.filter((item): item is string => typeof item === 'string').slice(0, 40)
     : [];
+  const baseline = evaluateBaselineVerification(commands, {
+    required: incremental,
+  });
+
+  // Incremental work is complete only with a passing baseline report. A failed
+  // or missing report never becomes a successful completion; the attempt is
+  // failed and the task is blocked with the exact reason. The pushed commit is
+  // recoverable, but it is not presented as verified and the release gate
+  // refuses while a task is active.
+  if (incremental && baselineBlocksCompletion(baseline)) {
+    const finishedAt = new Date().toISOString();
+    await patchAttempt(
+      attemptId,
+      {
+        status: 'failed',
+        finished_at: finishedAt,
+        exit_code: typeof result.exitCode === 'number' ? result.exitCode : null,
+        head_sha: headSha,
+        changed_files: changedFiles,
+        commands,
+        verification: {
+          ...(attempt.verification || {}),
+          ...(result.verification || {}),
+          baseline,
+          baselineVerification: baseline,
+          criteria: Array.isArray(result.criteria) ? result.criteria.slice(0, 60) : [],
+          selfReported: true,
+        },
+        warnings: [...warnings, baseline.reason].slice(-40),
+        result_summary: truncateText(result.summary, 12_000),
+        log_excerpt: truncateLog(result.logExcerpt),
+        progress_stage: 'failed',
+        error_code:
+          baseline.status === 'failed'
+            ? 'DEV_BASELINE_VERIFICATION_FAILED'
+            : 'DEV_BASELINE_VERIFICATION_MISSING',
+        error_message: truncateText(baseline.reason, 2000),
+      },
+      ['claimed', 'running']
+    ).catch(() => null);
+    await clearWorkerAttempt(workerId, attemptId).catch(() => {});
+    if (taskForMode && taskForMode.status === 'in_progress') {
+      await patchTask(taskForMode.id, {
+        status: 'blocked',
+        blocked_reason: baseline.reason,
+        last_error_code:
+          baseline.status === 'failed'
+            ? 'DEV_BASELINE_VERIFICATION_FAILED'
+            : 'DEV_BASELINE_VERIFICATION_MISSING',
+        last_error_message: truncateText(baseline.reason, 2000),
+        baseline_verification: baseline as unknown as Record<string, unknown>,
+      }).catch(() => null);
+    }
+    await appendEvent({
+      taskId: attempt.taskId,
+      attemptId,
+      workerId,
+      type: 'task.baseline_blocked',
+      level: 'error',
+      message: `Incremental task blocked: ${baseline.reason}`,
+      payload: { baseline, branch: attempt.branch, headSha },
+    }).catch(() => {});
+    throw new WorkbenchExecutionError(
+      baseline.status === 'failed'
+        ? 'DEV_BASELINE_VERIFICATION_FAILED'
+        : 'DEV_BASELINE_VERIFICATION_MISSING',
+      baseline.reason,
+      409
+    );
+  }
+
+  // Incremental completion requires an independently verified commit on the
+  // shared integration branch. A self-reported SHA or an unpushed partial
+  // commit must never mark the task complete.
+  if (incremental) {
+    const commitVerified =
+      Boolean(headSha) &&
+      Boolean(taskForMode) &&
+      (
+        await verifyAttemptHeadOnBranch({
+          repository: taskForMode!.repository,
+          branch: INCREMENTAL_INTEGRATION_BRANCH,
+          headSha: headSha!,
+        })
+      ).ok;
+    if (!commitVerified) {
+      const reason = headSha
+        ? `Commit ${headSha.slice(0, 7)} is not the verified head of ${INCREMENTAL_INTEGRATION_BRANCH}. The task was not marked complete.`
+        : 'No commit SHA was reported, so the incremental task was not marked complete.';
+      await patchAttempt(
+        attemptId,
+        {
+          status: 'failed',
+          finished_at: new Date().toISOString(),
+          exit_code: typeof result.exitCode === 'number' ? result.exitCode : null,
+          head_sha: headSha,
+          changed_files: changedFiles,
+          verification: {
+            ...(attempt.verification || {}),
+            ...(result.verification || {}),
+            executionMode,
+            baseline,
+            commitVerification: { ok: false, branch: INCREMENTAL_INTEGRATION_BRANCH, headSha },
+          },
+          progress_stage: 'failed',
+          error_code: 'INCREMENTAL_COMMIT_NOT_VERIFIED',
+          error_message: truncateText(reason, 2000),
+        },
+        ['claimed', 'running']
+      ).catch(() => null);
+      await clearWorkerAttempt(workerId, attemptId).catch(() => {});
+      if (taskForMode && taskForMode.status === 'in_progress') {
+        await patchTask(taskForMode.id, {
+          status: 'blocked',
+          blocked_reason: reason,
+          last_error_code: 'INCREMENTAL_COMMIT_NOT_VERIFIED',
+          last_error_message: truncateText(reason, 2000),
+        }).catch(() => null);
+      }
+      throw new WorkbenchExecutionError('INCREMENTAL_COMMIT_NOT_VERIFIED', reason, 409);
+    }
+  }
 
   // Cost is recorded with the attempt. Model cost is actual only when
   // OpenCode reported it; Codespaces cost is an estimate from measured runtime.
@@ -666,6 +814,9 @@ export async function completeAttempt(
       verification: {
         ...(attempt.verification || {}),
         ...(result.verification || {}),
+        executionMode,
+        baseline,
+        baselineVerification: baseline,
         criteria: Array.isArray(result.criteria) ? result.criteria.slice(0, 60) : [],
         cost,
         selfReported: true,
@@ -692,16 +843,33 @@ export async function completeAttempt(
   const task = await getTaskRowUnscoped(attempt.taskId);
   if (task) {
     if (task.status === 'in_progress') {
-      await patchTask(task.id, {
-        status: 'review',
-        result_commit: headSha,
-        result_notes: truncateText(result.summary, 12_000),
-        verification_status: 'not_run',
-        verification_notes: '',
-        verified_at: null,
-        last_error_code: null,
-        last_error_message: null,
-      });
+      if (incremental) {
+        // Incremental tasks are complete after their verified commit and
+        // persisted baseline report. They never enter the PR/review queue.
+        await patchTask(task.id, {
+          status: 'verified',
+          result_commit: headSha,
+          integration_commit_sha: headSha,
+          baseline_verification: baseline as unknown as Record<string, unknown>,
+          result_notes: truncateText(result.summary, 12_000),
+          verification_status: 'baseline_passed',
+          verification_notes: `Committed ${headSha?.slice(0, 7) || 'unknown'} to ${INCREMENTAL_INTEGRATION_BRANCH}. ${baseline.reason}`,
+          verified_at: finishedAt,
+          last_error_code: null,
+          last_error_message: null,
+        });
+      } else {
+        await patchTask(task.id, {
+          status: 'review',
+          result_commit: headSha,
+          result_notes: truncateText(result.summary, 12_000),
+          verification_status: 'not_run',
+          verification_notes: '',
+          verified_at: null,
+          last_error_code: null,
+          last_error_message: null,
+        });
+      }
     } else {
       // The task was cancelled or otherwise moved while the worker was
       // running. Keep the attempt history but do not resurrect the task.
@@ -724,9 +892,13 @@ export async function completeAttempt(
     attemptId,
     workerId,
     type: 'attempt.completed',
-    message: `Attempt ${attempt.attemptNumber} completed with ${changedFiles.length} changed file(s). Handed to review; not verified automatically.`,
+    message: incremental
+      ? `Attempt ${attempt.attemptNumber} completed with ${changedFiles.length} changed file(s); commit ${headSha?.slice(0, 7) || 'unknown'} verified on ${INCREMENTAL_INTEGRATION_BRANCH}.`
+      : `Attempt ${attempt.attemptNumber} completed with ${changedFiles.length} changed file(s). Handed to review; not verified automatically.`,
     payload: {
       headSha,
+      executionMode,
+      baseline,
       changedFiles: changedFiles.length,
       exitCode: result.exitCode,
       cost: {
@@ -737,6 +909,19 @@ export async function completeAttempt(
       },
     },
   });
+
+  if (incremental) {
+    // No pull request, no Preview, no review queue: the next queued task can be
+    // dispatched immediately after this verified commit.
+    const completedTask = task ? await getTaskRowUnscoped(task.id) : null;
+    if (completedTask) {
+      await notifyTaskCompleted(completedTask, updatedAttempt, attemptId).catch(() => {});
+    }
+    return {
+      attempt: (await getAttempt(attemptId)) || updatedAttempt,
+      task: completedTask || task,
+    };
+  }
 
   // PR creation is a side effect. Duplicate completion is guarded above and
   // the helper is safe to call again to repair a crash between the attempt and
@@ -1267,9 +1452,20 @@ export async function failAttempt(input: {
         dedupeKey: `task-manual-review:${attempt.id}`,
       });
     } else {
+      const baselineBlocked = /^DEV_BASELINE_VERIFICATION_/i.test(input.errorCode);
+      const baseline =
+        input.verification?.baseline &&
+        typeof input.verification.baseline === 'object' &&
+        !Array.isArray(input.verification.baseline)
+          ? (input.verification.baseline as Record<string, unknown>)
+          : null;
       await patchTask(task.id, {
         ...basePatch,
-        status: 'failed',
+        status: baselineBlocked ? 'blocked' : 'failed',
+        blocked_reason: baselineBlocked ? truncateText(input.errorMessage, 2000) : null,
+        ...(baseline && (await isExecutionModeSchemaReady())
+          ? { baseline_verification: baseline }
+          : {}),
         ...(retrySchemaReady ? { retry_after_at: null } : {}),
       });
       if (retryDecision.action !== 'fail' && !retrySchemaReady) {
@@ -1500,6 +1696,11 @@ export async function enqueueTask(
   if (await isExecutionRetrySchemaReady()) {
     // A fresh enqueue is immediately eligible; never inherit stale backoff.
     patch.retry_after_at = null;
+  }
+  if (await isExecutionModeSchemaReady()) {
+    // Persist the safe default explicitly. Grandfathered tasks keep legacy;
+    // everything newly queued uses the incremental integration branch.
+    patch.execution_mode = executionModeForTask(task.id, task.executionMode);
   }
   const queued = await transitionTask({
     userId,

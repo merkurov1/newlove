@@ -30,16 +30,20 @@ import { runProcess, terminateProcessGroup } from './dev-worker-process.mjs';
 import {
   ACTIONS_EXIT,
   BOOT_PHASES,
+  INCREMENTAL_INTEGRATION_BRANCH,
   activeAttemptOwnership,
   assertHostedActionsRunner,
+  baselineBlocksIncrementalCommit,
   buildExecutionId,
   checkCommitIdentity,
   classifyClaimOutcome,
   computeReadiness,
+  evaluateIncrementalBaseline,
   extractExecutorReport,
   extractOpenCodeDiagnostics,
   isAllowedWorkerBranch,
   isClaimForRequestedTask,
+  isIncrementalTask,
   isOpenCodeSuccess,
   isOrphanExecutorProcess,
   isVersionAtLeast,
@@ -683,8 +687,9 @@ async function prepareWorktree({ task, attempt }) {
     ? 'pierrot'
     : 'newlove';
   const repoDir = await ensureRepoCheckout(repository);
-  const baseRef = attempt.baseRef || 'main';
-  const branch = attempt.branch;
+  const incremental = isIncrementalTask(task);
+  const baseRef = incremental ? INCREMENTAL_INTEGRATION_BRANCH : attempt.baseRef || 'main';
+  const branch = incremental ? INCREMENTAL_INTEGRATION_BRANCH : attempt.branch;
 
   const fetch = await git(['fetch', '--prune', 'origin'], repoDir, 300000);
   if (fetch.code !== 0) {
@@ -699,7 +704,21 @@ async function prepareWorktree({ task, attempt }) {
     typeof attempt.baseCommit === 'string' && /^[0-9a-f]{40}$/i.test(attempt.baseCommit)
       ? attempt.baseCommit
       : null;
-  const startPoint = pinned || `origin/${baseRef}`;
+
+  let startPoint;
+  if (incremental) {
+    // The integration branch bootstraps from main the first time. After that
+    // every attempt starts from its current head so commits accumulate.
+    const integration = await git(
+      ['rev-parse', '--verify', `origin/${INCREMENTAL_INTEGRATION_BRANCH}`],
+      repoDir,
+      30000
+    );
+    startPoint =
+      integration.code === 0 ? `origin/${INCREMENTAL_INTEGRATION_BRANCH}` : 'origin/main';
+  } else {
+    startPoint = pinned || `origin/${baseRef}`;
+  }
 
   const add = await git(['worktree', 'add', '-B', branch, worktree, startPoint], repoDir, 120000);
   if (add.code !== 0) {
@@ -712,7 +731,7 @@ async function prepareWorktree({ task, attempt }) {
     repoDir,
     worktree,
     branch,
-    baseRef,
+    baseRef: incremental ? INCREMENTAL_INTEGRATION_BRANCH : baseRef,
     baseCommit: head.code === 0 ? head.stdout.trim() : null,
   };
 }
@@ -884,10 +903,13 @@ async function commitAndPush({
   attemptId,
   attemptNumber,
   messagePrefix = 'pierrot(dev)',
+  incremental = false,
 }) {
-  if (!isAllowedWorkerBranch(branch)) {
+  if (!isAllowedWorkerBranch(branch, { allowIntegration: incremental })) {
     const error = new Error(
-      `Refusing to push to ${branch || 'an unknown branch'}: only pierrot/dev/<task>/<attempt> is allowed.`
+      incremental
+        ? `Refusing to push to ${branch || 'an unknown branch'}: only ${INCREMENTAL_INTEGRATION_BRANCH} is allowed for incremental tasks.`
+        : `Refusing to push to ${branch || 'an unknown branch'}: only pierrot/dev/<task>/<attempt> is allowed.`
     );
     error.code = 'WORKER_BRANCH_FORBIDDEN';
     await writePushFailure(attemptId, {
@@ -1144,6 +1166,7 @@ async function writeActionsOutcome(record) {
 
 async function executeClaim(claim) {
   const { task, attempt, prompt } = claim;
+  const incremental = isIncrementalTask(task);
   activeAttempt = attempt;
   idleSince = null;
   await writeActiveAttempt({
@@ -1174,13 +1197,14 @@ async function executeClaim(claim) {
     let preserved = null;
     const code = String(payload.errorCode || '');
     const shouldPreserve =
+      !incremental &&
       modelStarted &&
       Boolean(workspace) &&
       !commitSha &&
       !payload.headSha &&
       Array.isArray(payload.changedFiles) &&
       payload.changedFiles.length > 0 &&
-      !/^(CANCELLED_BY_OWNER|SECURITY_SENSITIVE_FILE|TOO_MANY_FILES|COMMIT_|PUSH_|BRANCH_)/.test(
+      !/^(CANCELLED_BY_OWNER|SECURITY_SENSITIVE_FILE|TOO_MANY_FILES|COMMIT_|PUSH_|BRANCH_|DEV_BASELINE_)/.test(
         code
       );
     if (shouldPreserve && workspace) {
@@ -1365,6 +1389,26 @@ async function executeClaim(claim) {
       return false;
     }
 
+    // Incremental tasks must prove a cheap baseline before their commit lands
+    // on the shared integration branch. No passing command or any failed
+    // command fails closed; the full suite/build belongs to the release gate.
+    const baseline = incremental ? evaluateIncrementalBaseline(report || {}) : null;
+    if (incremental && baselineBlocksIncrementalCommit(baseline)) {
+      await failClaim({
+        attemptId: attempt.id,
+        errorCode:
+          baseline?.status === 'failed'
+            ? 'DEV_BASELINE_VERIFICATION_FAILED'
+            : 'DEV_BASELINE_VERIFICATION_MISSING',
+        errorMessage: baseline?.reason || 'No passing baseline command was reported.',
+        exitCode: runResult.code,
+        logExcerpt,
+        changedFiles,
+        verification: { baseline },
+      });
+      return false;
+    }
+
     // Executor diagnostics are persisted before the runner commits.
     if (sessionId) {
       await api('event', {
@@ -1385,6 +1429,7 @@ async function executeClaim(claim) {
           taskId: task.id,
           attemptId: attempt.id,
           attemptNumber: attempt.attemptNumber,
+          incremental,
         });
         commitSha = pushed.commitSha;
         pushedFiles = pushed.files;
@@ -1438,6 +1483,8 @@ async function executeClaim(claim) {
         workerVersion: WORKER_VERSION,
         executor: ACTIONS_MODE ? 'github-actions' : 'codespace',
         executionId: EXECUTION_ID,
+        executionMode: incremental ? 'incremental' : 'legacy',
+        baseline,
         commitSigned,
         selfReported: true,
         unverified: Array.isArray(parsedReport.unverified)

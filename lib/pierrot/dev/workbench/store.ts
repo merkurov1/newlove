@@ -10,6 +10,7 @@ import {
 } from './state';
 import { estimateTaskCost } from './costs';
 import { sortQueueFifo } from './queueOrder';
+import { executionModeForTask } from './executionMode';
 import { hasVerifiableAcceptanceCriteria } from '../acceptanceCriteria';
 import type {
   DevAttempt,
@@ -35,6 +36,8 @@ const ACTIONS_ROUTING_TASK_COLUMNS = ',assigned_executor,actions_dispatch_reques
 const ACTIONS_DISPATCH_TASK_COLUMNS =
   ',actions_dispatch_status,actions_dispatch_reason_code,actions_dispatch_reason,actions_dispatch_correlation_id,actions_dispatch_attempts,actions_dispatch_last_attempt_at,actions_dispatch_next_retry_at,actions_dispatch_updated_at';
 const EXECUTION_RETRY_TASK_COLUMNS = ',retry_after_at';
+const EXECUTION_MODE_TASK_COLUMNS =
+  ',execution_mode,baseline_verification,integration_commit_sha,released_at';
 const ACTIONS_DISPATCH_STATUSES = new Set([
   'requested',
   'accepted',
@@ -160,6 +163,14 @@ export function mapTaskRow(row: Record<string, unknown>): DevWorkbenchTask {
       row.assigned_executor === 'actions' || row.assigned_executor === 'codespace'
         ? row.assigned_executor
         : null,
+    executionMode: executionModeForTask(String(row.id || ''), row.execution_mode ?? 'legacy'),
+    baselineVerification:
+      row.baseline_verification && typeof row.baseline_verification === 'object'
+        ? (row.baseline_verification as DevWorkbenchTask['baselineVerification'])
+        : null,
+    integrationCommitSha:
+      typeof row.integration_commit_sha === 'string' ? row.integration_commit_sha : null,
+    releasedAt: typeof row.released_at === 'string' ? row.released_at : null,
     actionsDispatchRequestedAt:
       typeof row.actions_dispatch_requested_at === 'string'
         ? row.actions_dispatch_requested_at
@@ -426,10 +437,7 @@ export async function tryClaimSetting(key: string, value: unknown): Promise<bool
 /** Release a delivery claim after a failed send so a retry can try again. */
 export async function deleteSetting(key: string): Promise<void> {
   try {
-    const { error } = await store()
-      .from('pierrot_dev_settings')
-      .delete()
-      .eq('key', key);
+    const { error } = await store().from('pierrot_dev_settings').delete().eq('key', key);
     if (error) throw error;
   } catch {
     // A stale claim expires after the notification helper's lease window.
@@ -465,6 +473,57 @@ export async function recordIntegrationSuccess(key: string): Promise<void> {
 
 export async function isQueuePaused(): Promise<boolean> {
   return (await getSetting<boolean>('queue_paused', false)) === true;
+}
+
+/**
+ * Atomically pause the queue for an owner release.
+ *
+ * The SQL function takes the same advisory lock as a claim, so a release can
+ * never open while a task is between "no active attempt" and "claim created".
+ * Returns `null` when the additive release-gate function is unavailable, so the
+ * caller can fall back to the older best-effort checks without crashing.
+ */
+export async function beginReleaseGateRpc(): Promise<{
+  ok: boolean;
+  code: string;
+  reason: string;
+  previousPaused: boolean;
+  activeAttemptId: string | null;
+  inProgressTasks: number;
+} | null> {
+  try {
+    const { data, error } = await store().rpc('pierrot_dev_release_begin');
+    if (error) {
+      const code = String(error.code || '');
+      const message = String(error.message || '');
+      if (
+        code === 'PGRST202' ||
+        /function .*pierrot_dev_release_begin.* does not exist/i.test(message)
+      ) {
+        return null;
+      }
+      throw error;
+    }
+    if (!data || typeof data !== 'object') return null;
+    const record = data as Record<string, unknown>;
+    const ok = record.ok === true;
+    return {
+      ok,
+      code: ok ? 'RELEASE_QUEUE_PAUSED' : String(record.code || 'RELEASE_ACTIVE_EXECUTION'),
+      reason: ok
+        ? 'The release gate paused the queue atomically.'
+        : 'An execution attempt or in-progress task blocked the release gate.',
+      previousPaused: record.previous_paused === true,
+      activeAttemptId:
+        typeof record.active_attempt_id === 'string' ? record.active_attempt_id : null,
+      inProgressTasks: Number.isFinite(Number(record.in_progress_tasks))
+        ? Math.max(0, Math.trunc(Number(record.in_progress_tasks)))
+        : 0,
+    };
+  } catch (error) {
+    if (error instanceof Error) throw error;
+    return null;
+  }
 }
 
 /**
@@ -722,6 +781,7 @@ export async function listTaskRows(input: {
 let actionsRoutingSchemaReady: boolean | null = null;
 let actionsDispatchRecoverySchemaReady: boolean | null = null;
 let executionRetrySchemaReady: boolean | null = null;
+let executionModeSchemaReady: boolean | null = null;
 
 /**
  * True only when the additive Actions routing migration is applied. This is a
@@ -780,6 +840,25 @@ export async function isExecutionRetrySchemaReady(force = false): Promise<boolea
 }
 
 /**
+ * True only when 2026-12-20 execution-mode columns are applied. Without them
+ * every task is treated as `legacy`, so a missing migration can never silently
+ * push work onto the shared integration branch.
+ */
+export async function isExecutionModeSchemaReady(force = false): Promise<boolean> {
+  if (!force && executionModeSchemaReady !== null) return executionModeSchemaReady;
+  try {
+    const { error } = await store()
+      .from('pierrot_dev_prompts')
+      .select('execution_mode,baseline_verification,integration_commit_sha')
+      .limit(1);
+    executionModeSchemaReady = !error;
+  } catch {
+    executionModeSchemaReady = false;
+  }
+  return executionModeSchemaReady;
+}
+
+/**
  * Select only columns that exist. Before the routing/recovery/retry migrations
  * are applied the rest of the workbench must keep working; callers then fail
  * explicitly (or degrade safely) with the migration file name.
@@ -788,10 +867,12 @@ async function taskColumns(): Promise<string> {
   const routing = await isActionsRoutingSchemaReady();
   const recovery = routing ? await isActionsDispatchRecoverySchemaReady() : false;
   const retry = await isExecutionRetrySchemaReady();
+  const executionMode = await isExecutionModeSchemaReady();
   let columns = BASE_TASK_COLUMNS;
   if (routing) columns += ACTIONS_ROUTING_TASK_COLUMNS;
   if (recovery) columns += ACTIONS_DISPATCH_TASK_COLUMNS;
   if (retry) columns += EXECUTION_RETRY_TASK_COLUMNS;
+  if (executionMode) columns += EXECUTION_MODE_TASK_COLUMNS;
   return columns;
 }
 
