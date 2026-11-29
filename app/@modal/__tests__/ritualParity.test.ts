@@ -9,6 +9,16 @@ function read(relative: string): string {
   return fs.readFileSync(path.join(ROOT, relative), 'utf8');
 }
 
+function cssBlock(source: string, selector: string): string {
+  const index = source.indexOf(`${selector} {`);
+
+  if (index === -1) return '';
+
+  const end = source.indexOf('\n}', index);
+
+  return end === -1 ? '' : source.slice(index, end);
+}
+
 const PARITY = [
   {
     ritual: 'Vigil',
@@ -65,6 +75,21 @@ describe('ritual modal and standalone route parity', () => {
     expect(castSource).toContain('!isModal && <TempleTopBar');
     expect(castSource).toContain("'min-h-[100dvh]'");
     expect(castSource).toContain('min-h-full');
+  });
+
+  it('keeps the Cast dialog on the same night-chapel shell as the Sanctuary', () => {
+    const shellSource = read('components/temple/RitualModal.tsx');
+    const mainCss = read('app/main.css');
+    const shellCss = cssBlock(mainCss, '.temple-modal__dialog');
+
+    expect(shellSource).toContain("'/cast': '#b7a8df'");
+    expect(shellCss).toContain('#3a1530');
+    expect(shellCss).toContain('#161236');
+    expect(shellCss).toContain('#080817');
+    expect(shellCss).not.toMatch(/#1c1713|#2b241d|#f6f1e8/i);
+    expect(mainCss).toMatch(
+      /\.temple-modal__header button:focus-visible[\s\S]*?outline: 2px solid #ffd58a/
+    );
   });
 
   it('keeps Absolution in the shared RitualModal shell with no second dialog', () => {

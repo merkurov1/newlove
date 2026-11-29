@@ -181,6 +181,14 @@ describe('Cast language selector', () => {
 
     expect(container.querySelector('.temple-topbar')).toBeTruthy();
     expect(container.querySelector('.cast-page')).toHaveAttribute('data-cast-variant', 'page');
+    expect(container.querySelector('.cast-page')).toHaveAttribute(
+      'data-cast-surface',
+      'night-chapel'
+    );
+    expect(container.querySelector('.cast-page')).toHaveAttribute(
+      'data-temple-theme',
+      'dark'
+    );
   });
 
   it('discloses AI processing, private storage and public visibility before the first question', () => {
@@ -309,6 +317,8 @@ describe('Cast drafts and presentation switching', () => {
     const root = modal.container.querySelector('.cast-page');
 
     expect(root).toHaveAttribute('data-cast-variant', 'modal');
+    expect(root).toHaveAttribute('data-cast-surface', 'lamplight');
+    expect(root).not.toHaveAttribute('data-temple-theme');
     expect(root).toHaveClass('cast-page--modal');
     expect(root).not.toHaveClass('min-h-[100dvh]');
     expect(modal.container.querySelector('.temple-topbar')).toBeNull();

@@ -1810,6 +1810,17 @@ body.ritual-route > header {
   min-width: 0;
 }
 
+.temple-topbar__back-full {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.temple-topbar__back-short {
+  display: none;
+}
+
 .temple-topbar__back span:last-child {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1827,13 +1838,43 @@ body.ritual-route > header {
   }
 
   .temple-topbar__back {
-    padding-inline: 0.75rem;
+    padding-inline: 0.6rem;
+  }
+
+  .temple-topbar__back-full {
+    display: none;
+  }
+
+  .temple-topbar__back-short {
+    display: inline-flex;
+    align-items: center;
+    letter-spacing: 0.08em;
+  }
+
+  .temple-topbar--sanctuary .temple-topbar__actions {
+    gap: 0.35rem;
+  }
+
+  .temple-topbar--sanctuary
+    .temple-topbar__actions
+    [data-testid='temple-language-switcher'] {
+    margin-right: 0.25rem;
+  }
+
+  .temple-topbar--sanctuary
+    .temple-topbar__actions
+    [data-testid='temple-language-switcher'] a {
+    padding-right: 0.45rem;
+    padding-left: 0.45rem;
   }
 }
 
 /*
- * Sanctuary daylight bar. The Cast page composes the shared Temple tokens, so
- * its chrome reads stone and gold instead of the dark amber ritual chrome.
+ * Sanctuary token bar. The Cast and Absolution pages compose the shared Temple
+ * token scope, so their chrome reads the current chapel palette — warm gold
+ * hairlines and lavender text at night — instead of the older amber ritual
+ * chrome. The generic token names keep the same component usable on any
+ * Temple surface.
  */
 .temple-topbar--sanctuary .temple-topbar__back,
 .temple-topbar--sanctuary .temple-topbar__actions > button {
