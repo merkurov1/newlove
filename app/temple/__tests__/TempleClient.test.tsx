@@ -8,6 +8,7 @@ import {
   within,
 } from '@testing-library/react';
 import TempleClient from '../TempleClient';
+import { TempleLocaleProvider } from '@/components/temple/TempleLocaleProvider';
 import { TEMPLE_HOME_ASSETS } from '@/lib/temple/homeAssets';
 import { resolveVigilFlame } from '@/lib/vigil/flame';
 
@@ -1055,5 +1056,43 @@ describe('Temple home composition', () => {
       ).toBeNull()
     );
     await waitFor(() => expect(trigger).toHaveFocus());
+  });
+
+  it('renders the Russian Sanctuary and keeps every ritual route localized', () => {
+    render(
+      <TempleLocaleProvider language="ru">
+        <TempleClient />
+      </TempleLocaleProvider>
+    );
+
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
+      'Цифровой храм'
+    );
+    expect(screen.getByRole('heading', { name: 'Ритуалы' })).toBeInTheDocument();
+
+    const ritualLinks = Array.from(
+      document.querySelectorAll('a[data-ritual]')
+    ).map((link) => link.getAttribute('href'));
+
+    expect(ritualLinks).toEqual([
+      '/ru/heartandangel/calm',
+      '/ru/heartandangel/letitgo',
+      '/ru/absolution',
+      '/ru/cast',
+    ]);
+  });
+
+  it('renders German Sanctuary copy without falling back to English', () => {
+    render(
+      <TempleLocaleProvider language="de">
+        <TempleClient />
+      </TempleLocaleProvider>
+    );
+
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
+      'Digitaler Tempel'
+    );
+    expect(screen.getByRole('heading', { name: 'Rituale' })).toBeInTheDocument();
+    expect(screen.getByText('Das Heiligtum · Digitaler Tempel')).toBeInTheDocument();
   });
 });

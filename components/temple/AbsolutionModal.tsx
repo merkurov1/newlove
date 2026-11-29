@@ -13,6 +13,7 @@ import {
   visitDurationMinutes,
 } from '@/lib/temple/visitTrace';
 import AbsolutionClient from '@/app/absolution/AbsolutionClient';
+import { useTempleLocale } from '@/components/temple/TempleLocaleProvider';
 
 /**
  * Dedicated compact Absolution ritual.
@@ -31,6 +32,7 @@ export default function AbsolutionModal({
   children?: ReactNode;
 }) {
   const router = useRouter();
+  const { copy } = useTempleLocale();
   const goBack = router.back;
   const dialogRef = useRef<HTMLDivElement>(null);
   const overlayRef = useRef<HTMLDivElement>(null);
@@ -183,7 +185,7 @@ export default function AbsolutionModal({
         <header className="absolution-modal__header">
           <div className="absolution-modal__heading">
             <span className="absolution-modal__eyebrow">
-              The Digital Temple
+              {copy.sanctuary.sanctuaryEyebrow}
             </span>
 
             <h2 id="absolution-modal-title">{title}</h2>
@@ -194,14 +196,14 @@ export default function AbsolutionModal({
             replace
             className="absolution-modal__fullpage"
           >
-            Full page ↗
+            {copy.nav.fullPage}
           </Link>
 
           <button
             ref={closeRef}
             type="button"
             onClick={close}
-            aria-label="Close Absolution"
+            aria-label={copy.nav.closeAbsolution}
             className="absolution-modal__close"
           >
             <X size={16} aria-hidden="true" />

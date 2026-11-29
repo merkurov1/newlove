@@ -27,6 +27,7 @@ import {
   writePublicIdentityPreference,
 } from '@/lib/temple/publicIdentity';
 import styles from '@/app/temple/temple.module.css';
+import { useTempleLocale } from '@/components/temple/TempleLocaleProvider';
 
 type IconComponent = React.ComponentType<{
   size?: number;
@@ -149,14 +150,18 @@ export default function TempleChronicles({
   } = useTempleChronicles();
 
   const [publicIdentity, setPublicIdentity] = useState(false);
+  const { language, copy } = useTempleLocale();
+  const t = copy.chronicles;
+  const dateLocale =
+    language === 'ru' ? 'ru-RU' : language === 'de' ? 'de-DE' : 'en-GB';
 
   useEffect(() => {
     setPublicIdentity(readPublicIdentityPreference());
   }, []);
 
   const days = useMemo(
-    () => groupTempleChronicleEvents(events),
-    [events]
+    () => groupTempleChronicleEvents(events, dateLocale),
+    [events, dateLocale]
   );
 
   const memory = aggregates ?? initialAggregates;
@@ -176,15 +181,13 @@ export default function TempleChronicles({
     <div className={styles.chronicleBody}>
       <section
         className={styles.statGrid}
-        aria-label="Temple memory in the last 30 days"
+        aria-label={t.memoryAria}
       >
         <div className={styles.stat}>
           <Activity size={18} aria-hidden="true" />
           <span className={styles.statValue}>{completedRituals}</span>
-          <span className={styles.statLabel}>Rituals kept</span>
-          <span className={styles.statNote}>
-            In the last 30 days
-          </span>
+          <span className={styles.statLabel}>{t.ritualsKept}</span>
+          <span className={styles.statNote}>{t.ritualsKeptNote}</span>
         </div>
 
         <div className={styles.stat}>
@@ -194,19 +197,15 @@ export default function TempleChronicles({
             aria-hidden="true"
           />
           <span className={styles.statValue}>{vigilSparks}</span>
-          <span className={styles.statLabel}>Vigil sparks</span>
-          <span className={styles.statNote}>
-            Sent to the shared heart
-          </span>
+          <span className={styles.statLabel}>{t.vigilSparks}</span>
+          <span className={styles.statNote}>{t.vigilSparksNote}</span>
         </div>
 
         <div className={styles.stat}>
           <Users size={18} aria-hidden="true" />
           <span className={styles.statValue}>{namedVisitors}</span>
-          <span className={styles.statLabel}>Named pilgrims</span>
-          <span className={styles.statNote}>
-            Only visitors who chose to be named
-          </span>
+          <span className={styles.statLabel}>{t.namedPilgrims}</span>
+          <span className={styles.statNote}>{t.namedPilgrimsNote}</span>
         </div>
       </section>
 
@@ -220,8 +219,8 @@ export default function TempleChronicles({
           aria-hidden="true"
         />
         {live
-          ? 'The chronicle is live.'
-          : 'The chronicle refreshes as the Temple changes.'}
+          ? t.live
+          : t.refreshing}
       </p>
 
       <label className={styles.chronicleIdentity}>
@@ -230,36 +229,31 @@ export default function TempleChronicles({
           checked={publicIdentity}
           onChange={handleIdentityToggle}
         />
-        <span>
-          Show my name next to future rituals. Off by default.
-        </span>
+        <span>{t.showName}</span>
       </label>
 
       {status === 'stale' && events.length > 0 && (
         <p className={styles.chronicleNotice} role="status">
-          Showing the entries already received. The chronicle will catch up
-          shortly.
+          {t.stale}
         </p>
       )}
 
       {status === 'error' && events.length === 0 && (
         <p className={styles.chronicleEmpty} role="status">
-          The chronicle is resting for a moment. Please try again shortly.
+          {t.error}
         </p>
       )}
 
       {status === 'loading' && events.length === 0 && (
         <p className={styles.chronicleEmpty} role="status">
-          Opening the chronicle…
+          {t.loading}
         </p>
       )}
 
       {status !== 'loading' &&
         status !== 'error' &&
         events.length === 0 && (
-          <p className={styles.chronicleEmpty}>
-            The chronicle is still empty. The first ritual will open it.
-          </p>
+          <p className={styles.chronicleEmpty}>{t.empty}</p>
         )}
 
       {days.length > 0 && (
@@ -277,14 +271,13 @@ export default function TempleChronicles({
           onClick={() => void loadMore()}
           disabled={loadingMore}
         >
-          {loadingMore ? 'Reading older entries…' : 'Read older entries'}
+          {loadingMore ? t.readingOlder : t.readOlder}
         </button>
       )}
 
       {error && events.length > 0 && status !== 'stale' && (
         <p className={styles.chronicleNotice} role="status">
-          The newest entries are still on their way. The older ones remain
-          here.
+          {t.newestOnWay}
         </p>
       )}
     </div>

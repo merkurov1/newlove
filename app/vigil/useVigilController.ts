@@ -6,6 +6,7 @@ import { supabase } from '@/lib/supabase-browser';
 import usePrefersReducedMotion from '@/components/pierrot/usePrefersReducedMotion';
 import useTempleIdentity from '@/hooks/useTempleIdentity';
 import { detectTelegramEnvironment } from '@/lib/telegram/detection';
+import { useTempleLocale } from '@/components/temple/TempleLocaleProvider';
 import {
   VIGIL_COOLDOWN_MS,
   formatVigilCooldown,
@@ -20,11 +21,6 @@ const CLOCK_REFRESH_MS = 30_000;
 const CLAIM_TIMEOUT_MS = 20_000;
 const TOKEN_READ_TIMEOUT_MS = 8_000;
 const AUTH_TIMEOUT_MS = 15_000;
-// Guest Send Spark starts the existing account flow and returns here. The path
-// is hard-coded (and accepted by the safe-return validator) so a guest cannot
-// be redirected anywhere else.
-const VIGIL_REGISTER_PATH = '/login?mode=register&next=%2Fvigil';
-const VIGIL_RETURN_PATH = '/vigil';
 
 /**
  * Read the browser session without letting a stalled storage/auth lock keep
@@ -93,6 +89,13 @@ function channelName(): string {
  * modal and the standalone route render exactly the same behaviour.
  */
 export function useVigilController() {
+  const { copy, path } = useTempleLocale();
+  const t = copy.vigil;
+  // Guest Send Spark starts the existing account flow and returns to the same
+  // localized Vigil. The path is generated from the real route table, so the
+  // safe-return validator still only accepts a known Temple route.
+  const registerPath = `/login?mode=register&next=${encodeURIComponent(path('vigil'))}`;
+  const returnPath = path('vigil');
   const identity = useTempleIdentity();
   const reduceMotion = usePrefersReducedMotion();
   const router = useRouter();
@@ -460,12 +463,12 @@ export function useVigilController() {
 
     if (!telegramContext) {
       try {
-        window.localStorage.setItem('login_redirect_path', VIGIL_RETURN_PATH);
+        window.localStorage.setItem('login_redirect_path', returnPath);
       } catch {
         // Private browsing can block storage; the URL already carries `next`.
       }
 
-      router.push(VIGIL_REGISTER_PATH);
+      router.push(registerPath);
       return false;
     }
 
@@ -490,7 +493,7 @@ export function useVigilController() {
 
       if (!refreshed) {
         setRateLimitMsg(
-          'Telegram could not confirm your identity. Reopen this page from the Telegram bot, then tap Send Spark again.'
+          t.telegramConfirmError
         );
         return false;
       }
@@ -500,7 +503,7 @@ export function useVigilController() {
       return true;
     } catch {
       setRateLimitMsg(
-        'Telegram sign-in could not be completed. Please try again.'
+        t.telegramSignInError
       );
       return false;
     } finally {
@@ -622,8 +625,8 @@ export function useVigilController() {
           setAuthExpired(true);
           setRateLimitMsg(
             telegramIdentity
-              ? 'Your Telegram session expired. Reopen the Mini App to send a spark.'
-              : 'Your session expired. Sign in again to send a spark.'
+              ? t.reopenMiniApp
+              : t.sessionExpiredSpark
           );
           setSpark(null);
           setIsLighting(false);
@@ -651,7 +654,7 @@ export function useVigilController() {
             applyCooldown(0);
             setRateLimitMsg(
               payload?.message ||
-                'Too many sparks right now. Please try again in a moment.'
+                t.tooManySparks
             );
           }
 
@@ -662,7 +665,7 @@ export function useVigilController() {
 
         if (!response.ok) {
           throw new Error(
-            payload?.error || 'The spark did not reach the heart.'
+            payload?.error || t.didNotReach
           );
         }
 
@@ -683,7 +686,7 @@ export function useVigilController() {
         // authoritative endpoint the homepage uses.
         applyCooldown(VIGIL_COOLDOWN_MS);
         setAuthExpired(false);
-        setSuccessMessage('Spark received · added to the shared heart');
+        setSuccessMessage(t.sent);
         void refreshSharedFlame();
         void refreshData();
 
@@ -706,8 +709,8 @@ export function useVigilController() {
         setSuccessMessage(null);
         setRateLimitMsg(
           aborted
-            ? 'The spark took too long to reach the heart. Please try again.'
-            : 'The spark did not reach the heart. Please try again.'
+            ? t.sparkTimeout
+            : t.didNotReach
         );
         setSpark(null);
         setIsLighting(false);

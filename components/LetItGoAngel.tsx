@@ -7,6 +7,7 @@ import useTempleIdentity from '@/hooks/useTempleIdentity';
 import TempleTopBar from './TempleTopBar';
 import { useRitualModalTimer } from './temple/useRitualModalTimer';
 import { logTempleEvent } from '@/lib/templeLogger';
+import { useTempleLocale } from './temple/TempleLocaleProvider';
 
 const ANGEL_WITH_HEART =
   'https://txvkqcitalfbjytmnawq.supabase.co/storage/v1/object/public/media/IMG_0919.png';
@@ -20,6 +21,8 @@ type TelegramWebApp = {
 };
 
 export default function LetItGoAngel() {
+  const { copy } = useTempleLocale();
+  const t = copy.letitgo;
   const { user, profile } = useAuth();
   const identity = useTempleIdentity();
   const [flyingHearts, setFlyingHearts] = useState<{ id: number }[]>([]);
@@ -131,16 +134,14 @@ export default function LetItGoAngel() {
       className={`ritual-scene ritual-scene--letitgo relative flex h-full min-h-0 w-full flex-col overflow-hidden ${skyGradient} select-none p-3 sm:p-6 animate-fade-in transition-colors duration-1000`}
     >
       <section className="sr-only" aria-labelledby="release-ritual-title">
-        <h1 id="release-ritual-title">Let It Go — Heart &amp; Angel ritual</h1>
-        <p>Release a burden into the sky and make room for lightness.</p>
+        <h1 id="release-ritual-title">{t.title}</h1>
+        <p>{t.intro}</p>
       </section>
 
       {/* Announced in both presentations; the visible counter lives in exactly
           one place (modal header or TempleTopBar). */}
       <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">
-        {clickCount === 1
-          ? '1 heart released'
-          : `${clickCount} hearts released`}
+        {clickCount === 1 ? t.releasedOne : t.heartsReleased(clickCount)}
       </p>
 
       <TempleTopBar
@@ -160,7 +161,7 @@ export default function LetItGoAngel() {
         data-testid="letitgo-instruction"
         className="relative z-30 mx-auto mt-2 max-w-[22rem] rounded-full border border-white/35 bg-black/35 px-4 py-2 text-center text-[10px] uppercase tracking-[0.16em] text-white shadow-sm backdrop-blur-sm sm:text-[11px]"
       >
-        Tap the angel to release a burden
+        {t.tapToRelease}
       </p>
 
       <div
@@ -188,10 +189,10 @@ export default function LetItGoAngel() {
           aria-describedby="letitgo-instruction"
           aria-label={
             showWithoutHeart
-              ? 'Angel is releasing the heart. Please wait.'
-              : 'Release a burden with the angel'
+              ? t.releasing
+              : t.tapHint
           }
-          title={showWithoutHeart ? 'Wait for the angel…' : 'Tap to let go'}
+          title={showWithoutHeart ? t.waitForAngel : t.releaseHint}
           className={`relative flex items-center justify-center p-4 transition-transform duration-200 animate-fade-in ${
             showWithoutHeart
               ? 'cursor-default'

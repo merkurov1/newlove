@@ -188,19 +188,28 @@ export type TempleChronicleDay = {
   events: TempleChronicleEvent[];
 };
 
-const DAY_FORMATTER = new Intl.DateTimeFormat('en-GB', {
-  day: 'numeric',
-  month: 'long',
-  year: 'numeric',
-  timeZone: 'UTC',
-});
+const DAY_FORMATTERS = new Map<string, Intl.DateTimeFormat>();
+
+function dayFormatter(locale: string): Intl.DateTimeFormat {
+  const existing = DAY_FORMATTERS.get(locale);
+  if (existing) return existing;
+
+  const formatter = new Intl.DateTimeFormat(locale, {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+  DAY_FORMATTERS.set(locale, formatter);
+  return formatter;
+}
 
 export function dayKey(iso: string): string {
   return new Date(iso).toISOString().slice(0, 10);
 }
 
-export function chronicleDayLabel(iso: string): string {
-  return DAY_FORMATTER.format(new Date(iso));
+export function chronicleDayLabel(iso: string, locale = 'en-GB'): string {
+  return dayFormatter(locale).format(new Date(iso));
 }
 
 /**
@@ -209,7 +218,8 @@ export function chronicleDayLabel(iso: string): string {
  * identical text.
  */
 export function groupTempleChronicleEvents(
-  events: readonly TempleChronicleEvent[]
+  events: readonly TempleChronicleEvent[],
+  locale = 'en-GB'
 ): TempleChronicleDay[] {
   const days: TempleChronicleDay[] = [];
 
@@ -224,7 +234,7 @@ export function groupTempleChronicleEvents(
 
     days.push({
       key,
-      label: chronicleDayLabel(event.occurredAt),
+      label: chronicleDayLabel(event.occurredAt, locale),
       events: [event],
     });
   });

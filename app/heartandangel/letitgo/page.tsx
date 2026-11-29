@@ -1,36 +1,11 @@
 import type { Metadata } from 'next';
+import { templeMetadata } from '@/lib/i18n/templeMetadata';
 import LetItGoAngel from '@/components/LetItGoAngel';
 import { JsonLd } from '@/components/seo/JsonLd';
 import { PageEvent } from '@/components/analytics/PageEvent';
 import { breadcrumbJsonLd, visualArtworkJsonLd } from '@/lib/structuredData';
 
-export const metadata: Metadata = {
-  title: 'Let It Go — Digital Temple | Merkurov Love',
-  description: 'Let It Go is an interactive ritual for releasing a burden into the sky within the Heart & Angel world by Anton Merkurov.',
-  alternates: { canonical: 'https://www.merkurov.love/heartandangel/letitgo' },
-  openGraph: {
-    title: 'Let It Go — Digital Temple',
-    description: 'Release a burden into the sky.',
-    url: 'https://www.merkurov.love/heartandangel/letitgo',
-    siteName: 'Merkurov Love',
-    images: [
-      {
-        url: 'https://txvkqcitalfbjytmnawq.supabase.co/storage/v1/object/public/media/IMG_0919.png',
-        width: 800,
-        height: 800,
-        alt: 'Let It Go Angel',
-      },
-    ],
-    locale: 'en_US',
-    type: 'website',
-  },
-  twitter: {
-    card: 'summary_large_image',
-    title: 'Let It Go — Digital Temple',
-    description: 'Release a burden into the sky.',
-    images: ['https://txvkqcitalfbjytmnawq.supabase.co/storage/v1/object/public/media/IMG_0919.png'],
-  },
-};
+export const metadata: Metadata = templeMetadata('letitgo', 'en');
 
 const LETITGO_DESCRIPTION =
   'Let It Go is an interactive ritual for releasing a burden into the sky within the Heart & Angel world.';

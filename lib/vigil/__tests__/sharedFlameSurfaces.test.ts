@@ -91,8 +91,14 @@ describe('shared Vigil flame surface contract', () => {
   });
 
   it('confirms success only after the server response', () => {
-    expect(home).toContain('added to the shared heart');
-    expect(controller).toContain('added to the shared heart');
+    const dictionary = fs.readFileSync(
+      path.join(ROOT, 'lib/i18n/temple.ts'),
+      'utf8'
+    );
+
+    expect(home).toContain('t.vigils.sent');
+    expect(controller).toContain('setSuccessMessage(t.sent)');
     expect(experience).toContain('vigil-success');
+    expect(dictionary).toContain('added to the shared heart');
   });
 });

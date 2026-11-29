@@ -19,6 +19,7 @@ import { formatVigilLifetimeLabel } from '@/lib/vigil/analytics';
 import VigilShare from '@/components/vigil/VigilShare';
 
 import { useVigilController } from './useVigilController';
+import { useTempleLocale } from '@/components/temple/TempleLocaleProvider';
 import styles from './vigil.module.css';
 
 const ANGEL_ART =
@@ -65,6 +66,9 @@ export default function VigilExperience({
     triggerRitual,
   } = useVigilController();
 
+  const { copy, path, language } = useTempleLocale();
+  const t = copy.vigil;
+
   const isTelegram = useIsTelegram();
   const isModal = presentation === 'modal';
   const [breathPhase, setBreathPhase] =
@@ -72,10 +76,10 @@ export default function VigilExperience({
 
   const nativeActionAvailable = useTelegramBottomButton({
     text: isAuthenticating
-      ? 'CONNECTING TELEGRAM…'
+      ? t.connectingTelegram.toUpperCase()
       : isOnCooldown
-        ? `SPARK RETURNS IN ${cooldownLabel}`
-        : 'SEND SPARK',
+        ? t.sparkReturns(cooldownLabel).toUpperCase()
+        : t.sendSpark.toUpperCase(),
     visible: isTelegram,
     // A guest can use the native action too: it starts the Telegram identity
     // exchange and, when that succeeds, the same tap continues to the claim.
@@ -101,6 +105,13 @@ export default function VigilExperience({
 
   const flameStateLabel = flameReady ? (flameLit ? 'lit' : 'extinguished') : 'unknown';
 
+  const breathLabel =
+    language === 'ru'
+      ? ({ Inhale: 'Вдох', Hold: 'Пауза', Exhale: 'Выдох' } as Record<HeartBreathingPhase, string>)[breathPhase]
+      : language === 'de'
+        ? ({ Inhale: 'Einatmen', Hold: 'Halten', Exhale: 'Ausatmen' } as Record<HeartBreathingPhase, string>)[breathPhase]
+        : breathPhase;
+
   const heartGlow = Math.min(1, Math.max(0, flameVisuals.glowOpacity));
   const heartScale = flameLit ? 0.92 + flameVisuals.intensity * 0.2 : 0.86;
   const heartAuraScale = 0.9 + heartGlow * 0.24;
@@ -113,18 +124,18 @@ export default function VigilExperience({
   // visitors. A guest tap starts the existing auth/registration flow instead
   // of being disabled; only an in-flight or unavailable action is disabled.
   const actionLabel = isLighting
-    ? 'Sending your spark…'
+    ? t.sending
     : isAuthenticating
       ? identity.isTelegram
-        ? 'Connecting Telegram…'
-        : 'Opening sign in…'
+        ? t.connectingTelegram
+        : t.openingSignIn
       : authExpired
         ? identity.isTelegram
-          ? 'Reopen the Mini App to send a spark'
-          : 'Sign in again to send a spark'
+          ? t.reopenMiniApp
+          : t.signInAgain
         : isOnCooldown
-          ? `Spark returns in ${cooldownLabel}`
-          : 'Send Spark';
+          ? t.sparkReturns(cooldownLabel)
+          : t.sendSpark;
 
   useEffect(() => {
     if (!isModal) return;
@@ -168,10 +179,10 @@ export default function VigilExperience({
   const flameCaption = !flameReady
     ? 'Reading the shared flame'
     : flameLit
-      ? 'The heart is lit'
-      : 'The heart is waiting';
+      ? t.flameLit
+      : t.flameWaiting;
 
-  const keeperLabel = supporterCount === 1 ? 'keeper' : 'keepers';
+  const keeperLabel = t.keepers(supporterCount);
   const lifetimeLabel =
     analyticsAvailable && typeof lifetimeTotal === 'number'
       ? formatVigilLifetimeLabel(lifetimeTotal)
@@ -181,7 +192,7 @@ export default function VigilExperience({
     if (identity.status === 'telegram-init-pending') {
       return (
         <span className={styles.muted}>
-          Waiting for Telegram to confirm your name…
+          {t.waitingTelegram}
         </span>
       );
     }
@@ -190,17 +201,17 @@ export default function VigilExperience({
       identity.status === 'telegram-verifying' ||
       identity.status === 'detecting'
     ) {
-      return <span className={styles.muted}>Preparing your identity…</span>;
+      return <span className={styles.muted}>{t.preparingIdentity}</span>;
     }
 
     if (identity.isLoading) {
-      return <span className={styles.muted}>Preparing your identity…</span>;
+      return <span className={styles.muted}>{t.preparingIdentity}</span>;
     }
 
     if (userName) {
       return (
         <span>
-          Keeping watch as <strong className={styles.identityName}>{userName}</strong>
+          {t.keepWatch} <strong className={styles.identityName}>{userName}</strong>
         </span>
       );
     }
@@ -208,14 +219,14 @@ export default function VigilExperience({
     if (identity.isTelegram) {
       return (
         <span className={styles.warning}>
-          {identity.error || 'We could not confirm your Telegram name. You can still keep watch.'}
+          {identity.error || t.telegramError}
           {identity.error && (
             <button
               type="button"
               onClick={() => void identity.refresh()}
               className={styles.inlineButton}
             >
-              Retry
+              {t.retry}
             </button>
           )}
         </span>
@@ -224,7 +235,7 @@ export default function VigilExperience({
 
     return (
       <span>
-        <Link href="/login?next=%2Fvigil" className={styles.signInLink}>
+        <Link href={`/login?next=${encodeURIComponent(path('vigil'))}`} className={styles.signInLink}>
           Sign in
         </Link>{' '}
         to offer a spark of your own.
@@ -241,15 +252,15 @@ export default function VigilExperience({
 
       <main className={styles.scene}>
         <header className={styles.heading}>
-          <p className={styles.eyebrow}>Heart &amp; Angel · Digital Temple</p>
-          <h1 className={styles.title}>Vigil</h1>
-          <p className={styles.subtitle}>An angel keeps watch over a candle. Your spark becomes its light.</p>
+          <p className={styles.eyebrow}>{t.eyebrow}</p>
+          <h1 className={styles.title}>{t.title}</h1>
+          <p className={styles.subtitle}>{t.subtitle}</p>
         </header>
 
         <section
           className={styles.altar}
           style={sceneStyle}
-          aria-label="The angel, the candle, and the shared heart"
+          aria-label={t.altarAria}
         >
           <div className={styles.arch} aria-hidden="true">
             <span className={styles.archLine} />
@@ -273,7 +284,7 @@ export default function VigilExperience({
             <div className={styles.angelFigure}>
               <Image
                 src={ANGEL_ART}
-                alt="Guardian angel keeping the candle"
+                alt={t.angelAlt}
                 fill
                 sizes="(min-width: 1024px) 260px, 180px"
                 className={styles.angelImage}
@@ -406,7 +417,7 @@ export default function VigilExperience({
               }
               aria-hidden="true"
             >
-              {isModal ? breathPhase : flameLit ? 'LIT' : 'WAITING'}
+              {isModal ? breathLabel : flameLit ? t.lit : t.waiting}
             </span>
 
             <AnimatePresence>
@@ -448,7 +459,7 @@ export default function VigilExperience({
           </div>
         </section>
 
-        <section className={styles.meta} aria-live="polite" aria-label="Vigil status">
+        <section className={styles.meta} aria-live="polite" aria-label={t.identityAria}>
           <div className={styles.metaItem}>
             <span className={styles.metaValue}>{supporterCount}</span>
             <span className={styles.metaLabel}>{keeperLabel} · 24h</span>
@@ -461,7 +472,7 @@ export default function VigilExperience({
               className={`${styles.metaValue} ${styles.metaValueSmall}`}
               data-flame-state={flameStateLabel}
             >
-              {flameReady ? flameLabel : 'Reading the flame…'}
+              {flameReady ? flameLabel : t.readingFlame}
             </span>
             <span className={styles.metaLabel}>{flameCaption}</span>
           </div>
@@ -477,7 +488,7 @@ export default function VigilExperience({
               >
                 {lifetimeTotal}
               </span>
-              <span className={styles.metaLabel}>sparks · all time</span>
+              <span className={styles.metaLabel}>{t.sparksAllTime}</span>
             </div>
           ) : (
             <div className={styles.metaItem}>
@@ -485,7 +496,7 @@ export default function VigilExperience({
                 {flameReady ? (flameLit ? '●' : '○') : '…'}
               </span>
               <span className={styles.metaLabel}>
-                {flameLit ? 'Shared flame' : 'Candle kept'}
+                {flameLit ? t.sharedFlame : t.candleKept}
               </span>
             </div>
           )}
@@ -503,14 +514,14 @@ export default function VigilExperience({
 
           {flameData?.owner_name && (
             <p className={styles.owner}>
-              {flameLit ? 'Heart lit by' : 'Last spark from'}{' '}
+              {flameLit ? t.litBy : t.lastSpark}{' '}
               <strong>{flameData.owner_name}</strong>
             </p>
           )}
 
           {(flameStatus === 'stale' || flameStatus === 'error') && (
             <p className={styles.notice} role="status">
-              The shared flame is catching up
+              {t.catchingUp}
             </p>
           )}
 
@@ -525,7 +536,7 @@ export default function VigilExperience({
           )}
 
           {isOnCooldown && (
-            <p className={styles.notice}>Your next spark returns in {cooldownLabel}.</p>
+            <p className={styles.notice}>{t.nextSpark(cooldownLabel)}</p>
           )}
 
           {rateLimitMsg && (
@@ -538,31 +549,31 @@ export default function VigilExperience({
             <p className={styles.notice}>
               {identity.isTelegram ? (
                 <>
-                  Your Telegram session needs a refresh.{' '}
+                  {t.sessionNeedsRefresh}{' '}
                   <button
                     type="button"
                     onClick={() => void retrySession()}
                     className={styles.inlineButton}
                   >
-                    Retry
+                    {t.retry}
                   </button>
                 </>
               ) : (
                 <>
-                  Your session expired.{' '}
+                  {t.sessionExpired}{' '}
                   <Link
-                    href="/login?next=%2Fvigil"
+                    href={`/login?next=${encodeURIComponent(path('vigil'))}`}
                     className={styles.signInLink}
                   >
-                    Sign in again
+                    {t.signInAgainShort}
                   </Link>{' '}
-                  to send a spark.{' '}
+                  {t.signInToSpark}{' '}
                   <button
                     type="button"
                     onClick={() => void retrySession()}
                     className={styles.inlineButton}
                   >
-                    Retry
+                    {t.retry}
                   </button>
                 </>
               )}
@@ -577,7 +588,7 @@ export default function VigilExperience({
         </section>
 
         <p className={styles.footnote}>
-          One candle. One heart. Keep the light alive another day.
+          {t.footnote}
         </p>
       </main>
     </div>
