@@ -262,8 +262,11 @@ function isFinancialTimesHost(hostname: string | null | undefined): boolean {
 }
 
 /**
- * FT uses a generic document title for its bot/consent/paywall shells. Such a
- * title is not the article headline and must not be presented as one.
+ * FT uses a generic document title for its bot/consent/paywall shells. The
+ * shell is normally served with a 403, but CDN variants can return it with a
+ * 200 as well. Such a title is not the article headline and must never be
+ * presented as one — otherwise the composer shows "Security verification |
+ * Financial Times" as if it were the story title.
  */
 function isFinancialTimesNonArticleTitle(title: string): boolean {
   const lower = title.trim().toLowerCase();
@@ -271,26 +274,41 @@ function isFinancialTimesNonArticleTitle(title: string): boolean {
   return (
     lower === 'financial times' ||
     lower === 'ft.com' ||
-    /^(subscribe|sign in|log in|access denied|just a moment|attention required|are you a robot)/i.test(
+    /^(subscribe|sign in|log in|access denied|just a moment|attention required|are you a robot|security verification|verify you are (?:a )?human|checking your browser|complete the security|please (?:enable|turn on) javascript|too many requests)/i.test(
       lower
     )
   );
 }
 
-const FT_ARTICLE_ID = /\/content\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(?:\/|$)/i;
-const FT_RSS_TIMEOUT_MS = 5_000;
+// Current FT article URLs end with a UUID; the legacy /cms/s/0/<uuid>.html
+// archive URLs use the same identifier and can still be shared.
+const FT_ARTICLE_ID =
+  /(?:\/content\/|\/cms\/s\/\d+\/)([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(?:\.html)?(?:\/|$)/i;
+const FT_RSS_TIMEOUT_MS = 4_000;
+const FT_RSS_CACHE_TTL_MS = 5 * 60_000;
+/** Back off after FT rate-limits a feed instead of retrying on every preview. */
+const FT_RSS_COOLDOWN_MS = 60_000;
 
 /**
  * FT publishes public RSS feeds even when it challenges HTML requests from
  * cloud/datacenter addresses. The feeds carry the headline, standfirst, clean
- * article URL and (on the home feeds) a thumbnail. They are the publisher's own
+ * article URL and (on some feeds) a thumbnail. They are the publisher's own
  * syndication surface, so reading them is not a paywall or bot-protection
  * bypass; they only ever expose metadata FT chose to publish publicly.
+ *
+ * The list stays deliberately short: every lookup fans out to these feeds and
+ * FT rate-limits aggressive clients. `home` and `news` cover the front page
+ * and most sections; `world`/`companies` catch section-only stories, while
+ * `opinion` and `markets` carry the two busiest streams that are not always
+ * mirrored on the front page.
  */
 const FT_RSS_FEEDS = [
   'https://www.ft.com/rss/home',
+  'https://www.ft.com/rss/news',
   'https://www.ft.com/rss/world',
   'https://www.ft.com/rss/companies',
+  'https://www.ft.com/rss/opinion',
+  'https://www.ft.com/rss/markets',
 ] as const;
 
 /**
@@ -384,49 +402,99 @@ function decodeFeedText(value: string): string {
 }
 
 type FinancialTimesFeedItem = {
+  articleId: string;
   url: string;
   title: string | null;
   description: string | null;
   image: string | null;
 };
 
+type FinancialTimesFeedCache = {
+  expiresAt: number;
+  byArticleId: Map<string, FinancialTimesFeedItem>;
+};
+
+/**
+ * Feed responses are cached per process. FT rate-limits repeated requests from
+ * datacenter addresses (429), so re-reading every feed for each preview is
+ * both slow and likely to turn a working preview into an "unavailable" one.
+ */
+const financialTimesFeedCache = new Map<string, FinancialTimesFeedCache>();
+const financialTimesFeedPending = new Map<
+  string,
+  Promise<FinancialTimesFeedCache | null>
+>();
+const financialTimesFeedBlockedUntil = new Map<string, number>();
+
+/** Clears the process-local FT feed cache. Exposed for regression tests. */
+export function resetFinancialTimesFeedCacheForTests(): void {
+  financialTimesFeedCache.clear();
+  financialTimesFeedPending.clear();
+  financialTimesFeedBlockedUntil.clear();
+}
+
+function financialTimesItemId(guid: string, link: string): string | null {
+  const fromLink = financialTimesArticleId(link);
+  if (fromLink) return fromLink;
+
+  const normalizedGuid = guid.trim().toLowerCase();
+  return /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(normalizedGuid)
+    ? normalizedGuid
+    : null;
+}
+
 function parseFinancialTimesFeed(
-  xml: string,
-  articleId: string
-): FinancialTimesFeedItem | null {
+  xml: string
+): Map<string, FinancialTimesFeedItem> {
   const $ = cheerio.load(xml, { xmlMode: true });
+  const items = new Map<string, FinancialTimesFeedItem>();
 
   for (const element of $('item').toArray()) {
     const item = $(element);
-    const guid = item.find('guid').first().text().trim().toLowerCase();
+    const guid = item.find('guid').first().text().trim();
     const link = item.find('link').first().text().trim();
-    const linkId = financialTimesArticleId(link);
+    const articleId = financialTimesItemId(guid, link);
 
-    if (guid !== articleId && linkId !== articleId) continue;
+    if (!articleId) continue;
 
     const rawImage =
       item.find('media\\:thumbnail').attr('url') ??
+      item.find('media\\:content').attr('url') ??
       item.find('thumbnail').attr('url') ??
       item.find('enclosure').attr('url') ??
       '';
 
-    return {
+    items.set(articleId, {
+      articleId,
       url: financialTimesCanonicalUrl(articleId),
       title: decodeFeedText(item.find('title').first().text()) || null,
-      description:
-        decodeFeedText(item.find('description').first().text()) || null,
+      description: decodeFeedText(item.find('description').first().text()) || null,
       image: rawImage ? decodeFeedText(rawImage) : null,
-    };
+    });
   }
 
-  return null;
+  return items;
 }
 
-async function fetchFinancialTimesRssPreview(
-  articleId: string
-): Promise<FinancialTimesFeedItem | null> {
-  const responses = await Promise.allSettled(
-    FT_RSS_FEEDS.map(async (feedUrl) => {
+async function loadFinancialTimesFeed(
+  feedUrl: string
+): Promise<FinancialTimesFeedCache | null> {
+  const cached = financialTimesFeedCache.get(feedUrl);
+
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached;
+  }
+
+  const blockedUntil = financialTimesFeedBlockedUntil.get(feedUrl);
+  if (blockedUntil && blockedUntil > Date.now()) {
+    return null;
+  }
+
+  const pending = financialTimesFeedPending.get(feedUrl);
+  if (pending) return pending;
+
+  const request = (async () => {
+    try {
       const response = await fetchSafePublicUrl(
         feedUrl,
         {
@@ -440,20 +508,73 @@ async function fetchFinancialTimesRssPreview(
         1
       );
 
-      if (!response.ok) return null;
+      if (!response.ok) {
+        if (response.status === 403 || response.status === 429) {
+          financialTimesFeedBlockedUntil.set(
+            feedUrl,
+            Date.now() + FT_RSS_COOLDOWN_MS
+          );
+        }
+        return null;
+      }
 
       const xml = (await response.text()).slice(0, MAX_HTML_BYTES);
-      return parseFinancialTimesFeed(xml, articleId);
-    })
-  );
+      const byArticleId = parseFinancialTimesFeed(xml);
 
-  for (const response of responses) {
-    if (response.status === 'fulfilled' && response.value) {
-      return response.value;
+      if (byArticleId.size === 0) return null;
+
+      const entry: FinancialTimesFeedCache = {
+        expiresAt: Date.now() + FT_RSS_CACHE_TTL_MS,
+        byArticleId,
+      };
+      financialTimesFeedCache.set(feedUrl, entry);
+      financialTimesFeedBlockedUntil.delete(feedUrl);
+      return entry;
+    } catch {
+      // A blocked or rate-limited feed is simply not a metadata source for
+      // this request. The composer keeps its truthful partial/unavailable
+      // state instead.
+      return null;
+    } finally {
+      financialTimesFeedPending.delete(feedUrl);
     }
-  }
+  })();
 
-  return null;
+  financialTimesFeedPending.set(feedUrl, request);
+  return request;
+}
+
+async function fetchFinancialTimesRssPreview(
+  articleId: string
+): Promise<FinancialTimesFeedItem | null> {
+  // Resolve with the first feed that knows this article instead of waiting for
+  // the slowest one when another feed already has the metadata.
+  return new Promise<FinancialTimesFeedItem | null>((resolve) => {
+    let remaining = FT_RSS_FEEDS.length;
+    let settled = false;
+
+    const finish = (item: FinancialTimesFeedItem | null) => {
+      if (settled) return;
+      settled = true;
+      resolve(item);
+    };
+
+    for (const feedUrl of FT_RSS_FEEDS) {
+      loadFinancialTimesFeed(feedUrl)
+        .then((cache) => {
+          const item = cache?.byArticleId.get(articleId) ?? null;
+          if (item) finish(item);
+        })
+        .catch(() => {
+          // `loadFinancialTimesFeed` already normalizes errors; this keeps a
+          // future change from rejecting the whole lookup.
+        })
+        .finally(() => {
+          remaining -= 1;
+          if (remaining === 0) finish(null);
+        });
+    }
+  });
 }
 
 function financialTimesFeedResult(
@@ -675,8 +796,13 @@ export async function parseUrl(rawUrl: string): Promise<ParsedUrlResult> {
       console.warn('[parseUrl] First fetch attempt failed:', fetchErr);
     }
 
-    // If blocked (403, 401, 5xx) or errored, retry with social bot UA (Twitterbot is widely whitelisted)
-    if (!res || !res.ok) {
+    // A social bot UA is only useful for pages that actively reject the
+    // browser UA. Retrying on 429 or 404 cannot help and makes FT's rate limit
+    // (which already answers 429) worse.
+    const shouldRetryWithBot =
+      !res || res.status === 401 || res.status === 403 || res.status >= 500;
+
+    if (shouldRetryWithBot) {
       try {
         res = await fetchSafePublicUrl(normalized, {
           headers: {
@@ -753,7 +879,14 @@ export async function parseUrl(rawUrl: string): Promise<ParsedUrlResult> {
           isFinancialTimesNonArticleTitle(documentTitle)
         )
     );
-    let title = documentTitle || resolvedDomain;
+
+    // FT's consent/security shell must never become the card title. Keep the
+    // publication name until the public feed (or a real article document)
+    // supplies the headline.
+    let title =
+      resolvedIsFinancialTimes && !hasDocumentTitle
+        ? (recognizedResolvedPublication ?? resolvedDomain)
+        : documentTitle || resolvedDomain;
 
     // For Medium, generic title `<title>Medium</title>` should fallback to article headline
     if (resolvedIsMedium && (!title || title.trim().toLowerCase() === 'medium')) {

@@ -1,9 +1,12 @@
-import { parseUrl, financialTimesArticleId } from '../parseUrl';
+import {
+  parseUrl,
+  financialTimesArticleId,
+  resetFinancialTimesFeedCacheForTests,
+} from '../parseUrl';
 
 const FT_ARTICLE_ID = '260cdf2f-f878-4b00-9ea3-5253d7697d13';
 const FT_ARTICLE_URL = `https://www.ft.com/content/${FT_ARTICLE_ID}`;
-const FT_ARTICLE_TITLE =
-  'The Russian billionaire with a secret stake in Tether';
+const FT_ARTICLE_TITLE = 'The Russian billionaire with a secret stake in Tether';
 const FT_ARTICLE_DESCRIPTION =
   'Little-known venture capitalist Vitaly Bezrodnykh was an early investor in the private crypto giant';
 const FT_ARTICLE_IMAGE =
@@ -107,6 +110,10 @@ function urlOf(input: unknown): string {
 
 describe('parseUrl Financial Times support', () => {
   const originalFetch = global.fetch;
+
+  beforeEach(() => {
+    resetFinancialTimesFeedCacheForTests();
+  });
 
   afterEach(() => {
     global.fetch = originalFetch;
@@ -317,7 +324,8 @@ describe('parseUrl Financial Times support', () => {
     expect(result.preview_status).toBe('partial');
   });
 
-  it('keeps a truthful partial state for a paywalled FT.com page', async () => {    const fetchMock = jest.fn(async (input: unknown) => {
+  it('keeps a truthful partial state for a paywalled FT.com page', async () => {
+    const fetchMock = jest.fn(async (input: unknown) => {
       const requestUrl = urlOf(input);
 
       if (requestUrl.includes('/rss/')) {
@@ -378,9 +386,257 @@ describe('parseUrl Financial Times support', () => {
 
     expect(result.title).toBe('Example article');
     expect(result.preview_status).toBe('complete');
+    expect(fetchMock.mock.calls.some(([input]) => urlOf(input).includes('/rss/'))).toBe(false);
+  });
+
+  it('finds FT articles that are published only in a section feed', async () => {
+    const fetchMock = jest.fn(async (input: unknown) => {
+      const requestUrl = urlOf(input);
+
+      if (requestUrl === 'https://www.ft.com/rss/opinion') {
+        return response({
+          url: requestUrl,
+          contentType: 'application/rss+xml',
+          html: ftRssXml({
+            id: FT_ARTICLE_ID,
+            title: FT_ARTICLE_TITLE,
+            description: FT_ARTICLE_DESCRIPTION,
+          }),
+        });
+      }
+
+      return response({ url: requestUrl, status: 403, html: '' });
+    });
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    const result = await parseUrl(FT_ARTICLE_URL);
+
+    expect(result.title).toBe(FT_ARTICLE_TITLE);
+    expect(result.description).toBe(FT_ARTICLE_DESCRIPTION);
+    expect(result.image).toBeNull();
+    expect(result.url).toBe(FT_ARTICLE_URL);
+    expect(result.canonical_url).toBe(FT_ARTICLE_URL);
+    expect(result.preview_status).toBe('partial');
+  });
+
+  it('does not present the FT security-verification shell as the headline', async () => {
+    const fetchMock = jest.fn(async (input: unknown) => {
+      const requestUrl = urlOf(input);
+
+      if (requestUrl.includes('/rss/')) {
+        return response({ url: requestUrl, status: 403, html: '' });
+      }
+
+      // FT normally answers 403, but CDN variants can return the same shell
+      // with a 200 and a document title that is not an article headline.
+      return response({
+        url: requestUrl,
+        html: `
+          <html>
+            <head><title>Security verification | Financial Times</title></head>
+            <body><div id="challenge"></div></body>
+          </html>
+        `,
+      });
+    });
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    const result = await parseUrl(FT_ARTICLE_URL);
+
+    expect(result.title).not.toMatch(/security verification/i);
+    expect(result.title).toBe('Financial Times');
+    expect(result.description).toBeNull();
+    expect(result.image).toBeNull();
+    expect(result.domain).toBe('ft.com');
+    expect(result.site_name).toBe('Financial Times');
+    expect(result.preview_status).toBe('unavailable');
+  });
+
+  it('uses the feed headline when the FT shell is served with a 200', async () => {
+    global.fetch = jest.fn(async (input: unknown) => {
+      const requestUrl = urlOf(input);
+
+      if (requestUrl === 'https://www.ft.com/rss/home') {
+        return response({
+          url: requestUrl,
+          contentType: 'application/rss+xml',
+          html: ftRssXml({
+            id: FT_ARTICLE_ID,
+            title: FT_ARTICLE_TITLE,
+            description: FT_ARTICLE_DESCRIPTION,
+          }),
+        });
+      }
+
+      if (requestUrl.includes('/rss/')) {
+        return response({ url: requestUrl, status: 403, html: '' });
+      }
+
+      return response({
+        url: requestUrl,
+        html: `<html><head><title>Security verification | Financial Times</title></head></html>`,
+      });
+    }) as unknown as typeof fetch;
+
+    const result = await parseUrl(FT_ARTICLE_URL);
+
+    expect(result.title).toBe(FT_ARTICLE_TITLE);
+    expect(result.preview_status).toBe('partial');
+  });
+
+  it('treats a rate-limited FT response as unavailable without a bot retry', async () => {
+    const fetchMock = jest.fn(async (input: unknown) =>
+      response({ url: urlOf(input), status: 429, html: '' })
+    );
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    const result = await parseUrl(FT_ARTICLE_URL);
+
+    expect(result.domain).toBe('ft.com');
+    expect(result.site_name).toBe('Financial Times');
+    expect(result.title).not.toMatch(/security verification/i);
+    expect(result.preview_status).toBe('unavailable');
+
+    // 429 is not something a different UA fixes; retrying only deepens FT's
+    // rate limit, so the page is requested exactly once.
+    expect(fetchMock.mock.calls.filter(([input]) => urlOf(input) === FT_ARTICLE_URL)).toHaveLength(
+      1
+    );
+  });
+
+  it('recognises legacy FT archive URLs', async () => {
+    const legacyUrl = `https://www.ft.com/intl/cms/s/0/${FT_ARTICLE_ID}.html`;
+
+    expect(financialTimesArticleId(legacyUrl)).toBe(FT_ARTICLE_ID);
+
+    global.fetch = jest.fn(async (input: unknown) => {
+      const requestUrl = urlOf(input);
+
+      if (requestUrl === 'https://www.ft.com/rss/home') {
+        return response({
+          url: requestUrl,
+          contentType: 'application/rss+xml',
+          html: ftRssXml({
+            id: FT_ARTICLE_ID,
+            title: FT_ARTICLE_TITLE,
+            description: FT_ARTICLE_DESCRIPTION,
+          }),
+        });
+      }
+
+      return response({ url: requestUrl, status: 403, html: '' });
+    }) as unknown as typeof fetch;
+
+    const result = await parseUrl(legacyUrl);
+
+    expect(result.title).toBe(FT_ARTICLE_TITLE);
+    expect(result.canonical_url).toBe(FT_ARTICLE_URL);
+  });
+
+  it('resolves an opaque on.ft.com short link through its redirect', async () => {
+    const shortUrl = 'https://on.ft.com/4gQ7vJk';
+    const articleUrlWithShareCode = `${FT_ARTICLE_URL}?syn-25a6b1a6=1`;
+
+    const fetchMock = jest.fn(async (input: unknown) => {
+      const requestUrl = urlOf(input);
+
+      if (requestUrl === shortUrl) {
+        return redirect({ from: shortUrl, to: articleUrlWithShareCode });
+      }
+
+      if (requestUrl === 'https://www.ft.com/rss/home') {
+        return response({
+          url: requestUrl,
+          contentType: 'application/rss+xml',
+          html: ftRssXml({
+            id: FT_ARTICLE_ID,
+            title: FT_ARTICLE_TITLE,
+            description: FT_ARTICLE_DESCRIPTION,
+          }),
+        });
+      }
+
+      return response({ url: requestUrl, status: 403, html: '' });
+    });
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    const result = await parseUrl(shortUrl);
+
+    expect(result.url).toBe(FT_ARTICLE_URL);
+    expect(result.canonical_url).toBe(FT_ARTICLE_URL);
+    expect(result.title).toBe(FT_ARTICLE_TITLE);
+  });
+
+  it('reuses a successful feed fetch across FT previews', async () => {
+    const secondId = '1f2e3d4c-5b6a-4978-8a9b-0c1d2e3f4a5b';
+    const secondUrl = `https://www.ft.com/content/${secondId}`;
+    const secondTitle = 'FT opinion: a second public headline';
+
+    const feedXml = `<?xml version="1.0" encoding="UTF-8"?>
+      <rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/">
+        <channel>
+          <title>International homepage</title>
+          <item>
+            <title><![CDATA[${FT_ARTICLE_TITLE}]]></title>
+            <description><![CDATA[${FT_ARTICLE_DESCRIPTION}]]></description>
+            <link>https://www.ft.com/content/${FT_ARTICLE_ID}?syn-25a6b1a6=1</link>
+            <guid isPermaLink="false">${FT_ARTICLE_ID}</guid>
+          </item>
+          <item>
+            <title><![CDATA[${secondTitle}]]></title>
+            <description><![CDATA[Another public standfirst]]></description>
+            <link>https://www.ft.com/content/${secondId}</link>
+            <guid isPermaLink="false">${secondId}</guid>
+          </item>
+        </channel>
+      </rss>`;
+
+    const fetchMock = jest.fn(async (input: unknown) => {
+      const requestUrl = urlOf(input);
+
+      if (requestUrl === 'https://www.ft.com/rss/home') {
+        return response({
+          url: requestUrl,
+          contentType: 'application/rss+xml',
+          html: feedXml,
+        });
+      }
+
+      return response({ url: requestUrl, status: 403, html: '' });
+    });
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    const first = await parseUrl(FT_ARTICLE_URL);
+    const second = await parseUrl(secondUrl);
+
+    expect(first.title).toBe(FT_ARTICLE_TITLE);
+    expect(second.title).toBe(secondTitle);
     expect(
-      fetchMock.mock.calls.some(([input]) => urlOf(input).includes('/rss/'))
-    ).toBe(false);
+      fetchMock.mock.calls.filter(([input]) => urlOf(input) === 'https://www.ft.com/rss/home')
+    ).toHaveLength(1);
+  });
+
+  it('backs off from a rate-limited feed instead of retrying on every preview', async () => {
+    const secondId = '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d';
+    const fetchMock = jest.fn(async (input: unknown) =>
+      response({ url: urlOf(input), status: 429, html: '' })
+    );
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    await parseUrl(FT_ARTICLE_URL);
+
+    const feedCallsAfterFirstPreview = fetchMock.mock.calls.filter(([input]) =>
+      urlOf(input).includes('/rss/')
+    ).length;
+
+    await parseUrl(`https://www.ft.com/content/${secondId}`);
+
+    const feedCallsAfterSecondPreview = fetchMock.mock.calls.filter(([input]) =>
+      urlOf(input).includes('/rss/')
+    ).length;
+
+    expect(feedCallsAfterFirstPreview).toBeGreaterThan(0);
+    expect(feedCallsAfterSecondPreview).toBe(feedCallsAfterFirstPreview);
   });
 
   it('rejects an invalid destination instead of inventing a preview', async () => {

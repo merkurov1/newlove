@@ -1213,6 +1213,50 @@ describe('Flow modal Financial Times link previews', () => {
     );
   });
 
+  it('requests the Flow preview endpoint and links the canonical FT URL', async () => {
+    const requestedUrls: string[] = [];
+
+    global.fetch = jest.fn(async (input: RequestInfo | URL) => {
+      requestedUrls.push(String(input));
+
+      return apiResponse({
+        url: ftUrl,
+        domain: 'ft.com',
+        site_name: 'Financial Times',
+        title: ftTitle,
+        canonical_url: ftUrl,
+        preview_status: 'partial',
+      });
+    }) as typeof fetch;
+
+    const { result } = renderHook(() =>
+      useNewPostModal({ open: true, onClose: jest.fn() })
+    );
+
+    await act(async () => {
+      await result.current.parseLink(`${ftUrl}?syn-25a6b1a6=1`);
+    });
+
+    await waitFor(() => {
+      expect(result.current.links).toHaveLength(1);
+    });
+
+    expect(requestedUrls[0]).toBe(
+      `/api/flow/parse-url?url=${encodeURIComponent(
+        `${ftUrl}?syn-25a6b1a6=1`
+      )}`
+    );
+
+    const link = result.current.links[0];
+
+    expect(link.url).toBe(ftUrl);
+    expect(link.preview.canonical_url).toBe(ftUrl);
+
+    render(<LinkPreviewCard url={link.url} preview={link.preview} />);
+
+    expect(screen.getByRole('link')).toHaveAttribute('href', ftUrl);
+  });
+
   it('keeps the public FT metadata and canonical URL from a complete preview', async () => {
     global.fetch = jest.fn().mockResolvedValue(
       apiResponse({
