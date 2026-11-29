@@ -25,6 +25,7 @@ import {
 } from './presentation';
 import {
   buildTempleDailyBlocksFromPayload,
+  buildTempleTodayBlocksFromPayload,
   isTempleDailyEvent,
   templeEventDay,
 } from './templeDaily';
@@ -155,12 +156,70 @@ function eventSummary(event: EditorialEvent, fallbacks?: DailySummaryFallbackTit
   );
 }
 
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+}
+
+/**
+ * Removes a repeated title from the beginning of a source summary without
+ * rewriting the rest of the sentence.
+ *
+ * The source payload often stores `Title: summary` or `Title — summary`. The
+ * title is already rendered as the material title, so repeating it wastes the
+ * compact Flow Selection budget. Only a real title boundary is removed:
+ * quotes, whitespace, `:`, `.`, `,`, `;`, an em/en dash or a hyphen. A title
+ * that is merely a prefix of a longer word is left untouched, and the exact
+ * wording after the separator is preserved.
+ */
+export function stripRepeatedTitle(
+  summary: string | null | undefined,
+  title: string
+): string | null {
+  if (typeof summary !== 'string') return null;
+
+  const text = summary.trim();
+
+  if (!text) return null;
+
+  const cleanTitle = title
+    .trim()
+    .replace(/^[\s«»"'“”‘’]+|[\s«»"'“”‘’]+$/gu, '')
+    .trim();
+
+  if (!cleanTitle) return text;
+
+  const pattern = new RegExp(
+    `^[\\s«»"'“”‘’]*${escapeRegExp(cleanTitle)}[\\s«»"'“”‘’]*(?::|\\.|,|;|!|\\?|—|–|-|\\n|$)`,
+    'iu'
+  );
+  const match = pattern.exec(text);
+
+  if (!match) return text;
+
+  const rest = text.slice(match[0].length).replace(/^[\s:.,;!?—–|-]+/u, '').trim();
+
+  return rest || null;
+}
+
 function eventUrl(event: EditorialEvent): string | null {
   return str(event.payload, ['url', 'sourceUrl', 'source_url', 'link']);
 }
 
 function uniqueStrings(values: readonly string[]): string[] {
   return [...new Set(values.filter(Boolean))];
+}
+
+/**
+ * Bare URLs inside a source summary would become a second link in the rendered
+ * material. Flow Selection presents exactly one canonical link per publication,
+ * so the link is kept on the title and removed from the context sentence. The
+ * surrounding sentence is preserved.
+ */
+function withoutBareLinks(value: string): string {
+  return value
+    .replace(/https?:\/\/[^\s<>"')\]]+/giu, ' ')
+    .replace(/\s{2,}/gu, ' ')
+    .trim();
 }
 
 function flowItems(events: readonly EditorialEvent[]): EditorialEvent[] {
@@ -295,7 +354,7 @@ function composeDailySummary(input: ComposeInput): EditorialContent {
           const type = str(event.payload, ['type', 'kind']) ?? block.defaultType;
           const summary = str(event.payload, ['summary', 'description', 'excerpt']) ?? '';
           const url = eventUrl(event);
-          const detail = summary && summary !== title ? summary : null;
+          const detail = stripRepeatedTitle(summary, title);
 
           blocks.push(material(applyTitleTemplate(block.titleTemplate, title), type, detail, url));
         }
@@ -336,8 +395,14 @@ function composeDailySummary(input: ComposeInput): EditorialContent {
 
       case 'sources': {
         const sources = uniqueStrings(events.map(sourceLabel));
-        const start = str(headline.payload, ['windowStart']) ?? headline.occurredAt;
-        const end = str(headline.payload, ['windowEnd']) ?? headline.occurredAt;
+        // The current UTC-day Temple block owns the measurement window. Using
+        // its half-open `[00:00, next 00:00)` bounds keeps the printed period
+        // aligned with the metrics line instead of showing a single Flow
+        // timestamp as a fake range.
+        const periodSource =
+          templeBlocks.length > 0 && dailyTemple ? dailyTemple : headline;
+        const start = str(periodSource.payload, ['windowStart']) ?? periodSource.occurredAt;
+        const end = str(periodSource.payload, ['windowEnd']) ?? periodSource.occurredAt;
 
         blocks.push({
           kind: 'meta',
@@ -392,7 +457,6 @@ type FlowSelectionItem = {
   event: EditorialEvent;
   title: string;
   type: string;
-  why: string;
   url: string | null;
   text: string | null;
 };
@@ -432,20 +496,26 @@ function truncateFlowSelectionText(value: string, maxLength: number): string {
   return cut ? `${cut}…` : '…';
 }
 
+function flowSelectionIntro(theme: string | null, count: number): string {
+  if (theme) {
+    const materialWord =
+      count === 1 ? 'материал' : count >= 2 && count <= 4 ? 'материала' : 'материалов';
+
+    return `Общая тема этой подборки — ${theme}. ${count} ${materialWord} показывают её с разных сторон, поэтому я собрал их рядом. Это подборка наблюдений, а не отчёт о результате: причина включения каждого материала указана рядом с названием.`;
+  }
+
+  return 'Это подборка разных наблюдений из Flow, а не один общий вывод. У каждого материала своя причина включения — она указана рядом с названием. Вместе они показывают, о чём сейчас идёт работа, но не складываются в отчёт о результате.';
+}
+
 function flowSelectionBlocks(input: {
   items: readonly FlowSelectionItem[];
-  includeIntro: boolean;
-  quote: string | null;
+  intro: string | null;
+  templeBlocks: readonly EditorialBlock[];
 }): EditorialBlock[] {
-  const blocks: EditorialBlock[] = [
-    { kind: 'heading', level: 1, text: 'Выбор, а не зеркало ленты' },
-  ];
+  const blocks: EditorialBlock[] = [];
 
-  if (input.includeIntro) {
-    blocks.push({
-      kind: 'paragraph',
-      text: 'Несколько материалов с причиной прочитать каждый.',
-    });
+  if (input.intro) {
+    blocks.push({ kind: 'paragraph', text: input.intro });
   }
 
   blocks.push({ kind: 'heading', level: 2, text: 'Материалы' });
@@ -454,13 +524,19 @@ function flowSelectionBlocks(input: {
     blocks.push(material(`«${item.title}»`, item.type, item.text, item.url));
   }
 
-  if (input.quote) {
-    blocks.push({ kind: 'quote', text: input.quote });
-  }
+  // The current UTC-day Temple line is a self-contained compact block. It is
+  // never dropped by length trimming: it is short and its absence would hide a
+  // verified daily metric.
+  blocks.push(...input.templeBlocks);
+
+  const sourceLabels = uniqueStrings([
+    ...input.items.map((item) => sourceLabel(item.event)),
+    ...(input.templeBlocks.length > 0 ? [SOURCE_LABELS.temple] : []),
+  ]);
 
   blocks.push({
     kind: 'meta',
-    text: `Источники: ${uniqueStrings(input.items.map((item) => sourceLabel(item.event))).join(', ')}.`,
+    text: `Источники: ${sourceLabels.join(', ')}.`,
   });
 
   return blocks;
@@ -511,28 +587,39 @@ function composeFlowSelection(input: ComposeInput): EditorialContent {
     throw new ComposeError('Flow Selection requires at least two items.', 'missing_fact');
   }
 
-  const baseItems: FlowSelectionItem[] = selected.map((event) => ({
-    event,
-    title: eventTitle(event),
-    type: str(event.payload, ['type', 'kind']) ?? 'материал',
-    why: requireStr(event.payload, ['why', 'summary', 'description', 'excerpt'], 'why'),
-    url: eventUrl(event),
-    text: null,
-  }));
+  const baseItems: FlowSelectionItem[] = selected.map((event) => {
+    const title = eventTitle(event);
+    const why = requireStr(event.payload, ['why', 'summary', 'description', 'excerpt'], 'why');
+    const detail = stripRepeatedTitle(why, title);
 
-  let items: FlowSelectionItem[] = baseItems.map((item) => ({ ...item, text: item.why }));
-  const common = str(selected[0].payload, ['common', 'selectionReason']);
-  let includeIntro = true;
-  let quote: string | null = common
-    ? `Что общего: ${common}`
-    : 'Что общего: эти материалы выбраны за конкретную мысль, а не за то, что вышли в одну ленту.';
-  let blocks = flowSelectionBlocks({ items, includeIntro, quote });
+    return {
+      event,
+      title,
+      type: str(event.payload, ['type', 'kind']) ?? 'материал',
+      url: eventUrl(event),
+      // The title already carries the single canonical link. Strip a repeated
+      // title and any bare URL so one publication never renders two links.
+      text: detail ? withoutBareLinks(detail) || null : null,
+    };
+  });
+
+  let items: FlowSelectionItem[] = baseItems;
+  const common = str(selected[0].payload, ['common', 'selectionReason', 'theme']);
+  let intro: string | null = flowSelectionIntro(common, items.length);
+  const currentDay = displayDate(input.now);
+  const dailyTemple = dailyTempleEvents(input.events).find(
+    (event) => templeEventDay(event) === currentDay
+  );
+  const templeBlocks = dailyTemple
+    ? buildTempleTodayBlocksFromPayload(dailyTemple.payload)
+    : [];
+  let blocks = flowSelectionBlocks({ items, intro, templeBlocks });
   let length = flowSelectionBodyLength(blocks);
 
-  // Keep all titles and links, but shorten description blocks at sentence or
-  // word boundaries until the body fits the format limit. Optional framing is
-  // removed only after descriptions are exhausted, so an oversized payload is
-  // never reported as "no sources" by validation.
+  // Keep every material title and canonical link, and keep the compact Temple
+  // line. Shorten descriptions first, then the intro/title boundaries. If the
+  // source cannot fit without dropping a publication, composition fails and
+  // the pipeline blocks the draft instead of presenting a shorter selection.
   while (length > FLOW_SELECTION_MAX_LENGTH) {
     const textIndex = longestFlowTextIndex(items);
 
@@ -544,48 +631,42 @@ function composeFlowSelection(input: ComposeInput): EditorialContent {
       items = items.map((item, index) =>
         index === textIndex ? { ...item, text: next || null } : item
       );
-      blocks = flowSelectionBlocks({ items, includeIntro, quote });
+      blocks = flowSelectionBlocks({ items, intro, templeBlocks });
       length = flowSelectionBodyLength(blocks);
       continue;
     }
 
-    if (quote) {
+    if (intro) {
       const overflow = length - FLOW_SELECTION_MAX_LENGTH;
-      const next = truncateFlowSelectionText(quote, Math.max(0, quote.length - overflow - 1));
+      const next = truncateFlowSelectionText(intro, Math.max(0, intro.length - overflow - 1));
 
-      quote = next && next !== '…' ? next : null;
-      blocks = flowSelectionBlocks({ items, includeIntro, quote });
-      length = flowSelectionBodyLength(blocks);
-      continue;
-    }
-
-    if (includeIntro) {
-      includeIntro = false;
-      blocks = flowSelectionBlocks({ items, includeIntro, quote });
-      length = flowSelectionBodyLength(blocks);
-      continue;
-    }
-
-    if (items.length > 2) {
-      items = items.slice(0, -1);
-      blocks = flowSelectionBlocks({ items, includeIntro, quote });
+      intro = next && next !== '…' ? next : null;
+      blocks = flowSelectionBlocks({ items, intro, templeBlocks });
       length = flowSelectionBodyLength(blocks);
       continue;
     }
 
     const titleIndex = longestFlowTitleIndex(items);
 
-    if (titleIndex < 0) break;
+    if (titleIndex >= 0) {
+      const overflow = length - FLOW_SELECTION_MAX_LENGTH;
+      const current = items[titleIndex].title;
+      const next = truncateFlowSelectionText(current, Math.max(0, current.length - overflow - 1));
 
-    const overflow = length - FLOW_SELECTION_MAX_LENGTH;
-    const current = items[titleIndex].title;
-    const next = truncateFlowSelectionText(current, Math.max(0, current.length - overflow - 1));
+      if (next && next.length < current.length) {
+        items = items.map((item, index) =>
+          index === titleIndex ? { ...item, title: next } : item
+        );
+        blocks = flowSelectionBlocks({ items, intro, templeBlocks });
+        length = flowSelectionBodyLength(blocks);
+        continue;
+      }
+    }
 
-    if (!next || next.length >= current.length) break;
-
-    items = items.map((item, index) => (index === titleIndex ? { ...item, title: next } : item));
-    blocks = flowSelectionBlocks({ items, includeIntro, quote });
-    length = flowSelectionBodyLength(blocks);
+    // Never silently drop a publication from a selection. An impossible fit
+    // is a compose error so the pipeline blocks the draft instead of
+    // presenting a shorter list as if it were the whole selection.
+    break;
   }
 
   if (length > FLOW_SELECTION_MAX_LENGTH) {

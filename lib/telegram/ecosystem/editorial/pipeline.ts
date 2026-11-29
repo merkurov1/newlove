@@ -11,6 +11,7 @@ import { ComposeError, composeDraft } from './compose';
 import type { DailySummaryTemplate } from './dailySummaryTemplate';
 import { normalizeEvents } from './events';
 import { mergeRelatedEvents, partitionCandidates, scoreClusters, selectFormats } from './select';
+import { isTempleDailyEvent, templeEventDay } from './templeDaily';
 import {
   DEFAULT_EDITORIAL_SETTINGS,
   EDITORIAL_CHANNEL_KEY,
@@ -96,6 +97,40 @@ function disabledSkips(reason: string): EditorialSelectionSkip[] {
   }));
 }
 
+/**
+ * Picks the verified Temple event that describes the current UTC day. Events
+ * the owner marked as already covered are excluded: an explicit owner decision
+ * must not leak into a new draft as context. If several snapshots exist, the
+ * latest occurredAt wins deterministic ties by identity key.
+ */
+function selectCurrentDayTemple(
+  events: readonly EditorialEvent[],
+  now: string,
+  manualCovered: readonly ManualCoveredEvent[]
+): EditorialEvent | null {
+  const nowMs = Date.parse(now);
+
+  if (!Number.isFinite(nowMs)) return null;
+
+  const dayKey = new Date(nowMs).toISOString().slice(0, 10);
+  const covered = new Set(manualCovered.map((entry) => entry.identityKey));
+
+  return (
+    events
+      .filter(
+        (event) =>
+          event.verified &&
+          isTempleDailyEvent(event) &&
+          templeEventDay(event) === dayKey &&
+          !covered.has(event.identityKey)
+      )
+      .sort((left, right) => {
+        const byTime = Date.parse(right.occurredAt) - Date.parse(left.occurredAt);
+        return byTime !== 0 ? byTime : left.identityKey.localeCompare(right.identityKey);
+      })[0] ?? null
+  );
+}
+
 function buildDraft(input: {
   id: string;
   channelKey: string;
@@ -175,10 +210,12 @@ export function runEditorialPipeline(input: EditorialPipelineInput): EditorialPi
     manualCoveredKeys: manualCovered.map((entry) => entry.identityKey),
   });
   const partition = partitionCandidates(scored, manualCovered);
+  const currentDayTemple = selectCurrentDayTemple(channelEvents, input.now, manualCovered);
   const selection = selectFormats({
     now: input.now,
     candidates: partition.candidates,
     recentDrafts,
+    currentDayTemple,
   });
 
   const skipped: EditorialSelectionSkip[] = [];
@@ -187,6 +224,12 @@ export function runEditorialPipeline(input: EditorialPipelineInput): EditorialPi
   const map = eventMap(channelEvents);
 
   for (const event of usedEvents) {
+    // The current-day Temple block is intentionally reused as compact context
+    // even when another draft already consumed the same daily metrics event.
+    // Reporting it as a duplicate headline would contradict the draft that
+    // includes the verified block.
+    if (event.identityKey === currentDayTemple?.identityKey) continue;
+
     skipped.push({
       format: null,
       action: 'duplicate_event',

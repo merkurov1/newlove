@@ -38,8 +38,8 @@ export const FORMAT_GATES: Record<EditorialFormat, Bilingual> = {
     en: 'at least 2 eligible Flow items, at most once per 24h',
   },
   temple_report: {
-    ru: 'встроен в «Сегодня в Храме» внутри сводки дня; отдельный черновик не создаётся',
-    en: 'built into the “Today in the Temple” block of the Daily Summary; no separate draft',
+    ru: 'встроен в блок «Храм сегодня» сводки дня и подборки Flow; отдельный черновик не создаётся',
+    en: 'built into the “Temple today” block of the Daily Summary and Flow Selection; no separate draft',
   },
   personal_activity: {
     ru: 'проверенная самостоятельная активность, не чаще 1 раза в 24 ч',

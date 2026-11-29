@@ -107,6 +107,7 @@ export const TEMPLE_DAILY: EditorialEventInput = eventInput({
     dailySparks: 3,
     dailySessions: 5,
     dailyVisitors: 2,
+    dailyStableIdentities: 2,
     dailyRituals: ['CALM — 2 завершений', 'VIGIL_SPARK — 1 завершение'],
     cumulativeAvailable: true,
     cumulativeSparks: 124,

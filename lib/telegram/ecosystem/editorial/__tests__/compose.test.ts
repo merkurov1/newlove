@@ -19,7 +19,7 @@ import { EDITORIAL_FORMATS, type EditorialEventInput, type EditorialFormat } fro
 const CASES: Record<EditorialFormat, EditorialEventInput[]> = {
   daily_summary: allSourceEvents(),
   project_update: [PROJECT],
-  flow_selection: [FLOW_ONE, FLOW_TWO],
+  flow_selection: [FLOW_ONE, FLOW_TWO, TEMPLE_DAILY],
   temple_report: [TEMPLE],
   personal_activity: [FLOW_ONE],
   pierrot_note: [PIERROT_NOTE],
@@ -112,8 +112,8 @@ describe('six-format deterministic composer', () => {
       now: NOW,
     }).body;
 
-    expect(body).toContain('Сегодня в Храме');
-    expect(body).toContain('За сегодня: 3 искры, 2 устойчивые идентичности, 5 сессий.');
+    expect(body).toContain('Храм сегодня');
+    expect(body).toContain('Храм сегодня: 3 искры · 2 устойчивые идентичности · 5 сессий.');
     expect(body).not.toContain('Всего за всё время');
     expect(body).not.toContain('124');
     expect(body).not.toContain('56');
@@ -121,7 +121,6 @@ describe('six-format deterministic composer', () => {
     expect(body).not.toContain('CALM');
     expect(body).not.toContain('VIGIL_SPARK');
     expect(body).not.toContain('завершений');
-    expect(body).not.toContain('Храм\n');
   });
 
   it('omits unavailable Temple groups instead of printing zero', () => {
@@ -137,6 +136,7 @@ describe('six-format deterministic composer', () => {
             dailySparks: null,
             dailySessions: null,
             dailyVisitors: null,
+            dailyStableIdentities: null,
             dailyRituals: [],
             cumulativeAvailable: false,
             cumulativeSparks: null,
@@ -164,6 +164,7 @@ describe('six-format deterministic composer', () => {
             dailySparks: 0,
             dailySessions: 0,
             dailyVisitors: 0,
+            dailyStableIdentities: 0,
             dailyRituals: [],
             cumulativeAvailable: false,
             cumulativeSparks: null,
@@ -175,8 +176,115 @@ describe('six-format deterministic composer', () => {
       now: NOW,
     }).body;
 
-    expect(body).toContain('Сегодня в Храме');
-    expect(body).toContain('За сегодня: 0 искр, 0 устойчивых идентичностей, 0 сессий.');
+    expect(body).toContain('Храм сегодня');
+    expect(body).toContain('Храм сегодня: 0 искр · 0 устойчивых идентичностей · 0 сессий.');
+  });
+
+  it('adds the compact current-day Temple line to Flow Selection', () => {
+    const body = composeDraft({
+      format: 'flow_selection',
+      events: [normalized(FLOW_ONE), normalized(FLOW_TWO), normalized(TEMPLE_DAILY)],
+      now: NOW,
+    }).body;
+
+    expect(body).toContain('Храм сегодня: 3 искры · 2 устойчивые идентичности · 5 сессий.');
+    expect(body).toContain('Источники: Flow, Temple.');
+    expect(body).not.toContain('За сегодня:');
+    expect(body).not.toContain('CALM');
+    expect(body).not.toContain('VIGIL_SPARK');
+  });
+
+  it('does not copy the previous day Temple metrics into Flow Selection', () => {
+    const previousDay = {
+      ...TEMPLE_DAILY,
+      sourceId: 'temple-day:2026-11-26',
+      payload: {
+        ...TEMPLE_DAILY.payload,
+        day: '2026-11-26',
+        windowStart: '2026-11-26T00:00:00.000Z',
+        windowEnd: '2026-11-27T00:00:00.000Z',
+      },
+    };
+    const body = composeDraft({
+      format: 'flow_selection',
+      events: [normalized(FLOW_ONE), normalized(FLOW_TWO), normalized(previousDay)],
+      now: NOW,
+    }).body;
+
+    expect(body).not.toContain('Храм сегодня:');
+  });
+
+  it('replaces the generic Flow Selection framing with a substantive comment', () => {
+    const body = composeDraft({
+      format: 'flow_selection',
+      events: [normalized(FLOW_ONE), normalized(FLOW_TWO), normalized(TEMPLE_DAILY)],
+      now: NOW,
+    }).body;
+
+    expect(body).not.toContain('Выбор, а не зеркало ленты');
+    expect(body).not.toContain('Несколько материалов с причиной прочитать каждый');
+    expect(body).toContain('подборка разных наблюдений из Flow');
+    expect(body).toContain('У каждого материала своя причина включения');
+  });
+
+  it('names an explicit common theme when the source provides one', () => {
+    const themed = normalized({
+      ...FLOW_ONE,
+      payload: {
+        ...FLOW_ONE.payload,
+        theme: 'граница между интерфейсом и ритуалом',
+      },
+    });
+    const body = composeDraft({
+      format: 'flow_selection',
+      events: [themed, normalized(FLOW_TWO)],
+      now: NOW,
+    }).body;
+
+    expect(body).toContain(
+      'Общая тема этой подборки — граница между интерфейсом и ритуалом.'
+    );
+    expect(body).not.toContain('подборка разных наблюдений');
+  });
+
+  it('keeps exactly one canonical link per Flow Selection material', () => {
+    const withBareLink = normalized({
+      ...FLOW_ONE,
+      payload: {
+        ...FLOW_ONE.payload,
+        summary:
+          'Дорога к храму: текст с лишней ссылкой https://example.com/inside и продолжением мысли.',
+      },
+    });
+    const body = composeDraft({
+      format: 'flow_selection',
+      events: [withBareLink, normalized(FLOW_TWO)],
+      now: NOW,
+    }).body;
+    const links = body.match(/https?:\/\/[^\s<>"')\]]+/gu) ?? [];
+
+    expect(body).not.toContain('https://example.com/inside');
+    expect(links).toHaveLength(2);
+    expect(links).toContain('https://www.merkurov.love/flow/doroga-k-hramu');
+    expect(links).toContain('https://www.merkurov.love/flow/foto-iz-masterskoy');
+  });
+
+  it('does not repeat a title at the start of a Flow Selection summary', () => {
+    const repeated = normalized({
+      ...FLOW_ONE,
+      payload: {
+        ...FLOW_ONE.payload,
+        summary: 'Дорога к храму: Эссе о цифровом святилище и памяти.',
+      },
+    });
+    const body = composeDraft({
+      format: 'flow_selection',
+      events: [repeated, normalized(FLOW_TWO)],
+      now: NOW,
+    }).body;
+
+    expect(body).toContain('— Эссе о цифровом святилище и памяти.');
+    expect(body).not.toContain('— Дорога к храму: Эссе');
   });
 
   it('fits an oversized Flow Selection into the 1200 character limit without losing titles or links', () => {

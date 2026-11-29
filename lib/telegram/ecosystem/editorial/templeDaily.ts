@@ -1,13 +1,16 @@
 /**
- * The short «Сегодня в Храме» block used inside the editorial Daily Summary.
+ * The compact «Храм сегодня» line used by the editorial formats.
  *
- * The block is deliberately not a separate draft or format. It is built from
- * the same read-only Temple metrics source as the rest of the ecosystem and
- * prints only the current-day aggregate counts. Daily and lifetime values stay
- * in separate fields for provenance, but only daily values are rendered so the
- * summary never shows a per-ritual breakdown or a lifetime total. A missing
- * daily source is omitted instead of being shown as zero, while a verified zero
- * stays a real zero.
+ * The line is deliberately not a separate draft or format. It is built from the
+ * same read-only Temple metrics source as the rest of the ecosystem and prints
+ * only the current UTC-day aggregate counts. Daily and lifetime values stay in
+ * separate fields for provenance, but only daily values are rendered so no
+ * format ever shows a per-ritual breakdown or a lifetime total.
+ *
+ * A missing daily source is omitted instead of being shown as zero, while a
+ * verified zero stays a real zero. If the source answered but one metric is
+ * missing, that metric is labelled explicitly as unavailable: it is never
+ * replaced by zero and never replaced by a different metric.
  */
 
 import type { TempleMetrics } from '../metrics/temple';
@@ -23,7 +26,13 @@ export type TempleDailySnapshot = {
   daily: {
     sparks: number | null;
     sessions: number | null;
+    /** Pseudonymous analytics visit keys. For provenance only, never identities. */
     visitors: number | null;
+    /**
+     * Distinct stable identity keys (`tg:` / `sb:` / `lnk:`) with a successful
+     * spark in this UTC-day window. `null` means the ledger did not answer.
+     */
+    identities: number | null;
     /**
      * Pre-formatted aggregate ritual lines, for example `CALM — 2 завершений`.
      * Retained in the payload for provenance but never rendered in the block.
@@ -143,6 +152,7 @@ export function buildTempleDailySnapshot(
       sparks: count(temple.sparks.value),
       sessions: count(temple.sessions.value),
       visitors: count(temple.visitors.value),
+      identities: count(temple.stableIdentities.value),
       rituals: ritualLines(temple.byRitual.value),
     },
     cumulativeAvailable,
@@ -155,7 +165,11 @@ export function buildTempleDailySnapshot(
 /**
  * Serializes the snapshot into the normalized event payload. Every printed
  * number stays in this payload so deterministic validation can prove that the
- * Daily Summary did not invent a metric.
+ * editorial block did not invent a metric.
+ *
+ * `dailyVisitors` is kept as provenance only. It is a pseudonymous analytics
+ * visit count and must never be rendered as "устойчивые идентичности"; that is
+ * `dailyStableIdentities`.
  */
 export function templeDailyEventPayload(snapshot: TempleDailySnapshot): Record<string, unknown> {
   return {
@@ -165,6 +179,7 @@ export function templeDailyEventPayload(snapshot: TempleDailySnapshot): Record<s
     dailySparks: snapshot.daily.sparks,
     dailySessions: snapshot.daily.sessions,
     dailyVisitors: snapshot.daily.visitors,
+    dailyStableIdentities: snapshot.daily.identities,
     dailyRituals: snapshot.daily.rituals,
     cumulativeAvailable: snapshot.cumulativeAvailable,
     cumulativeSparks: snapshot.cumulative.sparks,
@@ -188,6 +203,9 @@ function payloadCount(value: unknown): number | null {
 /**
  * Reads a stored daily Temple payload. An unknown or malformed payload yields
  * no block; it never falls back to the other window or invents a value.
+ *
+ * Older stored payloads do not have `dailyStableIdentities`. For those the
+ * identity metric is explicitly unknown — `dailyVisitors` is not a substitute.
  */
 export function parseTempleDailyPayload(
   payload: Record<string, unknown>
@@ -243,6 +261,9 @@ export function parseTempleDailyPayload(
       sparks: dailyValues[0],
       sessions: dailyValues[1],
       visitors: dailyValues[2],
+      // No fallback to dailyVisitors/participants: a visit key is not a stable
+      // identity. A missing field stays explicitly unknown.
+      identities: payloadCount(payload.dailyStableIdentities),
       rituals,
     },
     cumulativeAvailable,
@@ -281,10 +302,64 @@ function identityLabel(value: number): string {
   )}`;
 }
 
+export const UNAVAILABLE_TEMPLE_METRIC = {
+  sparks: 'нет данных по искрам',
+  identities: 'нет данных по устойчивым идентичностям',
+  sessions: 'нет данных по сессиям',
+} as const;
+
+/** Canonical separator of the agreed one-line Temple format. */
+export const TEMPLE_TODAY_SEPARATOR = ' · ';
+
 /**
- * Presentation strings for the compact daily Temple block. They are supplied
- * by the database-editable Daily Summary template; the counts, plural forms and
- * the decision to omit an empty block stay in code.
+ * Builds the metric facts in the agreed order. A missing value is rendered as
+ * an explicit unavailable marker, never as `0`.
+ */
+export function buildTempleTodayFacts(snapshot: TempleDailySnapshot): string[] {
+  if (!snapshot.dailyAvailable) return [];
+
+  const facts: string[] = [];
+
+  facts.push(
+    hasValue(snapshot.daily.sparks)
+      ? sparkLabel(snapshot.daily.sparks)
+      : UNAVAILABLE_TEMPLE_METRIC.sparks
+  );
+  facts.push(
+    hasValue(snapshot.daily.identities)
+      ? identityLabel(snapshot.daily.identities)
+      : UNAVAILABLE_TEMPLE_METRIC.identities
+  );
+  facts.push(
+    hasValue(snapshot.daily.sessions)
+      ? sessionLabel(snapshot.daily.sessions)
+      : UNAVAILABLE_TEMPLE_METRIC.sessions
+  );
+
+  return facts;
+}
+
+/**
+ * The exact self-contained line used inside Flow Selection:
+ * `Храм сегодня: N искр · N устойчивых идентичностей · N сессий`.
+ * Returns `null` when the daily source itself is unavailable, so callers omit
+ * the block instead of printing three unavailable markers.
+ */
+export function buildTempleTodayLine(snapshot: TempleDailySnapshot): string | null {
+  const facts = buildTempleTodayFacts(snapshot);
+
+  if (facts.length === 0) return null;
+
+  return `Храм сегодня: ${facts.join(TEMPLE_TODAY_SEPARATOR)}.`;
+}
+
+/**
+ * Presentation strings for the compact daily Temple block inside the Daily
+ * Summary. The heading and heading level are supplied by the database-editable
+ * Daily Summary template. The metric line itself stays canonical
+ * (`Храм сегодня: … · … · …`) so the Daily Summary and Flow Selection cannot
+ * drift apart; `paragraphPrefix`/`factSeparator` remain in the schema for
+ * already-stored templates but no longer change the metrics line.
  */
 export type TempleDailyBlockStyle = {
   heading: string;
@@ -295,43 +370,30 @@ export type TempleDailyBlockStyle = {
 };
 
 export const DEFAULT_TEMPLE_DAILY_BLOCK_STYLE: TempleDailyBlockStyle = {
-  heading: 'Сегодня в Храме',
+  heading: 'Храм сегодня',
   headingLevel: 2,
-  paragraphPrefix: 'За сегодня: ',
-  factSeparator: ', ',
+  paragraphPrefix: '',
+  factSeparator: TEMPLE_TODAY_SEPARATOR,
   sentenceEnd: '.',
 };
 
 /**
- * Renders the short daily block: the heading plus one line of current-day
- * aggregate metrics. Per-ritual completions and lifetime/cumulative totals are
- * deliberately not rendered, including when an older stored payload still
- * carries them.
+ * Renders the Daily Summary block: the template heading plus the canonical
+ * current UTC-day aggregate line. Per-ritual completions and
+ * lifetime/cumulative totals are deliberately not rendered, including when an
+ * older stored payload still carries them.
  */
 export function buildTempleDailyBlocks(
   snapshot: TempleDailySnapshot,
   style: TempleDailyBlockStyle = DEFAULT_TEMPLE_DAILY_BLOCK_STYLE
 ): EditorialBlock[] {
-  const dailyFacts: string[] = [];
+  const line = buildTempleTodayLine(snapshot);
 
-  if (snapshot.dailyAvailable) {
-    if (hasValue(snapshot.daily.sparks)) dailyFacts.push(sparkLabel(snapshot.daily.sparks));
-    if (hasValue(snapshot.daily.visitors)) {
-      dailyFacts.push(identityLabel(snapshot.daily.visitors));
-    }
-    if (hasValue(snapshot.daily.sessions)) {
-      dailyFacts.push(sessionLabel(snapshot.daily.sessions));
-    }
-  }
-
-  if (dailyFacts.length === 0) return [];
+  if (!line) return [];
 
   return [
     { kind: 'heading', level: style.headingLevel, text: style.heading },
-    {
-      kind: 'paragraph',
-      text: `${style.paragraphPrefix}${dailyFacts.join(style.factSeparator)}${style.sentenceEnd}`,
-    },
+    { kind: 'paragraph', text: line },
   ];
 }
 
@@ -342,4 +404,23 @@ export function buildTempleDailyBlocksFromPayload(
   const snapshot = parseTempleDailyPayload(payload);
 
   return snapshot ? buildTempleDailyBlocks(snapshot, style) : [];
+}
+
+/**
+ * Self-contained block for formats without a Daily Summary template (Flow
+ * Selection): one paragraph, no heading, so it cannot be confused with a
+ * section of the digest.
+ */
+export function buildTempleTodayBlocks(snapshot: TempleDailySnapshot): EditorialBlock[] {
+  const line = buildTempleTodayLine(snapshot);
+
+  return line ? [{ kind: 'paragraph', text: line }] : [];
+}
+
+export function buildTempleTodayBlocksFromPayload(
+  payload: Record<string, unknown>
+): EditorialBlock[] {
+  const snapshot = parseTempleDailyPayload(payload);
+
+  return snapshot ? buildTempleTodayBlocks(snapshot) : [];
 }

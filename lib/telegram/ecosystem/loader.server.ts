@@ -187,6 +187,41 @@ async function loadVigilLifetimeRow(
   }
 }
 
+/**
+ * Counts stable identity keys whose latest successful Vigil spark falls inside
+ * the current UTC-day window.
+ *
+ * The claim ledger has one row per stable `tg:` / `sb:` / `lnk:` identity and
+ * the server enforces a 24h cooldown, so a `last_spark_at` inside the window is
+ * exactly one successful spark by that identity today. The window is
+ * `[start, end)` — the same half-open UTC day used for every other metric.
+ *
+ * This is deliberately not `temple_analytics_events.visitor_key`: a visitor key
+ * is a pseudonymous visit/session key, not a stable identity. Identity keys are
+ * never read into application memory; only an exact head count leaves Postgres.
+ *
+ * A failed read returns `null` so the editorial block can say the metric is
+ * unavailable instead of printing a fabricated zero.
+ */
+export async function loadDailyStableIdentityCount(
+  supabase: SupabaseClient,
+  window: UtcWindow
+): Promise<number | null> {
+  try {
+    const { count, error } = await supabase
+      .from('vigil_spark_claims')
+      .select('identity_key', { count: 'exact', head: true })
+      .gte('last_spark_at', window.start)
+      .lt('last_spark_at', window.end);
+
+    if (error || typeof count !== 'number' || !Number.isFinite(count)) return null;
+
+    return count;
+  } catch {
+    return null;
+  }
+}
+
 async function loadLetterRows(supabase: SupabaseClient): Promise<LetterMetricRow[] | null> {
   try {
     const { data, error } = await supabase
@@ -215,6 +250,7 @@ export type DailySummaryInputs = {
     outboxAvailable: boolean;
     sessionsAvailable: boolean;
     lifetimeAvailable: boolean;
+    identitiesAvailable: boolean;
     lettersAvailable: boolean;
     registryTableAvailable: boolean;
   };
@@ -266,6 +302,7 @@ export async function loadDailySummaryInputs(
     sessionRows,
     outboxRows,
     lifetimeRow,
+    stableIdentityCount,
     letterRows,
   ] = await Promise.all([
     loadFlowRows(supabase, from, to),
@@ -275,6 +312,7 @@ export async function loadDailySummaryInputs(
     loadTempleSessionRows(supabase, window),
     loadVigilOutboxRows(supabase, window),
     loadVigilLifetimeRow(supabase),
+    loadDailyStableIdentityCount(supabase, window),
     loadLetterRows(supabase),
   ]);
 
@@ -291,6 +329,7 @@ export async function loadDailySummaryInputs(
     sessionRows,
     outboxRows,
     lifetimeRow,
+    stableIdentityCount,
     letterRows,
     window,
     previousWindow,
@@ -310,6 +349,7 @@ export async function loadDailySummaryInputs(
       outboxAvailable: outboxRows !== null,
       sessionsAvailable: sessionRows !== null,
       lifetimeAvailable: lifetimeRow !== null,
+      identitiesAvailable: stableIdentityCount !== null,
       lettersAvailable: letterRows !== null,
       registryTableAvailable: registry.tableAvailable,
     },

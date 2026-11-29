@@ -1,15 +1,16 @@
 /**
- * Digest-specific Instant View rule.
+ * Editorial Instant View rule.
  *
- * The daily digest links to several kinds of destinations. Telegram Instant
- * View only makes sense when the destination is an actual article and the
- * digest item explicitly presents that article for reading. A bare URL, an
- * external link preview, a video, a photo, a profile, a product page or a
- * document must keep its canonical URL and must not be wrapped in `t.me/iv`.
+ * Telegram Instant View only makes sense when a destination is an actual
+ * article and the item explicitly presents that article for reading. A bare
+ * URL, an external link preview, a video, a photo, a profile, a product page or
+ * a document must keep its canonical URL and must not be wrapped in `t.me/iv`.
  *
- * Classification is deterministic and conservative: when the item type is not
- * explicitly an article, Instant View stays off. A Flow post URL alone is not
- * evidence that the post is an article.
+ * The rule is deliberately not tied to the `daily_summary` format: a Flow
+ * Selection (or any other editorial format) may also present a real article.
+ * Conversely, a Flow post URL alone is not evidence that the post is an
+ * article. Classification is deterministic and conservative: when the item
+ * type is not explicitly an article, Instant View stays off.
  */
 
 import type { EditorialHrefContext } from './presentation';
@@ -152,12 +153,11 @@ export function classifyDigestDestination(url: string): DigestResourceKind {
 }
 
 /**
- * True only for a digest item that explicitly presents a real article for
- * reading. Everything else keeps its canonical URL.
+ * True only for an editorial item that explicitly presents a real article for
+ * reading. Everything else keeps its canonical URL. This applies to every
+ * editorial format; the format is not what makes an item an article.
  */
-export function shouldEnableDigestInstantView(url: string, context: EditorialHrefContext): boolean {
-  if (context.format !== 'daily_summary') return false;
-
+export function shouldEnableInstantView(url: string, context: EditorialHrefContext): boolean {
   // Only a material block presents an item for reading. Inline, heading,
   // paragraph and bare links are ordinary links.
   if (context.kind !== 'material') return false;
@@ -176,3 +176,9 @@ export function shouldEnableDigestInstantView(url: string, context: EditorialHre
   // article marker turns Instant View on.
   return ARTICLE_META.has(meta);
 }
+
+/**
+ * Backwards-compatible name used by the Daily Summary digest tests and
+ * callers. The rule is no longer digest-specific; see `shouldEnableInstantView`.
+ */
+export const shouldEnableDigestInstantView = shouldEnableInstantView;
