@@ -11,6 +11,7 @@
 export const INLINE_MAX_QUERY_CHARS = 512;
 export const INLINE_MIN_QUERY_CHARS = 2;
 export const INLINE_MAX_RESULTS = 50;
+export const INLINE_MAX_TEXT_MESSAGE_CHARS = 4096;
 const MAX_TITLE = 64;
 const MAX_DESCRIPTION = 160;
 
@@ -51,6 +52,12 @@ export type InlineAnswer = {
 
 export type InlineAnswerInput = {
   query: string;
+  /**
+   * The user's original question, including line breaks. It is rendered before
+   * the answer so a forwarded message keeps its context. When absent, no quote
+   * block is added.
+   */
+  sourceText?: string | null;
   reply: string;
   richHtml?: string | null;
   title?: string;
@@ -89,6 +96,78 @@ function plainFromReply(reply: string): string {
     .trim();
 }
 
+function escapeHtml(value: unknown): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+/**
+ * Keeps the question verbatim (including line breaks) up to Telegram's inline
+ * query limit. The visible question never comes from generated content.
+ */
+function normalizeSourceText(value: unknown): string {
+  const text = String(value ?? '')
+    .replace(/\u0000/g, '')
+    .replace(/\r\n?/g, '\n')
+    .trim();
+  if (text.length <= INLINE_MAX_QUERY_CHARS) return text;
+  return `${text.slice(0, INLINE_MAX_QUERY_CHARS - 1).trimEnd()}…`;
+}
+
+function sourceQuoteHtml(source: string): string {
+  return `<blockquote>${escapeHtml(source).replace(/\n/g, '<br>')}</blockquote>`;
+}
+
+function sourceQuoteText(source: string): string {
+  return `<blockquote>${escapeHtml(source)}</blockquote>`;
+}
+
+/**
+ * Escapes the answer one code point at a time so truncation can never split an
+ * HTML entity and the resulting text content always stays within Telegram's
+ * 4096-character message limit.
+ */
+function escapeHtmlWithLimit(value: string, maxChars: number): string {
+  if (maxChars <= 0) return '';
+
+  let output = '';
+  let truncated = false;
+
+  for (const character of Array.from(value)) {
+    const escaped = escapeHtml(character);
+    if (output.length + escaped.length > maxChars) {
+      truncated = true;
+      break;
+    }
+    output += escaped;
+  }
+
+  if (truncated && output.length < maxChars) output += '…';
+  return output;
+}
+
+function replyTextContent(
+  reply: string,
+  sourceText: string | null | undefined
+): InlineTextMessageContent {
+  const source = normalizeSourceText(sourceText);
+  const quote = source ? sourceQuoteText(source) : '';
+  const separator = quote ? '\n\n' : '';
+  const budget = INLINE_MAX_TEXT_MESSAGE_CHARS - quote.length - separator.length;
+  const body = escapeHtmlWithLimit(reply, Math.max(0, budget));
+
+  return {
+    type: 'text',
+    message_text: `${quote}${separator}${body}`.slice(0, INLINE_MAX_TEXT_MESSAGE_CHARS),
+    parse_mode: 'HTML',
+    link_preview_options: { is_disabled: false },
+  };
+}
+
 function resultId(prefix: string, value: string): string {
   // Deterministic, opaque and within Telegram's 1-64 byte id limit. No query
   // text or user id is exposed in the result id sent to the client.
@@ -109,14 +188,25 @@ function textContent(messageText: string): InlineTextMessageContent {
   };
 }
 
-function richContent(html: string | null | undefined): InlineRichMessageContent | null {
+function richContent(
+  html: string | null | undefined,
+  sourceText: string | null | undefined
+): InlineRichMessageContent | null {
   const value = String(html || '').trim();
-  if (!value || value.length > 30_000) return null;
-  return { type: 'rich_message', rich_message: { html: value } };
+  if (!value) return null;
+
+  const source = normalizeSourceText(sourceText);
+  const composed = source ? `${sourceQuoteHtml(source)}\n${value}` : value;
+  if (composed.length > 30_000) return null;
+
+  return { type: 'rich_message', rich_message: { html: composed } };
 }
 
 export function buildInlineAnswer(input: InlineAnswerInput): InlineAnswer {
   const query = normalizeInlineQuery(input.query);
+  // A separate source keeps line breaks; when a caller supplies only the
+  // compacted query, it is still a valid question to show.
+  const sourceText = input.sourceText === undefined ? input.query : input.sourceText;
   const reply = String(input.reply || '').trim();
   const plain = plainFromReply(reply) || reply;
   const title = compact(input.title || 'Pierrot', MAX_TITLE);
@@ -154,13 +244,13 @@ export function buildInlineAnswer(input: InlineAnswerInput): InlineAnswer {
       ),
     });
   } else if (reply) {
-    const rich = richContent(input.richHtml);
+    const rich = richContent(input.richHtml, sourceText);
     results.push({
       type: 'article',
       id: resultId('a', `${query}:${plain.slice(0, 120)}`),
       title,
       description,
-      input_message_content: rich || textContent(plain.slice(0, 4096)),
+      input_message_content: rich || replyTextContent(plain || reply, sourceText),
     });
   } else {
     results.push({
