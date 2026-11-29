@@ -342,7 +342,7 @@ test.describe('Temple Sanctuary', () => {
       await expect(page.getByTestId('temple-heart')).toBeVisible();
       await expect(page.getByTestId('temple-vigil-ring')).toBeVisible();
       await expect(page.getByTestId('temple-pierrot-cta')).toBeVisible();
-      await expect(page.getByText('Vigil · Tap the heart to keep watch')).toBeVisible();
+      await expect(page.getByText('VIGIL · TAP THE HEART TO KEEP WATCH')).toBeVisible();
 
       await expectNoHorizontalOverflow(page);
       await expectNightCanvas(page);
@@ -428,7 +428,7 @@ test.describe('Temple Sanctuary', () => {
     await openTemple(page);
 
     await expect(page.locator('body')).toHaveClass(/telegram-app/);
-    await expect(page.getByText('Vigil · Tap the heart to keep watch')).toBeVisible();
+    await expect(page.getByText('VIGIL · TAP THE HEART TO KEEP WATCH')).toBeVisible();
     await expect(page.getByTestId('temple-vigil-ring')).toBeVisible();
     await expect(page.getByTestId('temple-pierrot-cta')).toBeVisible();
     await expectNoHorizontalOverflow(page);
@@ -567,7 +567,7 @@ test.describe('Temple Sanctuary', () => {
 
     await expect(heartLink).toHaveAttribute('href', '/vigil');
     await expect(heartLink).toHaveAttribute('data-heart-auth', 'anonymous');
-    await expect(page.getByText('12 supporters')).toHaveAttribute('data-supporter-count', '12');
+    await expect(page.getByText('12 keepers')).toHaveAttribute('data-supporter-count', '12');
 
     await heartLink.click();
     await page.waitForURL('**/vigil');

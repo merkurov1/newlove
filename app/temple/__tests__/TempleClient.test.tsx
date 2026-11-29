@@ -431,14 +431,14 @@ describe('Temple home composition', () => {
   it('renders the exact Vigil caption, hierarchy and authoritative count', () => {
     render(<TempleClient />);
 
-    expect(screen.getByText('Vigil · Tap the heart to keep watch')).toBeInTheDocument();
+    expect(screen.getByText('VIGIL · TAP THE HEART TO KEEP WATCH')).toBeInTheDocument();
     expect(screen.getByText('THE SANCTUARY')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Digital Temple', level: 1 })).toBeInTheDocument();
     expect(
-      screen.getByText('A place to be present, to do something small, and to leave a mark.')
+      screen.getByText('A space to be present, make a small offering, and leave a trace.')
     ).toBeInTheDocument();
-    expect(screen.getByText(/12 supporters/)).toBeInTheDocument();
-    expect(screen.getByText(/12 supporters/)).toHaveAttribute('data-supporter-count', '12');
+    expect(screen.getByText(/12 keepers/)).toBeInTheDocument();
+    expect(screen.getByText(/12 keepers/)).toHaveAttribute('data-supporter-count', '12');
   });
 
   it('renders the same shared flame intensity as the shared calculation', () => {
@@ -744,15 +744,15 @@ describe('Temple home composition', () => {
     );
   });
 
-  it('shows the lifetime spark total separately from 24h supporters', () => {
+  it('shows the lifetime spark total separately from 24h keepers', () => {
     render(<TempleClient />);
 
-    expect(screen.getByTestId('temple-lifetime-total')).toHaveTextContent('137 sparks offered');
+    expect(screen.getByTestId('temple-lifetime-total')).toHaveTextContent('137 sparks given');
     expect(screen.getByTestId('temple-lifetime-total')).toHaveAttribute(
       'data-lifetime-total',
       '137'
     );
-    expect(screen.getByText(/12 supporters/)).toHaveAttribute('data-supporter-count', '12');
+    expect(screen.getByText(/12 keepers/)).toHaveAttribute('data-supporter-count', '12');
   });
 
   it('shows no success when the server rejects the held spark', async () => {
@@ -796,7 +796,7 @@ describe('Temple home composition', () => {
   it('adds a quiet entry cue without replacing the Vigil caption', () => {
     render(<TempleClient />);
 
-    expect(screen.getByText('Vigil · Tap the heart to keep watch')).toBeInTheDocument();
+    expect(screen.getByText('VIGIL · TAP THE HEART TO KEEP WATCH')).toBeInTheDocument();
     expect(screen.getByText(/Tap the heart to enter the Vigil/)).toBeInTheDocument();
   });
 

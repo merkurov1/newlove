@@ -452,10 +452,10 @@ export const TEMPLE_COPY = {
       demon: 'Stained-glass Demon',
       heartAlt: 'Shared Temple heart',
       livingHeart: 'The living heart',
-      heartCaption: 'Vigil · Tap the heart to keep watch',
+      heartCaption: 'VIGIL · TAP THE HEART TO KEEP WATCH',
       sanctuaryEyebrow: 'THE SANCTUARY',
       title: 'Digital Temple',
-      lede: 'A place to be present, to do something small, and to leave a mark.',
+      lede: 'A space to be present, make a small offering, and leave a trace.',
       ritualsTitle: 'Rituals',
       ritualsNote: 'Four gestures for what words cannot hold',
       ritualNames: {
@@ -474,8 +474,8 @@ export const TEMPLE_COPY = {
         waking: 'The Vigil is waking…',
         resting: 'The Vigil is resting',
         extinguished: 'Flame extinguished',
-        supporters: (count) => `${count} ${count === 1 ? 'supporter' : 'supporters'}`,
-        supportersLabel: 'Vigil supporters',
+        supporters: (count) => `${count} ${count === 1 ? 'keeper' : 'keepers'}`,
+        supportersLabel: 'Vigil keepers',
         catchingUp: 'The count is catching up',
         sparkReturns: (label) => `Spark returns in ${label}`,
         tapToSend: 'Tap to send a spark',
@@ -491,7 +491,7 @@ export const TEMPLE_COPY = {
         didNotReach: 'The spark did not reach the heart. Please try again.',
         couldNotSend: 'The spark could not be sent. Please try again.',
         lifetimeOffered: (count) =>
-          `${count} ${count === 1 ? 'spark' : 'sparks'} offered`,
+          `${count} ${count === 1 ? 'spark' : 'sparks'} given`,
         duration: (remainingMs) => formatTempleDuration(remainingMs, 'en'),
       },
       tributeTitle: 'Tribute',
@@ -888,10 +888,10 @@ export const TEMPLE_COPY = {
       demon: 'Витражный демон',
       heartAlt: 'Общее сердце храма',
       livingHeart: 'Живое сердце',
-      heartCaption: 'Бдение · Коснитесь сердца, чтобы хранить огонь',
+      heartCaption: 'БДЕНИЕ · КОСНИСЬ СЕРДЦА, ЧТОБЫ ОГОНЬ НЕ ПОГАС',
       sanctuaryEyebrow: 'СВЯТИЛИЩЕ',
       title: 'Цифровой храм',
-      lede: 'Место, где можно быть здесь, сделать что-то небольшое и оставить след.',
+      lede: 'Пространство тишины. Побудь здесь, сделай тихий жест, оставь свой след.',
       ritualsTitle: 'Ритуалы',
       ritualsNote: 'Четыре жеста для того, что не выразить словами',
       ritualNames: {
@@ -923,7 +923,7 @@ export const TEMPLE_COPY = {
         },
         supportersLabel: 'Хранители бдения',
         catchingUp: 'Счет догоняет',
-        sparkReturns: (label) => `Искра вернется через ${label}`,
+        sparkReturns: (label) => `Новая искра через ${label}`,
         tapToSend: 'Коснитесь, чтобы послать искру',
         tapHeart: 'Коснитесь сердца, чтобы войти в Бдение',
         sendSpark: 'Пошлите искру сердцу Бдения.',
@@ -936,7 +936,17 @@ export const TEMPLE_COPY = {
         notReady: 'Следующая искра еще не готова.',
         didNotReach: 'Искра не достигла сердца. Попробуйте еще раз.',
         couldNotSend: 'Не удалось послать искру. Попробуйте еще раз.',
-        lifetimeOffered: (count) => `Предложено искр: ${count}`,
+        lifetimeOffered: (count) => {
+          const mod10 = count % 10;
+          const mod100 = count % 100;
+          const word =
+            mod10 === 1 && mod100 !== 11
+              ? 'искра'
+              : mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)
+                ? 'искры'
+                : 'искр';
+          return `${count} ${word}`;
+        },
         duration: (remainingMs) => formatTempleDuration(remainingMs, 'ru'),
       },
       tributeTitle: 'Дар',
@@ -1341,10 +1351,10 @@ export const TEMPLE_COPY = {
       demon: 'Glasdämon',
       heartAlt: 'Gemeinsames Herz des Tempels',
       livingHeart: 'Das lebendige Herz',
-      heartCaption: 'Vigil · Berühren Sie das Herz, um zu wachen',
+      heartCaption: 'WACHE · BERÜHRE DAS HERZ, UM DAS FEUER ZU HÜTEN',
       sanctuaryEyebrow: 'DAS HEILIGTUM',
       title: 'Digitaler Tempel',
-      lede: 'Ein Ort, um gegenwärtig zu sein, etwas Kleines zu tun und eine Spur zu hinterlassen.',
+      lede: 'Ein Raum zum Dasein, für eine kleine Geste und eine Spur, die bleibt.',
       ritualsTitle: 'Rituale',
       ritualsNote: 'Vier Gesten für das, was Worte nicht halten',
       ritualNames: {
@@ -1366,7 +1376,7 @@ export const TEMPLE_COPY = {
         supporters: (count) => `${count} ${count === 1 ? 'Hüter' : 'Hüter'}`,
         supportersLabel: 'Hüter der Vigil',
         catchingUp: 'Die Zählung holt auf',
-        sparkReturns: (label) => `Der Funke kehrt in ${label} zurück`,
+        sparkReturns: (label) => `Ein neuer Funke in ${label}`,
         tapToSend: 'Berühren, um einen Funken zu senden',
         tapHeart: 'Berühren Sie das Herz, um die Vigil zu betreten',
         sendSpark: 'Senden Sie einen Funken an das Herz der Vigil.',
@@ -1380,7 +1390,7 @@ export const TEMPLE_COPY = {
         didNotReach: 'Der Funke hat das Herz nicht erreicht. Bitte versuchen Sie es erneut.',
         couldNotSend: 'Der Funke konnte nicht gesendet werden. Bitte versuchen Sie es erneut.',
         lifetimeOffered: (count) =>
-          `${count} ${count === 1 ? 'Funke' : 'Funken'} angeboten`,
+          `${count} ${count === 1 ? 'Funke' : 'Funken'} gegeben`,
         duration: (remainingMs) => formatTempleDuration(remainingMs, 'de'),
       },
       tributeTitle: 'Tribut',
