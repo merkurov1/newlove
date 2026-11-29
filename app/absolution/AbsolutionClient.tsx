@@ -23,10 +23,10 @@ const HEART_IMAGE =
   'https://txvkqcitalfbjytmnawq.supabase.co/storage/v1/object/public/media/Heart1.png';
 
 /**
- * html2canvas needs a literal paper colour for the exported canvas; this is
- * the same value as the shared `--paper` certificate token.
+ * html2canvas needs a literal vellum colour for the exported canvas; this is
+ * the same value as the shared `--charter-surface` certificate token.
  */
-const CERTIFICATE_EXPORT_BACKGROUND = '#f8f2e6';
+const CERTIFICATE_EXPORT_BACKGROUND = '#0c0918';
 
 export type AbsolutionVariant = 'page' | 'modal';
 
@@ -389,81 +389,114 @@ export default function AbsolutionClient({
             <div
               ref={receiptRef}
               data-testid="absolution-certificate"
+              data-material="night-vellum"
               className={styles.certificate}
             >
+              <span
+                aria-hidden="true"
+                className={`${styles.corner} ${styles.cornerTopLeft}`}
+              />
+              <span
+                aria-hidden="true"
+                className={`${styles.corner} ${styles.cornerTopRight}`}
+              />
+              <span
+                aria-hidden="true"
+                className={`${styles.corner} ${styles.cornerBottomLeft}`}
+              />
+              <span
+                aria-hidden="true"
+                className={`${styles.corner} ${styles.cornerBottomRight}`}
+              />
+              <span aria-hidden="true" className={styles.charterGrain} />
+
               <div className={styles.certificateInner}>
-                <header className={styles.certificateHead}>
-                  <div className={styles.certificateWindow}>
-                    <Image
-                      data-testid="absolution-certificate-heart"
-                      src={HEART_IMAGE}
-                      alt=""
-                      width={64}
-                      height={64}
-                      crossOrigin="anonymous"
-                      className={styles.certificateHeart}
-                    />
+                <div className={styles.register}>
+                  <div className={styles.registerItem}>
+                    <span className={styles.registerLabel}>
+                      {t.issueDate}
+                    </span>
+                    <span className={styles.registerValue}>
+                      {new Date().toLocaleDateString(TEMPLE_DATE_LOCALES[language])}
+                    </span>
                   </div>
 
-                  <p className={styles.certificateLabel}>
-                    {t.certificateLabel}
+                  <div className={`${styles.registerItem} ${styles.registerItemEnd}`}>
+                    <span className={styles.registerLabel}>
+                      {t.issueId}
+                    </span>
+                    <span className={styles.registerValue}>
+                      {ticketId}
+                    </span>
+                  </div>
+                </div>
+
+                <header className={styles.certificateHead}>
+                  <p className={styles.charterKicker} aria-hidden="true">
+                    Indulgentia
                   </p>
 
                   <h2 className={styles.certificateTitle}>
                     {t.receiptHeader}
                   </h2>
 
-                  <div className={styles.certificateMeta}>
-                    <span>{new Date().toLocaleDateString(TEMPLE_DATE_LOCALES[language])}</span>
-                    <span aria-hidden="true">·</span>
-                    <span>{t.idLabel}: {ticketId}</span>
-                  </div>
+                  <p className={styles.certificateLabel}>
+                    {t.certificateLabel}
+                  </p>
                 </header>
 
-                <div className={styles.certificateRule} aria-hidden="true" />
+                <div className={styles.charterDivider} aria-hidden="true">
+                  <span className={styles.dividerMark}>✦</span>
+                </div>
 
-                <dl className={styles.certificateFields}>
+                <p className={styles.charterPreamble}>
+                  {t.charterPreamble}
+                </p>
+
+                <div className={styles.charterBody}>
                   <div>
-                    <dt className={styles.certificateTerm}>
+                    <p className={styles.certificateTerm}>
                       {t.pilgrim}
-                    </dt>
-                    <dd className={styles.certificateValue}>
+                    </p>
+                    <p className={styles.certificateName}>
                       {name}
-                    </dd>
+                    </p>
                   </div>
 
                   <div>
-                    <dt className={styles.certificateTerm}>
+                    <p className={styles.certificateTerm}>
                       {t.releasedBurden}
-                    </dt>
-                    <dd
-                      className={`${styles.certificateValue} ${styles.certificateValueBurden}`}
-                    >
+                    </p>
+                    <p className={styles.certificateBurden}>
                       {sinText}
-                    </dd>
+                    </p>
                   </div>
 
-                  <div className={styles.certificateBalanceRow}>
+                  <div className={styles.charterVerdict}>
                     <div>
-                      <dt className={styles.certificateTerm}>
+                      <p className={styles.certificateTerm}>
                         {t.balance}
-                      </dt>
-                      <dd
-                        className={`${styles.certificateValue} ${styles.certificateBalance}`}
-                      >
+                      </p>
+                      <p className={styles.certificateClear}>
                         {t.clear}
-                      </dd>
+                      </p>
                     </div>
 
-                    <span className={styles.certificateAbsolved}>
+                    <span className={styles.verdictAbsolved}>
                       {t.absolved}
                     </span>
                   </div>
-                </dl>
+                </div>
 
                 <footer className={styles.certificateFooter}>
                   <p className={styles.certificateQuote}>
-                    &ldquo;{t.receiptFooter}&rdquo;
+                    <span className={styles.quoteMark} aria-hidden="true">
+                      &ldquo;
+                    </span>
+                    {t.receiptFooter}
+                    <span className={styles.quoteMark} aria-hidden="true">
+                      &rdquo;
+                    </span>
                   </p>
 
                   <p className={styles.certificateSignature}>
@@ -472,22 +505,35 @@ export default function AbsolutionClient({
                 </footer>
 
                 <div className={styles.sealRow}>
-                  <div
-                    data-testid="absolution-stamp"
-                    data-visible={showStamp ? 'true' : 'false'}
-                    className={styles.seal}
-                  >
-                    <Image
-                      data-testid="absolution-stamp-image"
-                      src={STAMP_IMAGE}
-                      alt=""
-                      width={480}
-                      height={480}
-                      crossOrigin="anonymous"
-                      className={styles.sealImage}
-                    />
+                  <span className={styles.sealRule} aria-hidden="true" />
+
+                  <div className={styles.sealStage}>
+                    <div
+                      data-testid="absolution-stamp"
+                      data-visible={showStamp ? 'true' : 'false'}
+                      className={styles.seal}
+                    >
+                      <Image
+                        data-testid="absolution-stamp-image"
+                        src={STAMP_IMAGE}
+                        alt=""
+                        width={480}
+                        height={640}
+                        crossOrigin="anonymous"
+                        className={styles.sealImage}
+                      />
+                    </div>
                   </div>
+
+                  <span className={styles.sealRule} aria-hidden="true" />
                 </div>
+
+                <p
+                  className={styles.sealLegend}
+                  data-visible={showStamp ? 'true' : 'false'}
+                >
+                  {t.charterSealLegend}
+                </p>
               </div>
             </div>
 

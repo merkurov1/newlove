@@ -36,6 +36,15 @@ describe('Absolution Sanctuary tokens', () => {
     expect(templeCss).toContain('--paper: #f8f2e6;');
   });
 
+  it('paints the certificate on the night-vellum charter tokens', () => {
+    expect(templeCss).toContain('--charter-surface: #0c0918;');
+    expect(templeCss).toContain('--charter-ink: #f1e7d2;');
+    expect(templeCss).toContain('--charter-gold: #c7a25e;');
+    expect(absolutionCss).toMatch(
+      /\.certificate\s*\{[^}]*background:[^}]*var\(--charter-surface\)/s
+    );
+  });
+
   it('keeps the Absolution CSS free of a local colour palette', () => {
     expect(absolutionCss).not.toMatch(/#[0-9a-f]{3,8}\b/i);
     expect(absolutionCss).not.toMatch(

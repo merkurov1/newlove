@@ -1187,10 +1187,13 @@
 }
 
 /*
- * The certificate is a document, not a chapel surface: warm paper, deep plum
- * ink, a gold hairline and one restrained coral seal. These values live with
- * the shared Temple tokens so the keepsake can be composed by a child route
- * without a private colour list.
+ * The certificate is a document, not a chapel surface: a smoked midnight
+ * vellum charter with gold foil, ivory ink and one crimson seal. These values
+ * live with the shared Temple tokens so the keepsake can be composed by a
+ * child route without a private colour list.
+ *
+ * The warm-paper aliases are kept for older consumers and for the shared
+ * certificate contract; the Absolution charter uses the `--charter-*` family.
  */
 .certificateScope {
   --paper: #f8f2e6;
@@ -1206,6 +1209,22 @@
   --paper-shadow: rgba(30, 18, 36, 0.28);
   --paper-inset: rgba(239, 227, 207, 0.76);
   --paper-seal: rgba(156, 63, 58, 0.16);
+
+  --charter-surface: #0c0918;
+  --charter-surface-deep: #06050e;
+  --charter-ink: #f1e7d2;
+  --charter-ink-soft: #d8cbb0;
+  --charter-muted: #9d9280;
+  --charter-gold: #c7a25e;
+  --charter-gold-bright: #ebd29a;
+  --charter-gold-faint: rgba(199, 162, 94, 0.08);
+  --charter-oxblood: #d27b78;
+  --charter-line: rgba(199, 162, 94, 0.24);
+  --charter-line-strong: rgba(235, 210, 154, 0.5);
+  --charter-glow: rgba(199, 162, 94, 0.1);
+  --charter-seal-glow: rgba(210, 123, 120, 0.14);
+  --charter-shadow: rgba(2, 1, 8, 0.72);
+  --charter-vein: rgba(241, 231, 210, 0.05);
 }
 
 .stage {

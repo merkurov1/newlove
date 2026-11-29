@@ -286,6 +286,8 @@ export const TEMPLE_COPY_ES = {
     saving: 'Guardando…',
     newConfession: 'Empezar otra absolución',
     certificateLabel: 'Templo digital · Certificado',
+    charterPreamble: 'Que quede inscrito en la capilla nocturna que',
+    charterSealLegend: 'Sello del corazón',
     pilgrim: 'Peregrino',
     releasedBurden: 'Carga liberada',
     balance: 'Balance',

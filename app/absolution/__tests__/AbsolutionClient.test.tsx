@@ -158,7 +158,7 @@ describe('Absolution ceremony and trace status', () => {
     ).toBeEnabled();
   });
 
-  it('exports a certificate that preserves the heart and IMG_0947 stamp artwork', async () => {
+  it('exports a certificate that preserves the original IMG_0947 heart seal', async () => {
     logTempleEvent.mockResolvedValue(true);
     const downloadClick = jest
       .spyOn(HTMLAnchorElement.prototype, 'click')
@@ -171,20 +171,19 @@ describe('Absolution ceremony and trace status', () => {
     await revealStamp();
 
     const certificate = screen.getByTestId('absolution-certificate');
-    const heart = screen.getByTestId('absolution-certificate-heart');
     const stamp = screen.getByTestId('absolution-stamp');
     const stampImage = screen.getByTestId('absolution-stamp-image');
 
-    expect(certificate).toContainElement(heart);
     expect(certificate).toContainElement(stamp);
-    expect(heart).toHaveAttribute(
-      'src',
-      expect.stringContaining('Heart1.png')
-    );
     expect(stampImage).toHaveAttribute(
       'src',
       expect.stringContaining('IMG_0947.png')
     );
+    expect(stampImage).toHaveAttribute('width', '480');
+    expect(stampImage).toHaveAttribute('height', '640');
+    expect(
+      certificate.querySelector('[data-testid="absolution-certificate-heart"]')
+    ).not.toBeInTheDocument();
     expect(stamp).toHaveAttribute('data-visible', 'true');
 
     fireEvent.click(
@@ -197,7 +196,7 @@ describe('Absolution ceremony and trace status', () => {
       certificate,
       expect.objectContaining({
         scale: 2,
-        backgroundColor: '#f8f2e6',
+        backgroundColor: '#0c0918',
         useCORS: true,
         allowTaint: true,
       })
