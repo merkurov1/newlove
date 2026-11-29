@@ -397,8 +397,11 @@ export default function YouTubeProjectWorkspace({
       );
       const payload = (await response.json().catch(() => ({}))) as StatusPayload;
 
-      // A response for a different project is stale even if it arrived after
-      // the new request started. Never apply it to the visible project.
+      // A response is stale when either the payload belongs to another project
+      // or the visible project changed while the request was in flight. The
+      // second check matters when an action (for example bind) starts a status
+      // reload for the previous project after the owner already switched tabs.
+      if (projectRef.current !== project) return;
       if (payload.project && payload.project !== project) return;
 
       if (!response.ok) {
@@ -432,10 +435,10 @@ export default function YouTubeProjectWorkspace({
       setSelectedConnectionId(activeConnectionId);
       setSelectedChannelId(activeConnectionId ? activeChannelId : '');
     } catch (loadError) {
-      if (requestId !== statusRequestId.current) return;
+      if (requestId !== statusRequestId.current || projectRef.current !== project) return;
       setStatusError(describeStatusError(loadError));
     } finally {
-      if (requestId === statusRequestId.current) {
+      if (requestId === statusRequestId.current && projectRef.current === project) {
         setStatusLoading(false);
       }
     }
@@ -485,6 +488,14 @@ export default function YouTubeProjectWorkspace({
           message?: string;
         };
 
+        // The owner may switch project tabs while the consent request is in
+        // flight. Never navigate to a consent URL prepared for the previous
+        // project; its state would bind the new account to the wrong project.
+        if (projectRef.current !== project) {
+          setConnectBusy(false);
+          return;
+        }
+
         if (!response.ok || payload.ok === false) {
           throw statusFailure(
             payload.message || payload.error || 'Сервер не разрешил подключение Google.',
@@ -507,11 +518,15 @@ export default function YouTubeProjectWorkspace({
           'consent_url_missing'
         );
       } catch (connectError) {
+        if (projectRef.current !== project) {
+          setConnectBusy(false);
+          return;
+        }
         setError(formatStatusError(describeStatusError(connectError)));
         setConnectBusy(false);
       }
     },
-    [connectBusy, connectUrl]
+    [connectBusy, connectUrl, project]
   );
 
   useEffect(() => {
@@ -525,19 +540,27 @@ export default function YouTubeProjectWorkspace({
     setStatusError(null);
     setStatusCheckedAt(null);
     setAnalytics(null);
+    setAnalyticsLoading(false);
     setCatalog(null);
+    setCatalogLoading(false);
     setVideo(null);
     setAnalysis(null);
     setDiff(null);
     setConfirmation(null);
     setLastSaved(null);
     setEditorBusy(false);
+    // Action feedback belongs to the project that produced it. Keeping it
+    // would show the previous project's success/error while the new project is
+    // loading, which looks like the new project inherited that result.
+    setMessage(notice ?? null);
+    setError(null);
+    setConnectionError(null);
     setSelectedConnectionId('');
     setSelectedChannelId('');
     setPageTokens([null]);
     setPageIndex(0);
     void loadStatus();
-  }, [project, loadStatus]);
+  }, [project, loadStatus, notice]);
 
   useEffect(() => {
     // Drop a channel that no longer belongs to the selected connection. Do not
@@ -572,10 +595,10 @@ export default function YouTubeProjectWorkspace({
       return;
     }
 
-    const firstChannel = channels.find(
-      (channel) => channel.connectionId === connectionId && channel.status === 'active'
-    );
-    setSelectedChannelId(firstChannel?.id ?? '');
+    // Never preselect the first channel of another account. A bind must always
+    // be the result of an explicit channel choice, otherwise the owner could
+    // silently bind the wrong channel just by switching accounts.
+    setSelectedChannelId('');
   };
 
   const runChannelAction = async (body: Record<string, unknown>) => {
@@ -597,6 +620,11 @@ export default function YouTubeProjectWorkspace({
         revoked?: boolean;
         truncated?: boolean;
       };
+
+      // The mutation itself is already committed for its own project. Only the
+      // visible project may consume the result and trigger a reload; otherwise
+      // a late bind response would repaint the new tab with old state.
+      if (projectRef.current !== project) return;
 
       if (!response.ok) {
         throw statusFailure(
@@ -621,6 +649,8 @@ export default function YouTubeProjectWorkspace({
       );
       await loadStatus();
     } catch (actionError) {
+      if (projectRef.current !== project) return;
+
       const safeMessage = formatStatusError(describeStatusError(actionError));
 
       if (connectionId) {

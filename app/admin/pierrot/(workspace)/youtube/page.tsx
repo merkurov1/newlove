@@ -14,6 +14,11 @@ export const metadata: Metadata = {
 };
 
 type SearchParams = Record<string, string | string[] | undefined>;
+/**
+ * Next.js 16 delivers `searchParams` as a Promise. Tests may also pass the
+ * resolved object directly, so accept both shapes while always awaiting first.
+ */
+type SearchParamsInput = SearchParams | Promise<SearchParams>;
 
 function one(params: SearchParams, key: string): string | undefined {
   const value = params[key];
@@ -105,10 +110,13 @@ function noticeFrom(params: SearchParams): string | null {
 export default async function YouTubeManagementPage({
   searchParams,
 }: {
-  searchParams?: SearchParams;
+  searchParams?: SearchParamsInput;
 }) {
   await requireAdmin();
-  const params = searchParams ?? {};
+  // Resolve the request-time API before reading any query parameter. Reading
+  // the Promise as a plain object silently discarded `?project=` and made
+  // every project tab render the default project.
+  const params = (await searchParams) ?? {};
   const rawProject = one(params, 'project');
   const project = isYouTubeProjectSlug(rawProject) ? rawProject : 'art-engine';
 
