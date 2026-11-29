@@ -4,6 +4,7 @@
  * in-memory adapter exists for integration tests.
  */
 
+import type { DailySummaryTemplateResolution } from './dailySummaryTemplate';
 import type {
   EditorialDraft,
   EditorialEvent,
@@ -29,6 +30,12 @@ export type EditorialRepository = {
   upsertManualCovered(entry: ManualCoveredEvent): Promise<void>;
   getSettings(): Promise<EditorialSettings>;
   setSetting(key: string, value: unknown): Promise<void>;
+  /**
+   * Active database-editable template. Implementations must never throw for a
+   * missing table, an unavailable database or invalid JSON; they return the
+   * built-in fallback resolution instead.
+   */
+  getActiveDailySummaryTemplate(): Promise<DailySummaryTemplateResolution>;
   tryAcquireRunLock(input: { token: string; now: string; ttlSeconds: number }): Promise<boolean>;
   releaseRunLock(token: string): Promise<void>;
   getRunLock(): Promise<EditorialRunLock | null>;

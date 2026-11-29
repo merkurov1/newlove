@@ -9,6 +9,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 import { assertServerOnly } from '@/lib/serverOnly';
+import { loadActiveDailySummaryTemplate } from './dailySummaryTemplate.server';
 import { normalizeEvent } from './events';
 import { EditorialStorageError, type EditorialRepository } from './repository';
 import {
@@ -524,6 +525,12 @@ export function createEditorialStore(supabase: SupabaseClient): EditorialReposit
         .upsert({ key, value, updated_at: new Date().toISOString() }, { onConflict: 'key' });
 
       if (error) throw storageError('Could not update editorial setting', error);
+    },
+
+    async getActiveDailySummaryTemplate() {
+      // The loader owns fallback semantics. A missing template table is a
+      // degraded configuration, not a failed editorial run.
+      return loadActiveDailySummaryTemplate(supabase);
     },
 
     /**

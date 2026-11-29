@@ -143,7 +143,7 @@ export async function loadEditorialDashboardSnapshot(
 
   try {
     const since = daysAgo(now, DASHBOARD_WINDOW_DAYS);
-    const [settings, lastRun, activeRun, drafts, journal, events, manualCovered] =
+    const [settings, lastRun, activeRun, drafts, journal, events, manualCovered, template] =
       await Promise.all([
         repository.getSettings(),
         repository.getLastRun(),
@@ -152,6 +152,7 @@ export async function loadEditorialDashboardSnapshot(
         repository.listRecentJournal(JOURNAL_LIMIT),
         repository.listEvents({ since, channelKey }),
         repository.listManualCovered(channelKey),
+        repository.getActiveDailySummaryTemplate(),
       ]);
 
     const lockStartedMs = activeRun ? Date.parse(activeRun.startedAt) : NaN;
@@ -167,6 +168,7 @@ export async function loadEditorialDashboardSnapshot(
       recentDrafts: drafts.map(toRecentDraft),
       manualCovered,
       settings,
+      dailySummaryTemplate: template.template,
       createDraftId: randomUUID,
     });
 
