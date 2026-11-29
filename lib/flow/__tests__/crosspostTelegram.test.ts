@@ -132,8 +132,9 @@ describe('Telegram crosspost composition and links', () => {
     });
 
     const calls = telegramCalls('sendMessage');
+    expect(calls[0].text).toContain('<b>A Source Article</b>');
     expect(calls[0].text).toContain(
-      `<b><a href="${SOURCE_URL}">A Source Article</a></b>`
+      `<a href="${SOURCE_URL}">Example</a>`
     );
     expect(calls[0].text).toContain('>[ Flow ]</a>');
     expect(calls[0].text).not.toContain('>Source</a>');
@@ -178,7 +179,7 @@ describe('Telegram crosspost composition and links', () => {
     ).toHaveLength(1);
   });
 
-  it('allows one source preview for an external link post', async () => {
+  it('keeps an external link post compact without a heavy preview card', async () => {
     global.fetch = jest.fn(async () => telegramResponse(15)) as never;
 
     await crosspostFlowItem({
@@ -193,10 +194,11 @@ describe('Telegram crosspost composition and links', () => {
     });
 
     const calls = telegramCalls('sendMessage');
-    expect(calls[0].link_preview_options).toEqual({
-      url: SOURCE_URL,
-      prefer_large_media: true,
-    });
+    expect(calls[0].link_preview_options).toEqual({ is_disabled: true });
+    expect(calls[0].text).toContain('<b>External source</b>');
+    expect(calls[0].text).toContain(
+      `<a href="${SOURCE_URL}">example.com</a>`
+    );
   });
 
   it('uses the canonical Flow link in a photo caption and keeps the photo first', async () => {

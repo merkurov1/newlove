@@ -137,6 +137,22 @@ export function telegramVideoLabel(lang: string | null | undefined): string {
   return telegramLanguage(lang) === 'en' ? 'Video' : 'Видео';
 }
 
+/**
+ * A link publication is defined by the source record's type, never by finding
+ * a URL in the already-composed message. This keeps an ordinary note that
+ * happens to mention a link on the regular Instant View path.
+ */
+export function isTelegramLinkPost(
+  content: Pick<FlowContent, 'rawType'>
+): boolean {
+  return content.rawType === 'link';
+}
+
+/** Visible label for the external destination of a link publication. */
+export function telegramExternalLinkLabel(lang: string | null | undefined): string {
+  return telegramLanguage(lang) === 'en' ? 'Open link' : 'Открыть ссылку';
+}
+
 /** Kept for backwards compatibility; new code should use telegramFlowLabel(). */
 export const FLOW_LINK_LABEL = telegramFlowLabel('ru');
 
@@ -855,6 +871,139 @@ function pickSource(
   return { url: normalized, link: firstLink };
 }
 
+/**
+ * Remove a source URL that was already promoted to the external link row.
+ * Anchors are dropped first, then any bare occurrence in text nodes is
+ * removed. Tag attributes are left untouched, so a different href can never be
+ * damaged by this cleanup.
+ */
+function removeBareUrlText(html: string, url: string): string {
+  const variants = new Set<string>();
+  for (const raw of [url, url.replace(/\/+$/, '')]) {
+    if (!raw) continue;
+    variants.add(raw);
+    variants.add(escapeHtml(raw));
+  }
+
+  return html
+    .split(/(<[^>]*>)/g)
+    .map((part) => {
+      if (!part || part.startsWith('<')) return part;
+      let text = part;
+      for (const variant of variants) text = text.split(variant).join(' ');
+      return text;
+    })
+    .join('')
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+function linkPostSourceLink(
+  content: FlowContent,
+  sourceUrl: string | null,
+  fallback: FlowLink | null
+): FlowLink | null {
+  if (!sourceUrl) return fallback;
+  return content.links.find((link) => hrefMatches(link.url, sourceUrl)) ?? fallback;
+}
+
+function linkPostExternalLabel(
+  link: FlowLink | null,
+  sourceUrl: string,
+  language: TelegramLanguage
+): string {
+  const site = (link?.siteName || link?.domain || '').trim();
+
+  if (site && !isTechnicalText(site) && !/^https?:\/\//i.test(site)) {
+    return truncateGraphemes(site, 80).trim();
+  }
+
+  try {
+    const host = new URL(sourceUrl).hostname.replace(/^www\./i, '');
+    if (host) return host;
+  } catch {
+    // Fall through to the generic label.
+  }
+
+  return telegramExternalLinkLabel(language);
+}
+
+function linkPostDescription(
+  link: FlowLink | null,
+  title: string,
+  bodyText: string
+): string | null {
+  // Only the destination's own description is used. The normalized
+  // `content.description` may be a generic fallback and would add noise to a
+  // compact link message.
+  const candidate = (link?.description ?? '').trim();
+  if (!candidate || isTechnicalText(candidate)) return null;
+  if (isRedundantTitle(candidate, title) || isRedundantTitle(candidate, bodyText)) {
+    return null;
+  }
+
+  return truncateGraphemes(candidate, 300).trim();
+}
+
+/**
+ * Link publications get one compact, self-contained message: a title, the
+ * destination description, the author's commentary without a repeated raw URL,
+ * one external link and the service Flow link. The external URL is never
+ * wrapped in an Instant View link.
+ */
+function buildLinkPostHtml(input: {
+  content: FlowContent;
+  language: TelegramLanguage;
+  flowUrl: string;
+  sourceUrl: string | null;
+  sourceLink: FlowLink | null;
+  bodyHtml: string;
+}): { html: string; title: string; titleVisible: boolean; externalLabel: string | null } {
+  const title = truncateGraphemes((input.content.title || '').trim(), 160).trim();
+  const bodyText = input.content.bodyText || stripHtml(input.bodyHtml);
+  const titleVisible = Boolean(title && !isRedundantTitle(title, bodyText));
+
+  const externalLabel = input.sourceUrl
+    ? linkPostExternalLabel(input.sourceLink, input.sourceUrl, input.language)
+    : null;
+  const description = linkPostDescription(input.sourceLink, title, bodyText);
+
+  let bodyHtml = input.bodyHtml.trim();
+  if (input.sourceUrl) {
+    bodyHtml = removeBareUrlText(
+      removeAnchorsTo(bodyHtml, input.sourceUrl),
+      input.sourceUrl
+    );
+  }
+
+  const sections: string[] = [];
+  if (titleVisible) sections.push(`<b>${escapeHtml(title)}</b>`);
+  if (description) sections.push(escapeHtml(description));
+  if (bodyHtml) sections.push(bodyHtml);
+
+  const links: TelegramLinkEntry[] = [];
+  if (input.sourceUrl && externalLabel) {
+    links.push({ url: input.sourceUrl, label: externalLabel });
+  }
+  links.push({ url: input.flowUrl, label: telegramFlowLabel(input.language) });
+
+  const row = compactLinkRow(links);
+  if (row) sections.push(row);
+
+  return {
+    html: sections
+      .filter(Boolean)
+      .join('\n\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim(),
+    title,
+    titleVisible,
+    externalLabel,
+  };
+}
+
 function buildHtmlSections(input: {
   content: FlowContent;
   language: TelegramLanguage;
@@ -1052,14 +1201,22 @@ function authoredPreviewExcerpt(content: FlowContent): string | null {
   return null;
 }
 
-function stripFlowUrlFromExcerpt(text: string, flowUrl: string): string {
-  if (!text || !flowUrl) return text;
+function stripPreviewUrls(
+  text: string,
+  urls: Array<string | null | undefined>
+): string {
+  if (!text) return text;
 
-  const variants = new Set([flowUrl, flowUrl.replace(/\/+$/, '')]);
   let result = text;
-  for (const variant of variants) {
-    if (!variant) continue;
-    result = result.split(variant).join(' ');
+  for (const raw of urls) {
+    const url = typeof raw === 'string' ? raw.trim() : '';
+    if (!url) continue;
+
+    const variants = new Set([url, url.replace(/\/+$/, '')]);
+    for (const variant of variants) {
+      if (!variant) continue;
+      result = result.split(variant).join(' ');
+    }
   }
 
   return normalizePreviewSource(result);
@@ -1153,13 +1310,26 @@ function buildTelegramPreview(input: {
   flowUrl: string;
   language: TelegramLanguage;
   limit?: number;
+  /** External destination for a link publication. */
+  sourceUrl?: string | null;
+  sourceLabel?: string | null;
+  /** Additional URLs that must not appear as raw excerpt text. */
+  stripUrls?: Array<string | null | undefined>;
 }): TelegramPreview {
   const limit = input.limit ?? TELEGRAM_PREVIEW_LIMIT;
   const titleText = input.titleVisible ? input.title.trim() : '';
   const titleHtml = titleText ? `<b>${escapeHtml(titleText)}</b>` : '';
-  const linkHtml = `<a href="${escapeHtmlAttribute(input.flowUrl)}">${escapeHtml(
-    telegramFlowLabel(input.language)
-  )}</a>`;
+
+  const links: TelegramLinkEntry[] = [];
+  if (input.sourceUrl) {
+    links.push({
+      url: input.sourceUrl,
+      label:
+        input.sourceLabel?.trim() || telegramExternalLinkLabel(input.language),
+    });
+  }
+  links.push({ url: input.flowUrl, label: telegramFlowLabel(input.language) });
+  const linkHtml = compactLinkRow(links);
 
   const prefix = titleHtml ? `${titleHtml}\n\n` : '';
   const available = limit - prefix.length - linkHtml.length - 2;
@@ -1167,7 +1337,10 @@ function buildTelegramPreview(input: {
   const authored = authoredPreviewExcerpt(input.content);
   const excerptSource: TelegramPreviewSource = authored ? 'authored' : 'body';
   const sourceText = authored ?? input.content.bodyText;
-  const cleanExcerpt = stripFlowUrlFromExcerpt(sourceText, input.flowUrl);
+  const cleanExcerpt = stripPreviewUrls(sourceText, [
+    input.flowUrl,
+    ...(input.stripUrls ?? []),
+  ]);
 
   let excerpt = '';
   let truncated = false;
@@ -1218,14 +1391,18 @@ export function composeTelegramPublication(
     normalizeHttpUrl(options.flowUrl) ??
     normalizeHttpUrl(content.canonicalUrl) ??
     `${FLOW_SITE_URL}/flow`;
-  const { url: sourceUrl } = pickSource(content, flowUrl);
+  const isLinkPost = isTelegramLinkPost(content);
+  const { url: sourceUrl, link: pickedSourceLink } = pickSource(content, flowUrl);
+  const sourceLink = isLinkPost
+    ? linkPostSourceLink(content, sourceUrl, pickedSourceLink)
+    : pickedSourceLink;
 
   let bodyHtml = markdownToTelegramHtml(content.body);
   if (bodyHtml) bodyHtml = removeAnchorsTo(bodyHtml, flowUrl).trim();
 
   const bodyText = content.bodyText || stripHtml(bodyHtml);
   const title = truncateGraphemes((content.title || '').trim(), 160).trim();
-  const titleVisible = Boolean(
+  const regularTitleVisible = Boolean(
     content.showTitle && title && !isRedundantTitle(title, bodyText)
   );
 
@@ -1237,29 +1414,52 @@ export function composeTelegramPublication(
   );
 
   const titleLinksSource = Boolean(
-    titleVisible &&
+    !isLinkPost &&
+      regularTitleVisible &&
       sourceUrl &&
       content.titleSource === 'link' &&
       !bodyHasSource
   );
 
   const sourceLabel =
+    !isLinkPost &&
     content.contentType === 'video' &&
     content.videos.some((video) => hrefMatches(video.url, sourceUrl ?? ''))
       ? telegramVideoLabel(language)
       : telegramSourceLabel(language);
 
-  const { html: completeHtml } = buildHtmlSections({
-    content,
-    language,
-    flowUrl,
-    sourceUrl,
-    sourceLabel,
-    titleLinksSource,
-    titleVisible,
-    bodyHtml,
-    sourceIncluded: bodyHasSource,
-  });
+  let completeHtml: string;
+  let titleVisible = regularTitleVisible;
+  let externalLabel: string | null = null;
+
+  if (isLinkPost) {
+    const linkPost = buildLinkPostHtml({
+      content,
+      language,
+      flowUrl,
+      sourceUrl,
+      sourceLink,
+      bodyHtml,
+    });
+
+    completeHtml = linkPost.html;
+    titleVisible = linkPost.titleVisible;
+    externalLabel = linkPost.externalLabel;
+  } else {
+    const { html } = buildHtmlSections({
+      content,
+      language,
+      flowUrl,
+      sourceUrl,
+      sourceLabel,
+      titleLinksSource,
+      titleVisible,
+      bodyHtml,
+      sourceIncluded: bodyHasSource,
+    });
+
+    completeHtml = html;
+  }
 
   const preview = shouldUseTelegramPreview(completeHtml)
     ? buildTelegramPreview({
@@ -1268,6 +1468,13 @@ export function composeTelegramPublication(
         titleVisible,
         flowUrl,
         language,
+        ...(isLinkPost && sourceUrl
+          ? {
+              sourceUrl,
+              sourceLabel: externalLabel,
+              stripUrls: [sourceUrl],
+            }
+          : {}),
       })
     : null;
   const fullHtml = preview?.html ?? completeHtml;
@@ -1344,12 +1551,16 @@ export function composeTelegramPublication(
         kind: 'text',
         html,
         allowPreview:
+          !isLinkPost &&
           !preview &&
           index === 0 &&
           mode === 'link' &&
           Boolean(sourceUrl) &&
           !media.length,
-        previewUrl: !preview && index === 0 ? sourceUrl ?? undefined : undefined,
+        previewUrl:
+          !isLinkPost && !preview && index === 0
+            ? sourceUrl ?? undefined
+            : undefined,
       });
     });
   }
