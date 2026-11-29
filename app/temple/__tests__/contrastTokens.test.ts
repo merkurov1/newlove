@@ -36,8 +36,6 @@ const NORMAL_TEXT_PAIRS: Array<[name: string, foreground: string, background: st
   ['Vigil muted on chapel', '#b9aa95', '#13100d'],
   ['Vigil faint on chapel', '#95846e', '#13100d'],
   ['Vigil gold on chapel', '#e7b766', '#13100d'],
-  ['Absolution body on night', '#a8a29e', '#141210'],
-  ['Absolution certificate label', '#57534e', '#f8f2e6'],
   ['Cast page muted on parchment', '#665b4f', '#f6f1e8'],
   ['Cast page faint on parchment', '#716558', '#f6f1e8'],
   ['Cast lamplight ink on stone', '#f6f1e8', '#1c1713'],
@@ -60,6 +58,11 @@ const NORMAL_TEXT_PAIRS: Array<[name: string, foreground: string, background: st
   ['Night chapel muted on violet', '#c1bbd8', '#161236'],
   ['Night chapel muted on rose', '#c1bbd8', '#3a1530'],
   ['Night chapel primary ink on coral', '#2a0f1c', '#ff9d8a'],
+  ['Absolution paper ink', '#2a1626', '#f8f2e6'],
+  ['Absolution paper muted', '#6b5a63', '#f8f2e6'],
+  ['Absolution paper plum', '#43224a', '#f8f2e6'],
+  ['Absolution paper gold', '#7f5b26', '#f8f2e6'],
+  ['Absolution paper coral', '#9c3f3a', '#f8f2e6'],
 ];
 
 describe('Temple contrast tokens', () => {

@@ -1283,10 +1283,13 @@ body.custom-footer-route > footer {
 }
 
 /* Temple ritual parallel route. Providers and global audio remain mounted
-   above this layer while the underlying Temple is inert and visually covered. */
+   above this layer while the underlying Temple is inert and visually covered.
+   The shell reads the same night-chapel palette as the Sanctuary home: a deep
+   violet field, lavender text, warm gold hairlines and one restrained coral
+   accent supplied by the ritual trigger. */
 .temple-modal {
-  --bg: #f6f1e8;
-  --c: #c8202b;
+  --bg: #080817;
+  --c: #ff9d8a;
   --x: 50%;
   --y: 50%;
 
@@ -1313,8 +1316,14 @@ body.custom-footer-route > footer {
   inset: 0;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
-  background: #141210;
-  color: #eee8df;
+  background:
+    radial-gradient(
+      ellipse 90% 58% at 50% 0%,
+      #3a1530 0%,
+      #161236 48%,
+      #080817 100%
+    );
+  color: #f1e9d8;
   outline: none;
 }
 
@@ -1326,8 +1335,8 @@ body.custom-footer-route > footer {
   gap: 12px;
   min-height: 56px;
   padding: max(10px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 10px max(16px, env(safe-area-inset-left));
-  background: rgba(20, 18, 16, .94);
-  border-bottom: 1px solid rgba(245, 198, 110, .16);
+  background: color-mix(in srgb, #080817 94%, transparent);
+  border-bottom: 1px solid rgba(226, 197, 139, .18);
   font-family: var(--font-inter), sans-serif;
   font-size: 12px;
 }
@@ -1336,8 +1345,11 @@ body.custom-footer-route > footer {
   min-width: 0;
   margin-right: auto;
   overflow: hidden;
+  color: #fbf1de;
   font-family: var(--font-cormorant), serif;
   font-size: 18px;
+  font-weight: 400;
+  letter-spacing: 0.08em;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -1357,16 +1369,29 @@ body.custom-footer-route > footer {
 .temple-modal__header a:focus-visible,
 .temple-modal__dock a:focus-visible {
   border-radius: 999px;
-  outline: 2px solid rgba(252, 211, 77, 0.8);
+  outline: 2px solid #ffd58a;
   outline-offset: 2px;
 }
-.temple-modal__timer { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.temple-modal__timer {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: #e2c58b;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .temple-modal__content {
   position: relative;
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
+  background:
+    radial-gradient(
+      ellipse 80% 46% at 50% 0%,
+      rgba(58, 21, 48, 0.34) 0%,
+      transparent 74%
+    );
 }
 .temple-modal__content > * { min-height: 100%; }
 .temple-modal .temple-topbar { display: none; }
@@ -1419,10 +1444,6 @@ body.custom-footer-route > footer {
 .temple-modal__content .tribute-main {
   padding-bottom: 1.5rem;
 }
-.temple-modal__content .absolution-stage {
-  padding-top: 1.5rem;
-  padding-bottom: 1.5rem;
-}
 /*
  * Cast shares the full-screen RitualModal shell. Its modal variant owns no
  * top bar, page title or viewport-height wrapper, so the protocol simply
@@ -1464,8 +1485,9 @@ body.custom-footer-route > footer {
   scrollbar-width: none;
   padding-top: 8px;
   padding-bottom: max(8px, env(safe-area-inset-bottom));
-  border-top: 1px solid rgba(245, 198, 110, .16);
+  border-top: 1px solid rgba(226, 197, 139, .18);
   border-bottom: 0;
+  background: color-mix(in srgb, #080817 94%, transparent);
 }
 .temple-modal__dock::-webkit-scrollbar { display: none; }
 
@@ -1476,260 +1498,11 @@ body.custom-footer-route > footer {
   align-items: center;
   padding: 9px 12px;
   border-radius: 999px;
-  color: #b9b0a5;
+  color: #c1bbd8;
   white-space: nowrap;
 }
-.temple-modal__dock a[aria-current='page'] { background: rgba(245, 198, 110, .14); color: #f5d79b; }
+.temple-modal__dock a[aria-current='page'] { background: rgba(226, 197, 139, .16); color: #fbf1de; }
 body.ritual-modal-open { overflow: hidden; overscroll-behavior: none; }
-
-/* =========================================================
-   ABSOLUTION — dedicated compact ritual over the Temple
-   ========================================================= */
-
-body.absolution-modal-open { overflow: hidden; overscroll-behavior: none; }
-
-.absolution-modal {
-  --bg: #f6f1e8;
-  --c: #67836b;
-  --x: 50%;
-  --y: 50%;
-
-  position: fixed;
-  inset: 0;
-  z-index: 10;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: max(0.75rem, env(safe-area-inset-top))
-    max(0.75rem, env(safe-area-inset-right))
-    max(0.75rem, env(safe-area-inset-bottom))
-    max(0.75rem, env(safe-area-inset-left));
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  background: color-mix(in srgb, var(--c) 20%, var(--bg));
-  clip-path: circle(0 at var(--x) var(--y));
-  visibility: hidden;
-  transition:
-    clip-path .75s cubic-bezier(.7, 0, .2, 1),
-    visibility 0s .75s;
-}
-
-.absolution-modal.on {
-  clip-path: circle(150% at var(--x) var(--y));
-  visibility: visible;
-  transition-delay: 0s;
-}
-
-.absolution-modal__dialog {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  width: min(100%, 34rem);
-  max-height: calc(
-    min(var(--tg-viewport-stable-height, 100dvh), 100dvh) - 1.5rem
-  );
-  overflow: hidden;
-  border: 1px solid rgba(245, 198, 110, 0.28);
-  border-radius: 1.75rem;
-  background: #141210;
-  color: #eee8df;
-  box-shadow:
-    0 30px 90px rgba(0, 0, 0, 0.62),
-    inset 0 1px 0 rgba(255, 255, 255, 0.04);
-  outline: none;
-  animation: absolution-modal-in 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-.absolution-modal__header {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: 0.75rem;
-  padding: 0.85rem 1rem 0.8rem;
-  border-bottom: 1px solid rgba(245, 198, 110, 0.16);
-  background: linear-gradient(
-    180deg,
-    rgba(48, 38, 28, 0.92) 0%,
-    rgba(20, 18, 16, 0.96) 100%
-  );
-}
-
-.absolution-modal__heading {
-  min-width: 0;
-  margin-right: auto;
-}
-
-.absolution-modal__eyebrow {
-  display: block;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 8px;
-  letter-spacing: 0.24em;
-  text-transform: uppercase;
-  color: rgba(245, 198, 110, 0.62);
-}
-
-.absolution-modal__heading h2 {
-  margin: 2px 0 0;
-  overflow: hidden;
-  font-family: var(--font-cormorant), serif;
-  font-size: 20px;
-  font-weight: 600;
-  letter-spacing: 0.14em;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.absolution-modal__fullpage,
-.absolution-modal__close {
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 44px;
-  color: #f0dfbe;
-  background: none;
-  border: 0;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.absolution-modal__fullpage {
-  padding: 0 10px;
-  border-radius: 999px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 9px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-}
-
-.absolution-modal__fullpage:hover,
-.absolution-modal__fullpage:focus-visible {
-  opacity: 1;
-  background: rgba(245, 198, 110, 0.1);
-}
-
-.absolution-modal__close {
-  width: 44px;
-  height: 44px;
-  min-width: 44px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.05);
-  color: #d8cec1;
-}
-
-.absolution-modal__close:hover,
-.absolution-modal__close:focus-visible {
-  opacity: 1;
-  border-color: rgba(245, 198, 110, 0.55);
-  background: rgba(245, 198, 110, 0.12);
-  color: #f5d79b;
-}
-
-.absolution-modal__fullpage:focus-visible,
-.absolution-modal__close:focus-visible {
-  outline: 2px solid rgba(252, 211, 77, 0.8);
-  outline-offset: 2px;
-}
-
-.absolution-modal__body {
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  -webkit-overflow-scrolling: touch;
-  padding: 0.85rem 1rem max(1rem, env(safe-area-inset-bottom));
-  background:
-    radial-gradient(circle at 50% 18%, rgba(85, 58, 38, 0.3) 0%, transparent 68%),
-    #141210;
-}
-
-.absolution-modal__body .absolution-page {
-  min-height: 0;
-  background: transparent !important;
-}
-
-.absolution-modal__body .absolution-stage {
-  padding-top: 0;
-  padding-bottom: 0;
-}
-
-@media (max-width: 480px) {
-  .absolution-modal {
-    padding: max(0.5rem, env(safe-area-inset-top))
-      max(0.5rem, env(safe-area-inset-right))
-      max(0.5rem, env(safe-area-inset-bottom))
-      max(0.5rem, env(safe-area-inset-left));
-  }
-
-  .absolution-modal__dialog {
-    max-height: calc(
-      min(var(--tg-viewport-stable-height, 100dvh), 100dvh) - 1rem
-    );
-    border-radius: 1.35rem;
-  }
-
-  .absolution-modal__header {
-    gap: 0.4rem;
-    padding: 0.7rem 0.75rem;
-  }
-
-  .absolution-modal__eyebrow {
-    font-size: 7px;
-    letter-spacing: 0.18em;
-  }
-
-  .absolution-modal__heading h2 {
-    font-size: 17px;
-  }
-
-  .absolution-modal__fullpage {
-    padding: 0 6px;
-    font-size: 8px;
-    letter-spacing: 0.08em;
-  }
-
-  .absolution-modal__body {
-    padding: 0.7rem 0.7rem max(0.85rem, env(safe-area-inset-bottom));
-  }
-}
-
-@media (max-height: 620px) {
-  .absolution-modal__header {
-    padding-top: 0.55rem;
-    padding-bottom: 0.55rem;
-  }
-
-  .absolution-modal__body {
-    padding-top: 0.45rem;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .absolution-modal {
-    transition: none;
-  }
-
-  .absolution-modal__dialog {
-    animation: none !important;
-  }
-}
-
-@keyframes absolution-modal-fade {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-
-@keyframes absolution-modal-in {
-  from {
-    opacity: 0;
-    transform: translateY(12px) scale(0.985);
-  }
-
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
 
 @media (max-width: 640px) {
   .temple-modal__header { gap: 8px; }

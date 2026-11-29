@@ -1,0 +1,874 @@
+/*
+ * Absolution — Sanctuary surface
+ *
+ * There is no Absolution palette. Every colour resolves from the shared
+ * night-chapel tokens in app/temple/temple.module.css; the certificate composes
+ * the shared document scope from the same file. The module only owns layout,
+ * rhythm and the ceremony's few transitions.
+ */
+
+.page {
+  composes: chapel from '../temple/temple.module.css';
+
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  overflow-x: clip;
+  color: var(--ink);
+  color-scheme: dark;
+  font-family: var(--font-label);
+  isolation: isolate;
+  min-height: 100dvh;
+  background:
+    radial-gradient(
+      ellipse 76% 42% at 50% 4%,
+      color-mix(in srgb, var(--rose) 72%, transparent) 0%,
+      transparent 74%
+    ),
+    linear-gradient(180deg, var(--violet) 0%, var(--void) 72%);
+}
+
+.pageModal {
+  composes: chapel from '../temple/temple.module.css';
+
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-height: 100%;
+  overflow-x: clip;
+  color: var(--ink);
+  color-scheme: dark;
+  font-family: var(--font-label);
+  isolation: isolate;
+  background:
+    radial-gradient(
+      ellipse 88% 54% at 50% 0%,
+      color-mix(in srgb, var(--rose) 48%, transparent) 0%,
+      transparent 72%
+    ),
+    linear-gradient(180deg, var(--violet) 0%, var(--void) 100%);
+}
+
+.grain {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    radial-gradient(
+      color-mix(in srgb, var(--ink) 9%, transparent) 0.6px,
+      transparent 0.7px
+    ),
+    radial-gradient(
+      color-mix(in srgb, var(--gold) 5%, transparent) 0.5px,
+      transparent 0.6px
+    );
+  background-position:
+    0 0,
+    3px 4px;
+  background-size:
+    7px 7px,
+    11px 11px;
+  opacity: 0.32;
+}
+
+.aura {
+  position: absolute;
+  z-index: 0;
+  top: clamp(3rem, 12vh, 8rem);
+  left: 50%;
+  width: min(38rem, 98vw);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--rose) 34%, transparent) 0%,
+    color-mix(in srgb, var(--violet) 24%, transparent) 42%,
+    transparent 70%
+  );
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.stage {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  max-width: 34rem;
+  margin: 0 auto;
+  padding: clamp(5.4rem, 11vh, 7.5rem) clamp(1rem, 4vw, 1.5rem)
+    max(2.25rem, env(safe-area-inset-bottom), var(--tg-safe-area-bottom, 0px));
+}
+
+.pageModal .stage {
+  max-width: 32rem;
+  padding-top: 1.25rem;
+}
+
+.panel {
+  position: relative;
+  width: 100%;
+  max-width: 28rem;
+  overflow: hidden;
+  padding: clamp(1.1rem, 3.4vw, 1.65rem);
+  border: 1px solid var(--line);
+  border-radius: 0.55rem;
+  background:
+    radial-gradient(
+      ellipse 90% 58% at 50% 0%,
+      color-mix(in srgb, var(--gold) 7%, transparent) 0%,
+      transparent 72%
+    ),
+    color-mix(in srgb, var(--violet) 58%, transparent);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--ink) 7%, transparent),
+    0 26px 64px -34px color-mix(in srgb, var(--void) 78%, transparent);
+  text-align: center;
+}
+
+.panel::before {
+  position: absolute;
+  top: 0;
+  right: 18%;
+  left: 18%;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--gold-soft), transparent);
+  content: '';
+  pointer-events: none;
+}
+
+.intro {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.crest {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: clamp(3.4rem, 14vw, 4rem);
+  height: clamp(4.1rem, 17vw, 4.8rem);
+  margin-bottom: 0.85rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px 999px 0.55rem 0.55rem;
+  background:
+    radial-gradient(
+      circle at 50% 38%,
+      color-mix(in srgb, var(--gold) 13%, transparent) 0%,
+      transparent 64%
+    ),
+    color-mix(in srgb, var(--void) 32%, transparent);
+  box-shadow: inset 0 0 0 3px color-mix(in srgb, var(--void) 42%, transparent);
+}
+
+.crest::after {
+  position: absolute;
+  right: 14%;
+  bottom: -0.3rem;
+  left: 14%;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--gold-soft), transparent);
+  content: '';
+}
+
+.heart {
+  width: clamp(2.1rem, 9vw, 2.55rem);
+  height: auto;
+  object-fit: contain;
+  filter: saturate(1.04) brightness(1.02);
+}
+
+.eyebrow {
+  margin: 0;
+  color: var(--gold);
+  font-family: var(--font-label);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.3em;
+  line-height: 1.4;
+  text-transform: uppercase;
+}
+
+.title {
+  margin: 0.45rem 0 0;
+  color: var(--heading);
+  font-family: var(--font-display);
+  font-size: clamp(1.9rem, 6vw, 2.55rem);
+  font-weight: 400;
+  letter-spacing: 0.08em;
+  line-height: 1.02;
+}
+
+.subtitle {
+  max-width: 21rem;
+  margin: 0.55rem auto 0;
+  color: var(--muted);
+  font-family: var(--font-display);
+  font-size: clamp(0.95rem, 2.6vw, 1.08rem);
+  font-style: italic;
+  line-height: 1.55;
+}
+
+.rule {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: clamp(0.95rem, 2.8vh, 1.3rem) 0;
+  color: color-mix(in srgb, var(--gold) 52%, transparent);
+  font-size: 8px;
+}
+
+.rule::before,
+.rule::after {
+  flex: 1;
+  height: 1px;
+  background: currentColor;
+  content: '';
+}
+
+.fields {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(0.9rem, 2.4vh, 1.1rem);
+  text-align: left;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.label {
+  color: var(--faint);
+  font-family: var(--font-label);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.2em;
+  line-height: 1.4;
+  text-transform: uppercase;
+}
+
+.select,
+.input {
+  width: 100%;
+  min-height: 44px;
+  padding: 0.7rem 0.85rem;
+  border: 1px solid var(--line);
+  border-radius: 0.4rem;
+  background: color-mix(in srgb, var(--void) 32%, transparent);
+  color: var(--ink);
+  font-family: var(--font-label);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  outline: none;
+  transition:
+    border-color 180ms ease,
+    background-color 180ms ease;
+}
+
+.select {
+  appearance: none;
+  padding-right: 2rem;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--gold) 50%),
+    linear-gradient(135deg, var(--gold) 50%, transparent 50%);
+  background-position:
+    calc(100% - 1.05rem) calc(50% + 1px),
+    calc(100% - 0.7rem) calc(50% + 1px);
+  background-repeat: no-repeat;
+  background-size:
+    0.35rem 0.35rem,
+    0.35rem 0.35rem;
+  text-transform: uppercase;
+}
+
+.select option {
+  background: var(--violet);
+  color: var(--ink);
+}
+
+.input::placeholder {
+  color: var(--faint);
+  opacity: 0.8;
+}
+
+.select:hover,
+.input:hover {
+  border-color: var(--line-strong);
+}
+
+.select:focus-visible,
+.input:focus-visible {
+  border-color: var(--gold);
+  background-color: color-mix(in srgb, var(--void) 48%, transparent);
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.privacy {
+  margin: 0;
+  color: var(--muted);
+  font-family: var(--font-label);
+  font-size: 10px;
+  letter-spacing: 0.02em;
+  line-height: 1.65;
+}
+
+.primary,
+.save,
+.reset {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 46px;
+  border: 1px solid color-mix(in srgb, var(--gold) 44%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--gold) 10%, transparent);
+  color: var(--heading);
+  font-family: var(--font-label);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  line-height: 1.3;
+  text-transform: uppercase;
+  transition:
+    border-color 180ms ease,
+    background-color 180ms ease,
+    transform 180ms ease,
+    opacity 180ms ease;
+}
+
+.primary {
+  width: 100%;
+  margin-top: 0.15rem;
+  padding: 0.8rem 1rem;
+}
+
+.primary:hover:not(:disabled),
+.save:hover:not(:disabled),
+.reset:hover:not(:disabled) {
+  border-color: var(--gold);
+  background: color-mix(in srgb, var(--gold) 17%, transparent);
+}
+
+.primary:active:not(:disabled),
+.save:active:not(:disabled),
+.reset:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.primary:focus-visible,
+.save:focus-visible,
+.reset:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+
+.primary:disabled,
+.save:disabled,
+.reset:disabled {
+  cursor: not-allowed;
+  opacity: 0.42;
+}
+
+/* --- Processing --------------------------------------------------------- */
+
+.processing {
+  display: flex;
+  width: 100%;
+  max-width: 24rem;
+  flex-direction: column;
+  align-items: center;
+  gap: 1.1rem;
+  margin: auto 0;
+  padding: clamp(1.6rem, 5vw, 2.25rem);
+  border: 1px solid var(--line);
+  border-radius: 0.55rem;
+  background: color-mix(in srgb, var(--violet) 46%, transparent);
+  text-align: center;
+}
+
+.processingOrb {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 5.25rem;
+  height: 5.25rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--gold) 12%, transparent) 0%,
+    transparent 68%
+  );
+}
+
+.processingOrb::before,
+.processingOrb::after {
+  position: absolute;
+  border: 1px solid color-mix(in srgb, var(--gold) 24%, transparent);
+  border-radius: 50%;
+  content: '';
+  animation: absolution-pulse 2.4s ease-out infinite;
+}
+
+.processingOrb::before {
+  inset: -0.45rem;
+}
+
+.processingOrb::after {
+  inset: -0.9rem;
+  animation-delay: -1.2s;
+}
+
+.processingHeart {
+  width: 2.5rem;
+  height: auto;
+  object-fit: contain;
+  filter: saturate(1.04) brightness(1.02);
+  animation: absolution-breathe 2.4s ease-in-out infinite;
+}
+
+.processingText {
+  margin: 0;
+  color: var(--muted);
+  font-family: var(--font-label);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.26em;
+  line-height: 1.5;
+  text-transform: uppercase;
+}
+
+/* --- Receipt ------------------------------------------------------------ */
+
+.receipt {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.9rem;
+}
+
+.trace {
+  margin: 0;
+  color: var(--muted);
+  font-family: var(--font-label);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  line-height: 1.5;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+.trace[data-trace-status='saved'] {
+  color: var(--gold);
+}
+
+.certificate {
+  composes: certificateScope from '../temple/temple.module.css';
+
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  max-width: 22rem;
+  overflow: hidden;
+  padding: clamp(1.1rem, 4.4vw, 1.5rem);
+  border: 1px solid var(--paper-line-strong);
+  border-radius: 0.7rem;
+  background:
+    radial-gradient(
+      ellipse 80% 42% at 50% 0%,
+      var(--paper-gold-soft) 0%,
+      transparent 72%
+    ),
+    linear-gradient(180deg, var(--paper) 0%, var(--paper-deep) 100%);
+  color: var(--paper-ink);
+  box-shadow: 0 24px 58px -28px var(--paper-shadow);
+  font-family: var(--font-label);
+}
+
+.certificate::before {
+  position: absolute;
+  z-index: 0;
+  inset: 0.38rem;
+  border: 1px solid var(--paper-line);
+  border-radius: 0.45rem;
+  content: '';
+  pointer-events: none;
+}
+
+.certificateInner {
+  position: relative;
+  z-index: 1;
+}
+
+.certificateHead {
+  text-align: center;
+}
+
+.certificateWindow {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: clamp(3.4rem, 15vw, 4rem);
+  height: clamp(4.2rem, 19vw, 5rem);
+  margin: 0 auto 0.55rem;
+  border: 1px solid var(--paper-line-strong);
+  border-radius: 999px 999px 0.45rem 0.45rem;
+  background:
+    radial-gradient(
+      circle at 50% 36%,
+      var(--paper-gold-soft) 0%,
+      transparent 66%
+    ),
+    var(--paper);
+  box-shadow: inset 0 0 0 3px var(--paper-inset);
+}
+
+.certificateWindow::after {
+  position: absolute;
+  right: 16%;
+  bottom: -0.25rem;
+  left: 16%;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--paper-line-strong), transparent);
+  content: '';
+}
+
+.certificateHeart {
+  width: clamp(2rem, 9vw, 2.35rem);
+  height: auto;
+  object-fit: contain;
+  filter: saturate(1.03);
+}
+
+.certificateLabel {
+  margin: 0;
+  color: var(--paper-muted);
+  font-size: 8px;
+  font-weight: 600;
+  letter-spacing: 0.24em;
+  line-height: 1.4;
+  text-transform: uppercase;
+}
+
+.certificateTitle {
+  margin: 0.28rem 0 0;
+  color: var(--paper-plum);
+  font-family: var(--font-display);
+  font-size: clamp(1.22rem, 5.4vw, 1.55rem);
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  line-height: 1.12;
+  text-transform: uppercase;
+}
+
+.certificateMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.2rem 0.55rem;
+  margin-top: 0.45rem;
+  color: var(--paper-muted);
+  font-size: 8px;
+  letter-spacing: 0.1em;
+  line-height: 1.5;
+  text-transform: uppercase;
+}
+
+.certificateRule {
+  position: relative;
+  height: 1px;
+  margin: clamp(0.75rem, 2.4vh, 0.95rem) 0;
+  background: var(--paper-line);
+}
+
+.certificateRule::after {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  padding: 0 0.45rem;
+  background: var(--paper);
+  color: var(--paper-gold);
+  content: '✦';
+  font-size: 8px;
+  line-height: 1;
+  transform: translate(-50%, -50%);
+}
+
+.certificateFields {
+  display: flex;
+  flex-direction: column;
+  gap: 0.72rem;
+  margin: 0;
+}
+
+.certificateTerm {
+  margin: 0;
+  color: var(--paper-muted);
+  font-size: 8px;
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  line-height: 1.4;
+  text-transform: uppercase;
+}
+
+.certificateValue {
+  margin: 0.08rem 0 0;
+  color: var(--paper-ink);
+  font-family: var(--font-display);
+  font-size: clamp(0.94rem, 3.8vw, 1.08rem);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+  text-transform: uppercase;
+}
+
+.certificateValueBurden {
+  color: var(--paper-coral);
+}
+
+.certificateBalanceRow {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.certificateBalance {
+  color: var(--paper-gold);
+}
+
+.certificateAbsolved {
+  color: var(--paper-muted);
+  font-size: 8px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  line-height: 1.4;
+  text-transform: uppercase;
+}
+
+.certificateFooter {
+  margin-top: clamp(0.8rem, 2.6vh, 1rem);
+  padding-top: 0.65rem;
+  border-top: 1px dashed var(--paper-line);
+  text-align: center;
+}
+
+.certificateQuote {
+  margin: 0;
+  color: var(--paper-muted);
+  font-family: var(--font-display);
+  font-size: 0.76rem;
+  font-style: italic;
+  line-height: 1.45;
+}
+
+.certificateSignature {
+  margin: 0.25rem 0 0;
+  color: var(--paper-ink);
+  font-family: var(--font-display);
+  font-size: 0.8rem;
+  font-style: italic;
+  line-height: 1.4;
+}
+
+.sealRow {
+  display: flex;
+  justify-content: flex-end;
+  min-height: 5.15rem;
+  margin-top: 0.2rem;
+}
+
+.seal {
+  width: clamp(4.8rem, 28%, 6rem);
+  opacity: 0;
+  transform: rotate(-10deg) scale(1.14);
+  transform-origin: 62% 58%;
+  transition:
+    opacity 620ms ease,
+    transform 620ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.seal[data-visible='true'] {
+  opacity: 0.98;
+  transform: rotate(-7deg) scale(1);
+}
+
+.sealImage {
+  display: block;
+  width: 100%;
+  height: auto;
+  object-fit: contain;
+  filter: saturate(1.04) contrast(1.08);
+}
+
+.controls {
+  display: flex;
+  width: 100%;
+  max-width: 22rem;
+  gap: 0.6rem;
+}
+
+.save {
+  flex: 1 1 auto;
+  padding: 0.7rem 0.9rem;
+}
+
+.saveIcon {
+  flex: 0 0 auto;
+  color: var(--gold);
+}
+
+.reset {
+  flex: 0 0 auto;
+  width: 46px;
+  min-width: 46px;
+  padding: 0;
+  color: var(--muted);
+}
+
+.reset:hover:not(:disabled) {
+  color: var(--heading);
+}
+
+.error {
+  width: 100%;
+  max-width: 22rem;
+  margin: 0;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid color-mix(in srgb, var(--danger) 42%, transparent);
+  border-radius: 0.4rem;
+  background: color-mix(in srgb, var(--danger) 9%, transparent);
+  color: var(--danger);
+  font-size: 10px;
+  letter-spacing: 0.03em;
+  line-height: 1.55;
+  text-align: center;
+}
+
+@keyframes absolution-pulse {
+  0% {
+    opacity: 0.5;
+    transform: scale(0.92);
+  }
+
+  70%,
+  100% {
+    opacity: 0;
+    transform: scale(1.18);
+  }
+}
+
+@keyframes absolution-breathe {
+  0%,
+  100% {
+    transform: scale(0.96);
+  }
+
+  50% {
+    transform: scale(1.04);
+  }
+}
+
+@media (max-width: 380px) {
+  .stage {
+    padding-right: 0.8rem;
+    padding-left: 0.8rem;
+  }
+
+  .pageModal .stage {
+    padding-top: 0.85rem;
+  }
+
+  .panel {
+    padding: 1rem 0.85rem;
+  }
+
+  .certificate {
+    padding: 0.9rem 0.82rem;
+  }
+
+  .certificateWindow {
+    width: 3.1rem;
+    height: 3.85rem;
+    margin-bottom: 0.38rem;
+  }
+
+  .certificateTitle {
+    font-size: 1.16rem;
+    letter-spacing: 0.06em;
+  }
+
+  .certificateRule {
+    margin: 0.55rem 0;
+  }
+
+  .certificateFields {
+    gap: 0.55rem;
+  }
+
+  .certificateFooter {
+    margin-top: 0.65rem;
+    padding-top: 0.5rem;
+  }
+
+  .certificateValue {
+    font-size: 0.9rem;
+  }
+
+  .sealRow {
+    min-height: 4.1rem;
+  }
+
+  .seal {
+    width: 4.5rem;
+  }
+
+  .controls {
+    gap: 0.5rem;
+  }
+}
+
+@media (max-height: 640px) {
+  .stage {
+    padding-top: 4.7rem;
+  }
+
+  .pageModal .stage {
+    padding-top: 0.7rem;
+    padding-bottom: 1rem;
+  }
+
+  .processing {
+    padding: 1.3rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .processingOrb::before,
+  .processingOrb::after,
+  .processingHeart {
+    animation: none;
+  }
+
+  .seal {
+    transition: opacity 0.01ms linear;
+  }
+}

@@ -121,7 +121,6 @@ describe('Temple reference effect contract', () => {
     expectCss(main, 'transition: clip-path .75s cubic-bezier(.7, 0, .2, 1), visibility 0s .75s;');
     expectCss(main, 'transition-delay: 0s;');
     expectCss(main, '.temple-modal { transition: none; }');
-    expectCss(main, '.absolution-modal { transition: none; }');
   });
 
   it('keeps the modal heart on the 10s breathing cycle', () => {

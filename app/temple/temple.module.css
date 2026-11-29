@@ -1129,10 +1129,21 @@
   background-attachment: fixed !important;
 }
 
-.stage {
+/*
+ * The shared night-chapel token scope.
+ *
+ * The Sanctuary home and the ritual surfaces (including Absolution) compose
+ * this scope. It is the same vocabulary as `tokens`, repainted by lamplight,
+ * so a child route never needs to invent a local palette.
+ */
+.chapel {
   composes: tokens;
 
+  --void: #080817;
+  --violet: #161236;
+  --rose: #3a1530;
   --ink: #f1e9d8;
+  --heading: #fbf1de;
   --muted: #c1bbd8;
   --faint: #b2adcc;
   --line: rgba(226, 197, 139, 0.18);
@@ -1144,6 +1155,35 @@
   --coral-soft: #ffb3a4;
   --focus: #ffd58a;
   --danger: #ffb3a4;
+
+  --font-display: var(--font-cormorant), 'Cormorant Garamond', Georgia, serif;
+  --font-label: var(--font-inter), system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+
+/*
+ * The certificate is a document, not a chapel surface: warm paper, deep plum
+ * ink, a gold hairline and one restrained coral seal. These values live with
+ * the shared Temple tokens so the keepsake can be composed by a child route
+ * without a private colour list.
+ */
+.certificateScope {
+  --paper: #f8f2e6;
+  --paper-deep: #efe3cf;
+  --paper-ink: #2a1626;
+  --paper-muted: #6b5a63;
+  --paper-plum: #43224a;
+  --paper-gold: #7f5b26;
+  --paper-coral: #9c3f3a;
+  --paper-line: rgba(67, 34, 74, 0.2);
+  --paper-line-strong: rgba(127, 91, 38, 0.46);
+  --paper-gold-soft: rgba(127, 91, 38, 0.11);
+  --paper-shadow: rgba(30, 18, 36, 0.28);
+  --paper-inset: rgba(239, 227, 207, 0.76);
+  --paper-seal: rgba(156, 63, 58, 0.16);
+}
+
+.stage {
+  composes: chapel;
 
   position: relative;
   isolation: isolate;
