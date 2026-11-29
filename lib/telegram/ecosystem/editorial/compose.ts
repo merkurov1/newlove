@@ -17,6 +17,11 @@ import {
   type EditorialBlock,
   type EditorialContent,
 } from './presentation';
+import {
+  buildTempleDailyBlocksFromPayload,
+  isTempleDailyEvent,
+  templeEventDay,
+} from './templeDaily';
 import { EDITORIAL_CHANNEL_KEY, type EditorialEvent, type EditorialFormat } from './types';
 
 export { FORMAT_LABELS, PIERROT_SIGNATURE };
@@ -155,6 +160,10 @@ function templeEvents(events: readonly EditorialEvent[]): EditorialEvent[] {
   return events.filter((event) => event.source === 'temple' || event.source === 'vigil');
 }
 
+function dailyTempleEvents(events: readonly EditorialEvent[]): EditorialEvent[] {
+  return events.filter(isTempleDailyEvent);
+}
+
 function projectEvents(events: readonly EditorialEvent[]): EditorialEvent[] {
   return events.filter((event) => event.source === 'owner' || event.source === 'journal');
 }
@@ -195,7 +204,11 @@ function composeDailySummary(input: ComposeInput): EditorialContent {
   const headlineUrl = eventUrl(headline);
   const headlineIsLinkedFlow = headline.source === 'flow' && Boolean(headlineUrl);
   const flow = flowItems(supporting).slice(0, headlineIsLinkedFlow ? 2 : 3);
-  const temple = templeEvents(supporting).slice(0, 2);
+  const currentDay = displayDate(input.now);
+  const dailyTemple = dailyTempleEvents(events).find(
+    (event) => templeEventDay(event) === currentDay
+  );
+  const templeBlocks = dailyTemple ? buildTempleDailyBlocksFromPayload(dailyTemple.payload) : [];
   const projects = projectEvents(supporting).slice(0, 2);
   const headlineTitle = eventTitle(headline);
   const blocks: EditorialBlock[] = [
@@ -221,24 +234,8 @@ function composeDailySummary(input: ComposeInput): EditorialContent {
     }
   }
 
-  if (temple.length > 0) {
-    blocks.push({ kind: 'heading', level: 2, text: 'Храм' });
-
-    for (const event of temple) {
-      const sparks = num(event.payload, ['sparks', 'sparkCount', 'acceptedSparks']);
-      const participants = num(event.payload, ['participants', 'uniqueParticipants']);
-      const rituals = list(event.payload, ['rituals', 'ritualLines']);
-      const facts: string[] = [];
-
-      if (sparks !== null) facts.push(`${sparks} искр`);
-      if (participants !== null) facts.push(`${participants} устойчивых идентичностей`);
-      if (rituals.length > 0) facts.push(`ритуалы: ${rituals.join(', ')}`);
-
-      blocks.push({
-        kind: 'bullets',
-        items: [facts.length > 0 ? `${facts.join('; ')}.` : `${eventSummary(event)}.`],
-      });
-    }
+  if (templeBlocks.length > 0) {
+    blocks.push(...templeBlocks);
   }
 
   if (projects.length > 0) {
@@ -258,7 +255,7 @@ function composeDailySummary(input: ComposeInput): EditorialContent {
     }
   }
 
-  const totalFacts = flow.length + temple.length + projects.length;
+  const totalFacts = flow.length + (templeBlocks.length > 0 ? 1 : 0) + projects.length;
 
   blocks.push({
     kind: 'quote',

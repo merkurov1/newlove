@@ -41,6 +41,19 @@ export const EDITORIAL_REVIEW_ACTIONS = ['approve', 'edit', 'skip', 'delay'] as 
 export type EditorialReviewAction = (typeof EDITORIAL_REVIEW_ACTIONS)[number];
 
 /**
+ * Test-send is a read-only preview to the owner DM. It is allowed for drafts
+ * that can still become a decision; terminal drafts have nothing to preview.
+ */
+export const EDITORIAL_TEST_SEND_STATUSES = [
+  'draft',
+  'edit_requested',
+  'delayed',
+  'approved',
+] as const;
+
+export type EditorialTestSendStatus = (typeof EDITORIAL_TEST_SEND_STATUSES)[number];
+
+/**
  * Internal actions. `reject` and `validation_blocked` are journal actions, not
  * additional Telegram buttons: the owner control surface stays at four buttons.
  */
@@ -148,6 +161,15 @@ export type EditorialDraft = {
   createdAt: string;
   updatedAt: string;
 };
+
+export function isEditorialTestSendEligible(
+  draft: Pick<EditorialDraft, 'status' | 'body'> | null | undefined
+): boolean {
+  if (!draft) return false;
+  if (!draft.body || !draft.body.trim()) return false;
+
+  return (EDITORIAL_TEST_SEND_STATUSES as readonly string[]).includes(draft.status);
+}
 
 export type EditorialJournalEntry = {
   draftId: string | null;

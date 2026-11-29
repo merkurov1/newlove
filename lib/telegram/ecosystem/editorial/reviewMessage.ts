@@ -14,6 +14,7 @@ import {
   renderEditorialBlocksHtml,
   renderEditorialBlocksParts,
   TELEGRAM_MESSAGE_LIMIT,
+  type EditorialBlock,
   type EditorialRenderOptions,
 } from './presentation';
 import type { EditorialDraft, EditorialReviewAction } from './types';
@@ -65,6 +66,36 @@ export function buildEditorialReviewMessages(
   limit = TELEGRAM_MESSAGE_LIMIT
 ): string[] {
   return renderEditorialBlocksParts(buildEditorialReviewBlocks(draft), options, limit);
+}
+
+/**
+ * Test-send blocks: the exact same typed blocks as the normal review message,
+ * wrapped in an explicit test banner. The draft content is not re-rendered by a
+ * second path, so what the owner sees here is the real Telegram formatting.
+ */
+export function buildEditorialTestSendBlocks(draft: EditorialDraft): EditorialBlock[] {
+  return [
+    { kind: 'heading', level: 2, text: '🧪 Тестовая отправка' },
+    {
+      kind: 'meta',
+      text: 'Только проверка рендера · публикация не выполняется · черновик не одобряется',
+    },
+    { kind: 'divider' },
+    ...buildEditorialReviewBlocks(draft),
+    { kind: 'divider' },
+    {
+      kind: 'meta',
+      text: `Это тест. Статус черновика не изменён: ${draft.status}.`,
+    },
+  ];
+}
+
+export function buildEditorialTestSendMessages(
+  draft: EditorialDraft,
+  options: EditorialRenderOptions = {},
+  limit = TELEGRAM_MESSAGE_LIMIT
+): string[] {
+  return renderEditorialBlocksParts(buildEditorialTestSendBlocks(draft), options, limit);
 }
 
 export function buildEditInstruction(draftId: string): string {

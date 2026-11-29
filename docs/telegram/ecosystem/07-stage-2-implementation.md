@@ -92,8 +92,21 @@ dedupe rules.
      again before it is saved.
 5. Approve records `status=approved`, `approved_by`, `approved_at` and a journal
    row. It does **not** call Telegram, write an outbox row or publish.
-6. `editorial_enabled=false` or `manual_day=true` stops generation without a
+6. The admin draft card has an explicit `🧪 Тест в личный чат` action. It calls
+   `POST /api/telegram/ecosystem/editorial/drafts/<uuid>/test-send`, renders the
+   current stored body through the same Telegram renderer, adds a clear test
+   banner and sends it only to the server-derived owner DM. The request body is
+   not read, no review keyboard is attached, and no draft/journal row is
+   changed. Repeating the test or editing first always uses the latest stored
+   body.
+7. `editorial_enabled=false` or `manual_day=true` stops generation without a
    deploy.
+
+Temple metrics are not a standalone format or draft. The Daily Summary carries
+a short «Сегодня в Храме» block for the current UTC day, with daily and lifetime
+totals on separate labelled lines. A missing source is omitted; a verified zero
+stays zero. The legacy `temple_report` format key is kept only so already-stored
+drafts remain readable, and format selection never creates a new one.
 
 ## 4. Data and privacy boundaries
 

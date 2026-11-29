@@ -14,7 +14,11 @@ import {
   serializeEditorialContent,
   splitTelegramHtml,
 } from '../presentation';
-import { buildEditorialReviewMessages } from '../reviewMessage';
+import {
+  buildEditorialReviewMessages,
+  buildEditorialTestSendBlocks,
+  buildEditorialTestSendMessages,
+} from '../reviewMessage';
 import {
   FLOW_ONE,
   FLOW_TWO,
@@ -335,6 +339,22 @@ describe('admin and Telegram preview parity', () => {
     for (const href of telegramHrefs) {
       expect(preview).toContain(`href="${href}"`);
     }
+  });
+
+  it('test-send uses the same draft blocks and renderer with an explicit test banner', () => {
+    const draft = draftForFormat('daily_summary');
+    const reviewBlocks = buildEditorialReviewBlocks(draft);
+    const testBlocks = buildEditorialTestSendBlocks(draft);
+    const reviewHtml = renderEditorialBlocksHtml(reviewBlocks);
+    const testHtml = renderEditorialBlocksHtml(testBlocks);
+
+    expect(testHtml).toContain('🧪 Тестовая отправка');
+    expect(testHtml).toContain('черновик не одобряется');
+    expect(testBlocks.slice(3, 3 + reviewBlocks.length)).toEqual(reviewBlocks);
+    expect(testHtml).toContain(reviewHtml);
+    expect(buildEditorialTestSendMessages(draft).join('\n')).toContain(
+      'Это тест. Статус черновика не изменён: draft.'
+    );
   });
 
   it('renders stable fixtures for all six formats', () => {
