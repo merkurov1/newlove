@@ -67,6 +67,10 @@ export type TempleBlock = {
   enabled: boolean;
   heading: string;
   headingLevel: 1 | 2 | 3;
+  /**
+   * Kept for already-stored template compatibility. The metrics line is the
+   * canonical `Храм сегодня: … · … · …` format and is no longer re-prefixed.
+   */
   paragraphPrefix: string;
   factSeparator: string;
   sentenceEnd: string;

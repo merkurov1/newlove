@@ -318,6 +318,14 @@ export type FormatSelectionContext = {
   now: string;
   candidates: readonly ScoredEventCluster[];
   recentDrafts: readonly RecentDraft[];
+  /**
+   * Verified current-UTC-day Temple event used as a compact block by formats
+   * that need it (Daily Summary and Flow Selection). It is supplied separately
+   * from the scored candidates because it may already have been consumed by
+   * another draft in the same window, while the daily metrics line is still
+   * valid context rather than a duplicate headline.
+   */
+  currentDayTemple?: EditorialEvent | null;
 };
 
 function ineligible(
@@ -342,17 +350,21 @@ function eligible(
   headline: ScoredEventCluster,
   secondary: readonly ScoredEventCluster[],
   reason: string,
-  window?: { start: string; end: string } | null
+  window?: { start: string; end: string } | null,
+  extraKeys: readonly string[] = []
 ): FormatEligibility {
   const keys = [headline, ...secondary].flatMap(clusterEventKeys);
+  const allKeys = [...new Set([...keys, ...extraKeys])];
 
   return {
     format,
     eligible: true,
     reason,
-    eventKeys: [...new Set(keys)],
+    eventKeys: allKeys,
     headlineKey: headline.primary.identityKey,
-    secondaryKeys: secondary.flatMap(clusterEventKeys),
+    secondaryKeys: [
+      ...new Set([...secondary.flatMap(clusterEventKeys), ...extraKeys]),
+    ],
     windowStart: window?.start ?? null,
     windowEnd: window?.end ?? null,
   };
@@ -401,19 +413,36 @@ function selectDailySummary(context: FormatSelectionContext): FormatEligibility 
 
   // The Daily Summary always carries the short current-day Temple block when
   // the verified source returned one. It is a block, not an extra draft.
-  if (
-    dailyTemple &&
-    dailyTemple.primary.identityKey !== headline.primary.identityKey &&
-    !secondary.some((cluster) => cluster.primary.identityKey === dailyTemple.primary.identityKey)
-  ) {
-    if (secondary.length < 3) secondary.push(dailyTemple);
-    else secondary[secondary.length - 1] = dailyTemple;
+  // Reuse the auxiliary event when a previous draft already consumed today's
+  // Temple source, so the block does not disappear from a later summary.
+  const auxiliaryTemple =
+    !dailyTemple &&
+    context.currentDayTemple &&
+    context.currentDayTemple.identityKey !== headline.primary.identityKey
+      ? context.currentDayTemple.identityKey
+      : null;
+
+  if (dailyTemple) {
+    if (
+      dailyTemple.primary.identityKey !== headline.primary.identityKey &&
+      !secondary.some((cluster) => cluster.primary.identityKey === dailyTemple.primary.identityKey)
+    ) {
+      if (secondary.length < 3) secondary.push(dailyTemple);
+      else secondary[secondary.length - 1] = dailyTemple;
+    }
   }
 
-  return eligible('daily_summary', headline, secondary, 'significant_event', {
-    start: new Date(Date.parse(context.now) - 24 * 60 * 60 * 1000).toISOString(),
-    end: context.now,
-  });
+  return eligible(
+    'daily_summary',
+    headline,
+    secondary,
+    'significant_event',
+    {
+      start: new Date(Date.parse(context.now) - 24 * 60 * 60 * 1000).toISOString(),
+      end: context.now,
+    },
+    auxiliaryTemple ? [auxiliaryTemple] : []
+  );
 }
 
 function selectProjectUpdate(context: FormatSelectionContext): FormatEligibility {
@@ -453,7 +482,21 @@ function selectFlowSelection(context: FormatSelectionContext): FormatEligibility
 
   if (items.length < 2) return ineligible('flow_selection', 'fewer_than_two_eligible_items');
 
-  return eligible('flow_selection', items[0], items.slice(1), 'two_or_more_eligible_items', null);
+  // The compact current-day Temple line is context, not a fifth Flow item. It
+  // is attached even when another draft already used the same daily event,
+  // because the block reports today's verified metrics and carries no private
+  // content. A manually covered event is filtered by the pipeline before it
+  // reaches this selector.
+  const templeKey = context.currentDayTemple?.identityKey;
+
+  return eligible(
+    'flow_selection',
+    items[0],
+    items.slice(1),
+    'two_or_more_eligible_items',
+    null,
+    templeKey ? [templeKey] : []
+  );
 }
 
 function selectTempleReport(): FormatEligibility {

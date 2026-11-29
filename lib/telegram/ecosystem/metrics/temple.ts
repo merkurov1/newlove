@@ -24,6 +24,13 @@ export const TEMPLE_ANALYTICS_SOURCE = 'temple_analytics_events';
 export const TEMPLE_SESSIONS_SOURCE = 'temple_analytics_sessions';
 export const VIGIL_OUTBOX_SOURCE = 'vigil_channel_outbox';
 export const VIGIL_METRICS_SOURCE = 'vigil_spark_metrics';
+/**
+ * Stabilized identity ledger (`vigil_spark_claims`). One row per stable
+ * `tg:` / `sb:` / `lnk:` identity with the latest successful spark time. It is
+ * the only source for "устойчивые идентичности"; pseudonymous analytics
+ * `visitor_key` values are visits, not stable identities.
+ */
+export const VIGIL_IDENTITIES_SOURCE = 'vigil_spark_claims';
 export const JOURNAL_SOURCE = 'letters (kind=issue)';
 
 export type TempleAnalyticsMetricRow = {
@@ -74,6 +81,11 @@ export type TempleMetrics = {
   announcements: Metric<number>;
   sessions: Metric<number>;
   visitors: Metric<number>;
+  /**
+   * Distinct stable identity keys with a successful spark in the window.
+   * `null` means the claim ledger did not answer; it never means zero.
+   */
+  stableIdentities: Metric<number>;
   pageViews: Metric<number>;
   materials: Metric<number>;
   lifetime: {
@@ -272,6 +284,13 @@ export function computeTempleMetrics(input: {
   sessionRows: readonly TempleSessionMetricRow[] | null;
   outboxRows: readonly VigilOutboxMetricRow[] | null;
   lifetimeRow: Record<string, unknown> | null;
+  /**
+   * Count of stable identity rows whose latest successful spark falls inside
+   * `window`. `null`/omitted means the claim ledger did not answer; it is never
+   * treated as zero. The loader derives it with an exact head count, so
+   * identity keys never leave the database.
+   */
+  stableIdentityCount?: number | null;
   letterRows: readonly LetterMetricRow[] | null;
   window: UtcWindow;
   previousWindow?: UtcWindow;
@@ -326,6 +345,12 @@ export function computeTempleMetrics(input: {
     announcements: asMetric(VIGIL_OUTBOX_SOURCE, countSentAnnouncements(input.outboxRows, window)),
     sessions: asMetric(TEMPLE_SESSIONS_SOURCE, countSessions(input.sessionRows, window)),
     visitors: asMetric(TEMPLE_ANALYTICS_SOURCE, countVisitors(input.analyticsRows, window)),
+    stableIdentities: asMetric(
+      VIGIL_IDENTITIES_SOURCE,
+      typeof input.stableIdentityCount === 'number' && Number.isFinite(input.stableIdentityCount)
+        ? input.stableIdentityCount
+        : null
+    ),
     pageViews: asMetric(TEMPLE_ANALYTICS_SOURCE, countPageViews(input.analyticsRows, window)),
     materials: asMetric(JOURNAL_SOURCE, countMaterials(input.letterRows, window)),
     lifetime: {

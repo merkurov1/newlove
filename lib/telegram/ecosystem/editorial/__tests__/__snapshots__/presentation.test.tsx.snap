@@ -21,7 +21,7 @@ exports[`admin and Telegram preview parity renders stable fixtures for all six f
 
 <b>Сегодня в Храме</b>
 
-За сегодня: 3 искры, 2 устойчивые идентичности, 5 сессий.
+Храм сегодня: 3 искры · 2 устойчивые идентичности · 5 сессий.
 
 <b>Проекты</b>
 
@@ -31,7 +31,7 @@ exports[`admin and Telegram preview parity renders stable fixtures for all six f
 
 <blockquote>Наблюдение: это не рейтинг и не отчёт о качестве, а срез того, что произошло в разных частях экосистемы за один период.</blockquote>
 
-<i>Источники: Flow, Temple, заметка владельца, Journal. Период: 2026-11-27 — 2026-11-27 UTC.</i>
+<i>Источники: Flow, Temple, заметка владельца, Journal. Период: 2026-11-27 — 2026-11-28 UTC.</i>
 
 <i>— Пьеро</i>
 
@@ -77,9 +77,7 @@ exports[`admin and Telegram preview parity renders stable fixtures for all six f
 
 <b>Пьеро · выбор из Flow</b>
 
-<b>Выбор, а не зеркало ленты</b>
-
-Несколько материалов с причиной прочитать каждый.
+Это подборка разных наблюдений из Flow, а не один общий вывод. У каждого материала своя причина включения — она указана рядом с названием. Вместе они показывают, о чём сейчас идёт работа, но не складываются в отчёт о результате.
 
 <b>Материалы</b>
 
@@ -88,8 +86,6 @@ exports[`admin and Telegram preview parity renders stable fixtures for all six f
 
 <a href="https://www.merkurov.love/flow/foto-iz-masterskoy"><b>«Фото из мастерской»</b></a> <i>· photo</i>
 Эскиз витража, который пока не вошёл в мир: свет, стекло и рабочий стол как продолжение разговора о храме.
-
-<blockquote>Что общего: эти материалы выбраны за конкретную мысль, а не за то, что вышли в одну ленту.</blockquote>
 
 <i>Источники: Flow.</i>
 

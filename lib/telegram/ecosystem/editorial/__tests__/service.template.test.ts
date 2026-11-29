@@ -41,7 +41,7 @@ describe('editorial service template wiring', () => {
 
     expect(daily.body).toContain('## Поток из базы');
     expect(daily.body).toContain('«Фото из мастерской»');
-    expect(daily.body).toContain('За сегодня: 3 искры, 2 устойчивые идентичности, 5 сессий.');
+    expect(daily.body).toContain('Храм сегодня: 3 искры · 2 устойчивые идентичности · 5 сессий.');
     expect(daily.body).toContain('Источники: ');
     expect(daily.body).toContain('Flow');
     expect(daily.body).toContain('Temple');

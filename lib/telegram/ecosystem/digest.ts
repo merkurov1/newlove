@@ -201,6 +201,7 @@ export function buildDailySummaryDigest(input: {
             .join(', ')
     );
     pushMetric('Temple sessions', input.temple.sessions);
+    pushMetric('Temple stable identities', input.temple.stableIdentities);
     pushMetric('Temple visitor identities', input.temple.visitors);
     pushMetric('Temple page views', input.temple.pageViews);
     pushMetric('New Journal issues', input.temple.materials);

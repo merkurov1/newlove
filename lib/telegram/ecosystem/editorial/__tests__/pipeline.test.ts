@@ -61,21 +61,24 @@ describe('review-only editorial pipeline', () => {
     expect(result.drafts.every((draft) => draft.status === 'draft')).toBe(true);
   });
 
-  it('puts verified current-day Temple metrics into the Daily Summary only', () => {
+  it('puts verified current-day Temple metrics into the Daily Summary and Flow Selection', () => {
     const result = runEditorialPipeline({
-      events: [FLOW_ONE, TEMPLE_DAILY],
+      events: [FLOW_ONE, FLOW_TWO, TEMPLE_DAILY],
       now: NOW,
       settings: ENABLED,
       createDraftId: ids(),
     });
     const daily = result.drafts.find((draft) => draft.format === 'daily_summary');
+    const flow = result.drafts.find((draft) => draft.format === 'flow_selection');
 
-    expect(daily?.body).toContain('Сегодня в Храме');
-    expect(daily?.body).toContain('За сегодня: 3 искры, 2 устойчивые идентичности, 5 сессий.');
+    expect(daily?.body).toContain('Храм сегодня');
+    expect(daily?.body).toContain('Храм сегодня: 3 искры · 2 устойчивые идентичности · 5 сессий.');
     expect(daily?.body).not.toContain('Всего за всё время');
     expect(daily?.body).not.toContain('CALM');
     expect(daily?.body).not.toContain('VIGIL_SPARK');
     expect(daily?.body).not.toContain('завершений');
+    expect(flow?.body).toContain('Храм сегодня: 3 искры · 2 устойчивые идентичности · 5 сессий.');
+    expect(flow?.sourceKeys).toContain(normalized(TEMPLE_DAILY).identityKey);
     expect(result.drafts.some((draft) => draft.format === 'temple_report')).toBe(false);
     expect(
       result.skipped.some(
@@ -163,6 +166,39 @@ describe('review-only editorial pipeline', () => {
     }
   );
 
+  it('reuses a consumed current-day Temple event as compact context', () => {
+    const temple = normalized(TEMPLE_DAILY);
+    const result = runEditorialPipeline({
+      events: [FLOW_ONE, FLOW_TWO, TEMPLE_DAILY],
+      now: NOW,
+      recentDrafts: [
+        {
+          id: 'recent-project',
+          format: 'project_update',
+          status: 'approved',
+          body: 'recent project update',
+          fingerprint: 'recent-project',
+          sourceKeys: [temple.identityKey],
+          topicKeys: [],
+          createdAt: '2026-11-27T12:00:00.000Z',
+        },
+      ],
+      settings: ENABLED,
+      createDraftId: ids(),
+    });
+    const flow = result.drafts.find((draft) => draft.format === 'flow_selection');
+
+    expect(flow?.body).toContain(
+      'Храм сегодня: 3 искры · 2 устойчивые идентичности · 5 сессий.'
+    );
+    expect(flow?.sourceKeys).toContain(temple.identityKey);
+    expect(
+      result.skipped.some(
+        (skip) => skip.action === 'duplicate_event' && skip.eventKeys.includes(temple.identityKey)
+      )
+    ).toBe(false);
+  });
+
   it('blocks invalid drafts instead of returning them for review', () => {
     const external: typeof FLOW_ONE = {
       ...FLOW_ONE,
@@ -235,6 +271,11 @@ describe('review-only editorial pipeline', () => {
     });
 
     expect(result.drafts.every((draft) => draft.format !== 'temple_report')).toBe(true);
+    expect(
+      result.drafts
+        .filter((draft) => draft.format === 'flow_selection' || draft.format === 'daily_summary')
+        .every((draft) => !draft.body.includes('Храм сегодня:'))
+    ).toBe(true);
     expect(
       result.skipped.some(
         (skip) =>

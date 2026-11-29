@@ -84,10 +84,12 @@ describe('daily digest Instant View rule', () => {
     }
   });
 
-  it('leaves non-digest editorial formats on the existing Flow rule', () => {
-    expect(resolveEditorialReviewHref(VIDEO_URL, context({ format: 'flow_selection' }), ENV)).toBe(
-      `https://t.me/iv?url=${encodeURIComponent(VIDEO_URL)}&rhash=${HASH}`
-    );
+  it('applies the same article-only rule to non-digest editorial formats', () => {
+    const video = context({ format: 'flow_selection', meta: 'video' });
+    const article = context({ format: 'flow_selection', meta: 'article' });
+
+    expect(resolveEditorialReviewHref(VIDEO_URL, video, ENV)).toBe(VIDEO_URL);
+    expect(resolveEditorialReviewHref(ARTICLE_URL, article, ENV)).toBe(IV_ARTICLE);
   });
 
   it('renders the digest review message with Instant View only for article items', () => {
