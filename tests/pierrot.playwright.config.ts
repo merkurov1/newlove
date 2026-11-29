@@ -19,6 +19,7 @@ export default defineConfig({
     'absolution-redesign.spec.ts',
     'cast-redesign.spec.ts',
     'temple-sanctuary.spec.ts',
+    'temple-fullscreen.spec.ts',
     'telegram-navigation.spec.ts',
     'flow-telegram-reader.spec.ts',
     'flow-telegram-launch.spec.ts',

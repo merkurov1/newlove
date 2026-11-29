@@ -18,6 +18,10 @@ html {
   --tg-safe-area-right: 0px;
   --tg-safe-area-bottom: 0px;
   --tg-safe-area-left: 0px;
+  --tg-content-safe-area-top: 0px;
+  --tg-content-safe-area-right: 0px;
+  --tg-content-safe-area-bottom: 0px;
+  --tg-content-safe-area-left: 0px;
   --tg-viewport-height: 100dvh;
   --tg-viewport-stable-height: 100dvh;
 }
@@ -546,7 +550,12 @@ body.telegram-app {
 }
 
 body.telegram-app .temple-screen {
-  padding-top: max(1rem, env(safe-area-inset-top), var(--tg-safe-area-top, 0px));
+  padding-top: max(
+    1rem,
+    env(safe-area-inset-top),
+    var(--tg-safe-area-top, 0px),
+    var(--tg-content-safe-area-top, 0px)
+  );
 }
 
 .world-hud-top {

@@ -20,6 +20,20 @@ export type TelegramInsets = {
   right: number;
   bottom: number;
   left: number;
+  /** The device cutout/status-bar inset reported by `safeAreaInset`. */
+  safeTop: number;
+  safeRight: number;
+  safeBottom: number;
+  safeLeft: number;
+  /**
+   * The area Telegram itself keeps clear for its native chrome reported by
+   * `contentSafeAreaInset`. In fullscreen it can be larger than the device
+   * safe area because it includes the floating close/collapse controls.
+   */
+  contentTop: number;
+  contentRight: number;
+  contentBottom: number;
+  contentLeft: number;
   /** Insets combined with `env(safe-area-inset-*)`, for reference only. */
   maxTop: number;
   maxBottom: number;
@@ -29,6 +43,11 @@ export type TelegramLifecycleOptions = {
   /** Lock the vertical swipe-to-close gesture while the app is open. */
   disableVerticalSwipes?: boolean;
   onFullscreenChange?: (isFullscreen: boolean) => void;
+  /**
+   * Telegram rejected `requestFullscreen` (usually `UNSUPPORTED`). The
+   * lifecycle has already re-expanded the Mini App when this fires.
+   */
+  onFullscreenFailed?: (reason: string) => void;
   onThemeChange?: (scheme: TelegramColorScheme) => void;
   onViewportChange?: () => void;
   /** Called when Telegram reports that the Mini App became inactive. */
@@ -55,6 +74,7 @@ const TELEGRAM_EVENTS = [
   'contentSafeAreaChanged',
   'themeChanged',
   'fullscreenChanged',
+  'fullscreenFailed',
   'activated',
   'deactivated',
 ] as const;
@@ -69,16 +89,32 @@ function pixel(value: unknown): number {
 export function readTelegramInsets(webApp?: TelegramWebApp | null): TelegramInsets {
   const safe = webApp?.safeAreaInset || {};
   const content = webApp?.contentSafeAreaInset || {};
-  const top = Math.max(pixel(safe.top), pixel(content.top));
-  const right = Math.max(pixel(safe.right), pixel(content.right));
-  const bottom = Math.max(pixel(safe.bottom), pixel(content.bottom));
-  const left = Math.max(pixel(safe.left), pixel(content.left));
+  const safeTop = pixel(safe.top);
+  const safeRight = pixel(safe.right);
+  const safeBottom = pixel(safe.bottom);
+  const safeLeft = pixel(safe.left);
+  const contentTop = pixel(content.top);
+  const contentRight = pixel(content.right);
+  const contentBottom = pixel(content.bottom);
+  const contentLeft = pixel(content.left);
+  const top = Math.max(safeTop, contentTop);
+  const right = Math.max(safeRight, contentRight);
+  const bottom = Math.max(safeBottom, contentBottom);
+  const left = Math.max(safeLeft, contentLeft);
 
   return {
     top,
     right,
     bottom,
     left,
+    safeTop,
+    safeRight,
+    safeBottom,
+    safeLeft,
+    contentTop,
+    contentRight,
+    contentBottom,
+    contentLeft,
     // The CSS keeps using `max(env(...), var(--tg-safe-area-*))`; these values
     // are exposed for layout code that needs one numeric source.
     maxTop: top,
@@ -100,6 +136,14 @@ export function applyTelegramInsets(webApp?: TelegramWebApp | null): TelegramIns
   setPixelVariable('--tg-safe-area-right', insets.right);
   setPixelVariable('--tg-safe-area-bottom', insets.bottom);
   setPixelVariable('--tg-safe-area-left', insets.left);
+
+  // Keep Telegram's own content inset separately available. Layout code can
+  // use `max(safe, content)` without losing the original source, and the
+  // combined variables above stay backwards compatible.
+  setPixelVariable('--tg-content-safe-area-top', insets.contentTop);
+  setPixelVariable('--tg-content-safe-area-right', insets.contentRight);
+  setPixelVariable('--tg-content-safe-area-bottom', insets.contentBottom);
+  setPixelVariable('--tg-content-safe-area-left', insets.contentLeft);
 
   return insets;
 }
@@ -246,6 +290,18 @@ function removeListener(
   }
 }
 
+function fullscreenFailureReason(payload: unknown): string {
+  if (typeof payload === 'string') return payload;
+
+  if (payload && typeof payload === 'object' && 'error' in payload) {
+    const error = (payload as { error?: unknown }).error;
+
+    return typeof error === 'string' ? error : 'UNSUPPORTED';
+  }
+
+  return 'UNSUPPORTED';
+}
+
 /**
  * Attach the Telegram lifecycle to one WebApp instance.
  *
@@ -315,6 +371,21 @@ export function attachTelegramLifecycle(
     options.onFullscreenChange?.(Boolean(webApp.isFullscreen));
   };
 
+  /**
+   * Telegram reports a rejected fullscreen request asynchronously. `expand()`
+   * is the documented fallback and is idempotent, so a client that refuses
+   * fullscreen still gets the tallest non-fullscreen viewport instead of a
+   * half-collapsed sheet.
+   */
+  const handleFullscreenFailed = (payload?: unknown) => {
+    if (destroyed) return;
+
+    callWebAppMethod(webApp, 'expand');
+    applyTelegramInsets(webApp);
+    applyTelegramViewport(webApp);
+    options.onFullscreenFailed?.(fullscreenFailureReason(payload));
+  };
+
   const handleActivated = () => {
     if (destroyed) return;
 
@@ -328,12 +399,13 @@ export function attachTelegramLifecycle(
     options.onDeactivate?.();
   };
 
-  const handlers: Record<(typeof TELEGRAM_EVENTS)[number], () => void> = {
+  const handlers: Record<(typeof TELEGRAM_EVENTS)[number], (payload?: unknown) => void> = {
     viewportChanged: handleViewport,
     safeAreaChanged: handleSafeArea,
     contentSafeAreaChanged: handleSafeArea,
     themeChanged: handleTheme,
     fullscreenChanged: handleFullscreen,
+    fullscreenFailed: handleFullscreenFailed,
     activated: handleActivated,
     deactivated: handleDeactivated,
   };
