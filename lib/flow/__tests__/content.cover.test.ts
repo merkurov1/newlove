@@ -105,6 +105,62 @@ describe('Flow editorial cover — eligibility', () => {
     ]);
   });
 
+  it('keeps explicit cover caption, credit and link over the gallery record', () => {
+    const content = normalizeFlowItem(
+      item({
+        metadata: {
+          cover: {
+            url: 'https://cdn.example.com/cover.jpg',
+            alt: 'Editorial alt',
+            caption: 'Editorial caption',
+            credit: 'Photo: A. Merkurov',
+            href: 'https://example.com/photo-story',
+          },
+          images: [
+            {
+              url: 'https://cdn.example.com/cover.jpg',
+              caption: 'Upload file name',
+              credit: 'Stale credit',
+              href: 'https://stale.example',
+              width: 2400,
+              height: 1600,
+            },
+          ],
+        },
+      })
+    );
+
+    expect(content.cover).toMatchObject({
+      caption: 'Editorial caption',
+      alt: 'Editorial alt',
+      credit: 'Photo: A. Merkurov',
+      link: 'https://example.com/photo-story',
+      width: 2400,
+      height: 1600,
+    });
+  });
+
+  it('keeps the remaining gallery in its original order when a middle image is the cover', () => {
+    const content = normalizeFlowItem(
+      item({
+        metadata: {
+          cover: 'https://cdn.example.com/two.jpg',
+          images: [
+            'https://cdn.example.com/one.jpg',
+            'https://cdn.example.com/two.jpg',
+            'https://cdn.example.com/three.jpg',
+          ],
+        },
+      })
+    );
+
+    expect(content.cover?.url).toBe('https://cdn.example.com/two.jpg');
+    expect(content.gallery.map((image) => image.url)).toEqual([
+      'https://cdn.example.com/one.jpg',
+      'https://cdn.example.com/three.jpg',
+    ]);
+  });
+
   it('accepts an images[] record marked as cover', () => {
     const content = normalizeFlowItem(
       item({
@@ -257,6 +313,37 @@ describe('Flow editorial cover — body deduplication', () => {
     const result = extractFlowCoverFromBody(body, 'https://cdn.example.com/cover.jpg');
 
     expect(result).toBeNull();
+  });
+
+  it('removes one body occurrence and keeps later gallery images in order', () => {
+    const content = normalizeFlowItem(
+      item({
+        body_md: [
+          '![Cover](https://cdn.example.com/cover.jpg)',
+          '',
+          'Opening sentence.',
+          '',
+          '![Second](https://cdn.example.com/second.jpg)',
+          '',
+          'Closing sentence.',
+        ].join('\n'),
+        metadata: {
+          cover: 'https://cdn.example.com/cover.jpg',
+          images: [
+            'https://cdn.example.com/cover.jpg',
+            'https://cdn.example.com/second.jpg',
+          ],
+        },
+      })
+    );
+
+    expect(content.body?.match(/cdn\.example\.com\/cover\.jpg/g) ?? []).toHaveLength(0);
+    expect(content.body).toContain('Opening sentence.');
+    expect(content.body).toContain('Closing sentence.');
+    expect(content.body).toContain('cdn.example.com/second.jpg');
+    expect(content.gallery.map((image) => image.url)).toEqual([
+      'https://cdn.example.com/second.jpg',
+    ]);
   });
 });
 

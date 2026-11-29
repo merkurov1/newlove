@@ -41,7 +41,9 @@ export default function FlowImage({
   aspectRatio = '4 / 3',
   objectFit = 'cover',
   transformWidth = 1200,
-  quality = 82,
+  // Must be one of the values in `next.config.js` → `images.qualities`.
+  // Next 16 rejects an unconfigured quality at the optimizer endpoint.
+  quality = 84,
   style,
   natural = false,
 }: FlowImageProps) {

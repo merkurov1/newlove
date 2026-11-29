@@ -616,7 +616,7 @@ function FlowCover({ cover }: { cover: FlowImage }) {
           objectFit="cover"
           priority
           transformWidth={2000}
-          quality={85}
+          quality={84}
           sizes="(max-width: 768px) 100vw, 720px"
           natural
           style={{ maxHeight: '76vh' }}

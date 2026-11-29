@@ -821,6 +821,65 @@ describe('Flow link preview', () => {
       expect(savedPayload?.metadata.cover).toBe(image);
     });
 
+    it('preserves an existing rich cover record when it is not also an attached image', async () => {
+      let savedPayload: Record<string, any> | null = null;
+      const existingCover = {
+        url: 'https://cdn.example.com/standalone-cover.jpg',
+        alt: 'Standalone cover',
+        caption: 'Morning light',
+        credit: 'Photo: A. Merkurov',
+        href: 'https://example.com/photo-story',
+      };
+
+      global.fetch = jest.fn(
+        async (input: RequestInfo | URL, init?: RequestInit) => {
+          const url = String(input);
+
+          if (url === '/api/flow/items/item-1' && init?.method === 'PATCH') {
+            savedPayload = JSON.parse(String(init.body));
+            return apiResponse({ success: true, item: { id: 'item-1' } });
+          }
+
+          return apiResponse({
+            item: {
+              id: 'item-1',
+              title: 'Existing photo',
+              body_md: '',
+              lang: 'en',
+              type: 'photo',
+              metadata: {
+                images: ['https://cdn.example.com/existing.jpg'],
+                cover: existingCover,
+              },
+            },
+          });
+        }
+      ) as typeof fetch;
+
+      const { result } = renderHook(() =>
+        useNewPostModal({ open: true, onClose: jest.fn(), itemId: 'item-1' })
+      );
+
+      await waitFor(() => {
+        expect(result.current.item?.id).toBe('item-1');
+      });
+
+      expect(result.current.coverUrl).toBe(existingCover.url);
+
+      await act(async () => {
+        await result.current.finish();
+      });
+
+      await waitFor(() => {
+        expect(savedPayload).not.toBeNull();
+      });
+
+      expect(savedPayload?.metadata.images).toEqual([
+        'https://cdn.example.com/existing.jpg',
+      ]);
+      expect(savedPayload?.metadata.cover).toEqual(existingCover);
+    });
+
     it('does not send a language when editing an existing item', async () => {
       let savedPayload: Record<string, any> | null = null;
       const fetchMock = jest.fn(

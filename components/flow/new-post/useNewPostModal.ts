@@ -40,6 +40,11 @@ function readCoverUrl(metadata: unknown): string {
       ? (record.flow as Record<string, unknown>)
       : {};
 
+  // Keep the URL keys in sync with `coverImageFromRecord` in
+  // lib/flow/content.ts so a marker accepted by the server is not silently
+  // deleted when the author opens and saves the item in the composer.
+  const urlKeys = ["url", "image", "image_url", "imageUrl", "src", "public_url"];
+
   for (const key of [
     "cover",
     "cover_image",
@@ -50,14 +55,18 @@ function readCoverUrl(metadata: unknown): string {
     for (const source of [record[key], flow[key]]) {
       if (typeof source === "string" && source.trim()) return source.trim();
       if (source && typeof source === "object") {
-        const url = (source as Record<string, unknown>).url;
-        if (typeof url === "string" && url.trim()) return url.trim();
+        for (const urlKey of urlKeys) {
+          const url = (source as Record<string, unknown>)[urlKey];
+          if (typeof url === "string" && url.trim()) return url.trim();
+        }
       }
     }
   }
 
-  if (Array.isArray(record.images)) {
-    for (const image of record.images) {
+  for (const images of [record.images, flow.images]) {
+    if (!Array.isArray(images)) continue;
+
+    for (const image of images) {
       if (!image || typeof image !== "object") continue;
       const entry = image as Record<string, unknown>;
       const isCover =
@@ -66,8 +75,11 @@ function readCoverUrl(metadata: unknown): string {
         entry.cover === true ||
         entry.role === "cover";
 
-      if (isCover && typeof entry.url === "string" && entry.url.trim()) {
-        return entry.url.trim();
+      if (!isCover) continue;
+
+      for (const urlKey of urlKeys) {
+        const url = entry[urlKey];
+        if (typeof url === "string" && url.trim()) return url.trim();
       }
     }
   }
@@ -381,12 +393,7 @@ export function useNewPostModal({
 
         if (!cancelled) {
           setImages(restoredImages);
-          const restoredCover = readCoverUrl(meta);
-          setCoverUrl(
-            restoredImages.some((image) => image.url === restoredCover)
-              ? restoredCover
-              : "",
-          );
+          setCoverUrl(readCoverUrl(meta));
         }
       } catch (err) {
         if (!cancelled) {
@@ -916,9 +923,10 @@ export function useNewPostModal({
 
       // Only an image the author explicitly marked is a cover. Keep an
       // existing rich cover record (credit/link) when its URL is unchanged;
-      // otherwise store the plain URL.
-      const selectedCover =
-        coverUrl && imageUrls.includes(coverUrl) ? coverUrl : "";
+      // otherwise store the plain URL. A restored marker may point at a
+      // standalone URL rather than an attached image, so it is preserved
+      // unless the author removed it.
+      const selectedCover = coverUrl.trim();
       if (selectedCover) {
         const existingCoverObject =
           existingCoverMarker &&

@@ -369,6 +369,19 @@ export default function NewPostModal({
                     ))}
                   </div>
                 )}
+
+                {coverUrl && !images.some((image) => image.url === coverUrl) && (
+                  <div className="flex items-center gap-2 pt-1 text-[11px] text-[#6B655C]">
+                    <span>Cover selected</span>
+                    <button
+                      type="button"
+                      onClick={() => toggleCover(coverUrl)}
+                      className="underline decoration-[#C9C2B8] underline-offset-2 transition hover:text-[#37332D]"
+                    >
+                      Remove cover
+                    </button>
+                  </div>
+                )}
               </div>
             )}
 

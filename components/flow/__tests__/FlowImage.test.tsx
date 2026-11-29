@@ -9,9 +9,12 @@ jest.mock('next/image', () => ({
       data-testid="next-image"
       data-src={String(props.src || '')}
       data-sizes={String(props.sizes || '')}
+      data-quality={String(props.quality ?? '')}
     />
   ),
 }));
+
+const nextConfig = require('../../../next.config');
 
 describe('FlowImage', () => {
   it('uses next/image and a Supabase transform for configured hosts', () => {
@@ -26,6 +29,21 @@ describe('FlowImage', () => {
     const image = screen.getByTestId('next-image');
     expect(image).toHaveAttribute('data-src', expect.stringContaining('width=1200'));
     expect(image).toHaveAttribute('data-sizes', '(max-width: 768px) 100vw, 720px');
+  });
+
+  it('uses a quality that next.config allows the optimizer to serve', () => {
+    render(
+      <FlowImage
+        src="https://abc.supabase.co/storage/v1/object/public/media/flow/a.jpg"
+        alt="A"
+      />
+    );
+
+    const quality = Number(screen.getByTestId('next-image').getAttribute('data-quality'));
+
+    // Next 16 returns HTTP 400 from /_next/image for a quality that is not in
+    // `images.qualities`, so a stray default silently breaks every Flow image.
+    expect(nextConfig.images.qualities).toContain(quality);
   });
 
   it('falls back to a plain lazy image for an unknown external host', () => {

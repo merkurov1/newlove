@@ -190,6 +190,37 @@ describe('Flow item editorial cover composition', () => {
     ).toHaveLength(1);
   });
 
+  it('keeps a plain note complete without adding a cover', async () => {
+    const { container } = await renderPage({
+      type: 'note',
+      body_md: 'A quiet note.',
+      metadata: {},
+    });
+
+    expect(container.querySelector('[data-flow-cover]')).toBeNull();
+    expect(container.querySelector('[data-flow-hero]')?.textContent).toContain('A quiet note.');
+  });
+
+  it('keeps a video post in the hero and never uses its thumbnail as a cover', async () => {
+    const { container } = await renderPage({
+      type: 'video',
+      body_md: 'Video description.',
+      metadata: {
+        youtube: {
+          url: 'https://www.youtube.com/watch?v=abc123def45',
+          title: 'A video',
+        },
+      },
+    });
+
+    expect(container.querySelector('[data-flow-cover]')).toBeNull();
+    const hero = container.querySelector('[data-flow-hero]');
+    expect(hero?.querySelector('iframe')?.getAttribute('src')).toContain(
+      'youtube-nocookie.com/embed/'
+    );
+    expect(hero?.textContent).toContain('Video description.');
+  });
+
   it('exposes published_date as a Unix timestamp for the frozen IV template', async () => {
     const { container } = await renderPage();
 
@@ -277,6 +308,18 @@ describe('Flow Open Graph cover selection', () => {
     // Social cards keep their existing fallback; only Instant View/OG cover is
     // restricted to an explicit marker.
     expect(metadata.twitter?.images).toEqual(['https://cdn.example.com/body.jpg']);
+  });
+
+  it('never promotes a video thumbnail to og:image', async () => {
+    const metadata = await metadataFor({
+      youtube: {
+        url: 'https://www.youtube.com/watch?v=abc123def45',
+        title: 'A video',
+      },
+    });
+
+    expect(metadata.openGraph?.images).toEqual([]);
+    expect(String(metadata.twitter?.images?.[0] ?? '')).toContain('i.ytimg.com');
   });
 
   it('uses the branded card only as the Twitter fallback, not as an OG cover', async () => {

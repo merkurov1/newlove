@@ -1210,15 +1210,18 @@ function resolveCoverImage(
 
   const matching = images.find((image) => image.url === marker.url);
 
+  // The explicit marker is authoritative for what the reader sees (caption,
+  // alt, credit, click-through). The matching gallery record only fills the
+  // fields the marker did not state (dimensions, MIME, provenance).
   return {
     ...(matching ?? marker),
-    alt: matching?.alt ?? marker.alt,
-    caption: matching?.caption ?? marker.caption,
-    width: matching?.width ?? marker.width,
-    height: matching?.height ?? marker.height,
-    mime: matching?.mime ?? marker.mime,
-    credit: matching?.credit ?? marker.credit,
-    link: matching?.link ?? marker.link,
+    alt: marker.alt ?? matching?.alt ?? null,
+    caption: marker.caption ?? matching?.caption ?? null,
+    width: marker.width ?? matching?.width ?? null,
+    height: marker.height ?? matching?.height ?? null,
+    mime: marker.mime ?? matching?.mime ?? null,
+    credit: marker.credit ?? matching?.credit ?? null,
+    link: marker.link ?? matching?.link ?? null,
     source: matching?.source ?? marker.source,
   };
 }
