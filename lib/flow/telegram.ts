@@ -9,6 +9,7 @@
 import type { FlowContent } from './content';
 import {
   composeTelegramPublication,
+  isTelegramLinkPost,
   stripHtml,
   type TelegramComposition,
   type TelegramMedia,
@@ -27,6 +28,7 @@ export {
   escapeHtml,
   escapeHtmlAttribute,
   formatTelegramMessage,
+  isTelegramLinkPost,
   markdownToTelegramHtml,
   splitTelegramHtml,
   stripHtml,
@@ -244,16 +246,23 @@ export async function publishTelegramContent(
     : '/flow';
   const miniAppUrl = buildTelegramMiniAppUrl(miniAppPath);
 
-  // A verified Instant View template hash takes precedence: the canonical Flow
-  // post opens as a clean reader inside Telegram. The wrapper is only created
-  // for a row that is explicitly published and public. Without a valid hash or
-  // for a non-public row the existing Mini App / canonical web fallback is kept
-  // unchanged, so a missing hash can never produce a broken link.
+  // A verified Instant View template hash takes precedence for ordinary
+  // publications: the canonical Flow post opens as a clean reader inside
+  // Telegram. Link publications are the exception: their external URL is the
+  // object of the post, so Instant View is never attached to that scenario and
+  // the Flow marker opens the original post directly in the Mini App.
+  //
+  // The wrapper is only created for a row that is explicitly published and
+  // public. Without a valid hash, for a non-public row, or for a link post the
+  // existing Mini App / canonical web fallback is kept unchanged, so a missing
+  // hash can never produce a broken link.
   const isPubliclyPublished =
     content.status === 'published' && content.visibility === 'public';
-  const instantViewUrl = isPubliclyPublished
-    ? buildTelegramInstantViewUrl(content.canonicalUrl)
-    : null;
+  const isLinkPost = isTelegramLinkPost(content);
+  const instantViewUrl =
+    isPubliclyPublished && !isLinkPost
+      ? buildTelegramInstantViewUrl(content.canonicalUrl)
+      : null;
   const flowUrl = instantViewUrl ?? miniAppUrl ?? content.canonicalUrl;
 
   const composition = composeTelegramPublication(content, { flowUrl });
@@ -591,7 +600,11 @@ export async function publishTelegramContent(
     }
   } else {
     const start = clamp(textPartsSent, 0, composition.textOnlyParts.length);
+    // A link publication already renders the destination as a clean inline
+    // link with its title and description. Do not attach Telegram's large
+    // preview card on top of that message.
     const allowPreview =
+      !isLinkPost &&
       !composition.isPreview &&
       composition.presentationMode === 'link' &&
       Boolean(composition.sourceUrl);

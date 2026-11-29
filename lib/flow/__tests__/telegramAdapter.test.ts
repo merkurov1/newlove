@@ -416,7 +416,7 @@ describe('Telegram publisher', () => {
     expect(result.sentImageUrls).toContain('https://www.youtube.com/watch?v=abc123def45');
   });
 
-  it('allows one source preview only for text-only external link posts', async () => {
+  it('keeps an external link post compact without a large preview card', async () => {
     const calls = installFetch((call) =>
       call.url.includes('/sendMessage') ? success(41) : { ok: false, description: 'unexpected endpoint' }
     );
@@ -431,10 +431,11 @@ describe('Telegram publisher', () => {
       })
     );
 
-    expect(calls[0].body.link_preview_options).toEqual({
-      url: 'https://example.com/source',
-      prefer_large_media: true,
-    });
+    expect(calls[0].body.link_preview_options).toEqual({ is_disabled: true });
+    expect(calls[0].body.text).toContain('<b>External source</b>');
+    expect(calls[0].body.text).toContain(
+      '<a href="https://example.com/source">example.com</a>'
+    );
   });
 
   it('does not attach a source preview card to a long-form preview', async () => {

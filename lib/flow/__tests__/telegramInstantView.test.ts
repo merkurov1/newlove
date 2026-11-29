@@ -2,6 +2,8 @@
 
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 
+import { resolveTelegramStartParam } from '@/lib/telegram/miniAppRoutes';
+
 import { normalizeFlowItem } from '../content';
 import { publishTelegramContent } from '../telegram';
 
@@ -85,6 +87,19 @@ function instantViewLinks(text: string) {
       hash: match[2],
     })
   );
+}
+
+function anchors(text: string): Array<{ href: string; label: string }> {
+  return [...text.matchAll(/<a href="([^"]+)">([\s\S]*?)<\/a>/g)].map((match) => ({
+    href: match[1].replace(/&amp;/g, '&'),
+    label: match[2],
+  }));
+}
+
+function visibleText(html: string): string {
+  return html
+    .replace(/<a\b[^>]*>([\s\S]*?)<\/a>/g, '$1')
+    .replace(/<[^>]+>/g, '');
 }
 
 beforeEach(() => {
@@ -225,6 +240,118 @@ describe('Telegram publication Instant View link', () => {
   });
 });
 
+describe('Telegram publication — Flow link posts', () => {
+  const SOURCE_URL = 'https://example.com/linked-article';
+
+  it('keeps Instant View off the external URL and opens [ Flow ] in the Mini App', async () => {
+    process.env.TELEGRAM_INSTANT_VIEW_TEMPLATE_HASH = HASH;
+    process.env.TELEGRAM_MINI_APP_BOT_USERNAME = 'PierrotAi_bot';
+    const calls = installFetch();
+
+    const result = await publishTelegramContent(
+      content({
+        type: 'link',
+        title: 'Linked page title',
+        body_md: `Commentary about the link. ${SOURCE_URL}`,
+        source_url: SOURCE_URL,
+        metadata: {
+          link_preview: {
+            url: SOURCE_URL,
+            title: 'Linked page title',
+            description: 'An accessible description of the destination.',
+            site_name: 'example.com',
+          },
+        },
+      })
+    );
+
+    expect(result.ok).toBe(true);
+    const text = deliveredText(calls);
+
+    expect(text).not.toContain('t.me/iv');
+    expect(text).not.toContain('rhash=');
+    expect(text).toContain('<b>Linked page title</b>');
+    expect(text).toContain('An accessible description of the destination.');
+    expect(text).toContain('Commentary about the link.');
+    expect(visibleText(text)).not.toContain(SOURCE_URL);
+
+    const links = anchors(text);
+    const external = links.find((link) => link.href === SOURCE_URL);
+    expect(external).toBeDefined();
+    expect(external?.label).toBe('example.com');
+    expect(external?.href).not.toMatch(/t\.me\/iv|rhash=/);
+
+    const flow = links.find((link) => link.label === '[ Flow ]');
+    expect(flow?.href).toMatch(/^https:\/\/t\.me\/PierrotAi_bot\?startapp=/);
+
+    const startParam = decodeURIComponent(
+      new URL(flow?.href ?? '').searchParams.get('startapp') ?? ''
+    );
+    expect(resolveTelegramStartParam(startParam)).toBe('/flow/telegram-test');
+  });
+
+  it('detects a link post from the record type without searching the composed text', async () => {
+    process.env.TELEGRAM_INSTANT_VIEW_TEMPLATE_HASH = HASH;
+    process.env.TELEGRAM_MINI_APP_BOT_USERNAME = 'PierrotAi_bot';
+    const calls = installFetch();
+
+    await publishTelegramContent(
+      content({
+        type: 'link',
+        title: 'A link without a URL in its body',
+        body_md: 'Only the author commentary is visible.',
+        source_url: SOURCE_URL,
+        metadata: {},
+      })
+    );
+
+    const text = deliveredText(calls);
+    expect(text).not.toContain('t.me/iv');
+    expect(text).toContain('startapp=');
+    expect(anchors(text).some((link) => link.href === SOURCE_URL)).toBe(true);
+  });
+
+  it('keeps Instant View for an ordinary note that mentions the same URL', async () => {
+    process.env.TELEGRAM_INSTANT_VIEW_TEMPLATE_HASH = HASH;
+    const calls = installFetch();
+
+    await publishTelegramContent(
+      content({
+        type: 'note',
+        title: 'An ordinary note',
+        body_md: `A note that happens to mention ${SOURCE_URL}`,
+        source_url: SOURCE_URL,
+        metadata: {},
+      })
+    );
+
+    const text = deliveredText(calls);
+    expect(instantViewLinks(text)).toHaveLength(1);
+    expect(text).toContain(`rhash=${HASH}`);
+    expect(text).not.toContain('startapp=');
+  });
+
+  it('falls back to the canonical Flow post when no Mini App bot is configured', async () => {
+    process.env.TELEGRAM_INSTANT_VIEW_TEMPLATE_HASH = HASH;
+    const calls = installFetch();
+
+    await publishTelegramContent(
+      content({
+        type: 'link',
+        title: 'Canonical link fallback',
+        body_md: '',
+        source_url: SOURCE_URL,
+        metadata: {},
+      })
+    );
+
+    const text = deliveredText(calls);
+    expect(text).not.toContain('t.me/iv');
+    expect(text).not.toContain('startapp=');
+    expect(anchors(text).some((link) => link.href === CANONICAL)).toBe(true);
+  });
+});
+
 describe.each([
   {
     name: 'text-only note',
@@ -247,23 +374,6 @@ describe.each([
       metadata: {
         image: 'https://cdn.example.com/photo.jpg',
         caption: 'A caption',
-      },
-    },
-  },
-  {
-    name: 'link-only post',
-    overrides: {
-      type: 'link',
-      title: 'My Flow title',
-      body_md: '',
-      source_url: 'https://example.com/linked-article',
-      metadata: {
-        link_preview: {
-          url: 'https://example.com/linked-article',
-          title: 'Linked page OG title',
-          description: 'Linked description',
-          site_name: 'example.com',
-        },
       },
     },
   },

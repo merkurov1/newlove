@@ -11,6 +11,7 @@ import {
   composeTelegramPublication,
   ensureTelegramLinks,
   formatTelegramMessage,
+  isTelegramLinkPost,
   splitTelegramHtml,
   takeTelegramHtmlHead,
   telegramFlowLabel,
@@ -148,7 +149,7 @@ describe('Telegram composition — links', () => {
     expect(result.validation.ok).toBe(true);
   });
 
-  it('links a source-derived title and does not add a second source label', () => {
+  it('renders a source-derived title and one clean external link', () => {
     const result = composeTelegramPublication(
       normalizeFlowItem({
         id: 'item-link',
@@ -167,9 +168,8 @@ describe('Telegram composition — links', () => {
       } as any)
     );
 
-    expect(result.fullHtml).toContain(
-      `<b><a href="${SOURCE_URL}">A Source Article</a></b>`
-    );
+    expect(result.fullHtml).toContain('<b>A Source Article</b>');
+    expect(result.fullHtml).toContain(`<a href="${SOURCE_URL}">Example</a>`);
     expect(result.fullHtml).not.toContain('>Source</a>');
     expect(hrefCount(result.fullHtml, SOURCE_URL)).toBe(1);
     expect(result.validation.ok).toBe(true);
@@ -210,8 +210,100 @@ describe('Telegram composition — links', () => {
         },
       } as any)
     );
-    expect(result.fullHtml).toContain('Les frappes ukrainiennes');
-    expect(result.fullHtml).toContain('Источник');
+    expect(result.fullHtml).toContain('<b>Les frappes ukrainiennes</b>');
+    expect(result.fullHtml).toContain('>Le Monde</a>');
+  });
+});
+
+describe('Telegram composition — link publications', () => {
+  it('detects the scenario from the normalized source type, not from text', () => {
+    expect(isTelegramLinkPost(item({ type: 'link' }))).toBe(true);
+    expect(
+      isTelegramLinkPost(
+        item({
+          type: 'note',
+          body_md: `A note that mentions ${SOURCE_URL}`,
+          source_url: SOURCE_URL,
+        })
+      )
+    ).toBe(false);
+  });
+
+  it('renders a title, description, one external link and no raw URL', () => {
+    const result = composition({
+      type: 'link',
+      title: 'Linked page title',
+      body_md: `Commentary about the link. ${SOURCE_URL}`,
+      source_url: SOURCE_URL,
+      metadata: {
+        link_preview: {
+          url: SOURCE_URL,
+          title: 'Linked page title',
+          description: 'An accessible description of the destination.',
+          site_name: 'example.com',
+        },
+      },
+    });
+
+    expect(result.fullHtml).toContain('<b>Linked page title</b>');
+    expect(result.fullHtml).toContain('An accessible description of the destination.');
+    expect(result.fullHtml).toContain('Commentary about the link.');
+    expect(result.fullHtml).toContain(
+      `<a href="${SOURCE_URL}">example.com</a>`
+    );
+    expect(result.fullHtml).not.toContain(`>${SOURCE_URL}<`);
+    expect(hrefCount(result.fullHtml, SOURCE_URL)).toBe(1);
+    expect(hrefCount(result.fullHtml, FLOW_URL)).toBe(1);
+    expect(result.validation.ok).toBe(true);
+  });
+
+  it('does not attach a Telegram preview card to a link publication', () => {
+    const result = composition({
+      type: 'link',
+      title: 'External source',
+      body_md: 'Commentary.',
+      source_url: SOURCE_URL,
+      metadata: {},
+    });
+
+    expect(result.messageParts[0]).toMatchObject({
+      kind: 'text',
+      allowPreview: false,
+    });
+    expect(
+      result.messageParts[0].kind === 'text'
+        ? result.messageParts[0].previewUrl
+        : undefined
+    ).toBeUndefined();
+  });
+
+  it('keeps the external and Flow links in a long link-post preview', () => {
+    const result = composition({
+      type: 'link',
+      title: 'Long linked page',
+      body_md: `${'Long commentary about the source. '.repeat(80)}END`,
+      source_url: SOURCE_URL,
+      metadata: {
+        link_preview: {
+          url: SOURCE_URL,
+          title: 'Long linked page',
+          description: 'An accessible description of the destination.',
+          site_name: 'example.com',
+        },
+      },
+    });
+
+    expect(result.isPreview).toBe(true);
+    expect(result.textOnlyParts).toHaveLength(1);
+
+    const part = result.textOnlyParts[0];
+    expect(hrefCount(part, SOURCE_URL)).toBe(1);
+    expect(hrefCount(part, FLOW_URL)).toBe(1);
+    expect(part).toContain(`<a href="${SOURCE_URL}">example.com</a>`);
+    expect(part).toContain(`<a href="${FLOW_URL}">[ Flow ]</a>`);
+    expect(part).not.toContain(`>${SOURCE_URL}<`);
+    expect(part).not.toContain('END');
+    expect(result.validation.ok).toBe(true);
   });
 });
 
