@@ -300,11 +300,22 @@ export default function YouTubeProjectWorkspace({
   const [statusLoading, setStatusLoading] = useState(false);
   const [statusCheckedAt, setStatusCheckedAt] = useState<string | null>(null);
   const statusRequestId = useRef(0);
+  const analyticsRequestId = useRef(0);
+  const catalogRequestId = useRef(0);
+  const editorRequestId = useRef(0);
+  /** Latest project prop, used to reject responses from an older project. */
+  const projectRef = useRef(project);
+  projectRef.current = project;
   const [busy, setBusy] = useState(false);
   const [connectBusy, setConnectBusy] = useState(false);
   const [authSnapshot, setAuthSnapshot] = useState<AdminAuthSnapshot | null>(null);
   const [message, setMessage] = useState<string | null>(notice || null);
   const [error, setError] = useState<string | null>(null);
+  /** Action failures stay attached to the affected connection row. */
+  const [connectionError, setConnectionError] = useState<{
+    connectionId: string;
+    message: string;
+  } | null>(null);
 
   const [selectedConnectionId, setSelectedConnectionId] = useState('');
   const [selectedChannelId, setSelectedChannelId] = useState('');
@@ -341,7 +352,22 @@ export default function YouTubeProjectWorkspace({
 
   const active = status?.active ?? null;
   const selectedChannel = channelsForConnection.find((channel) => channel.id === selectedChannelId);
+  const bindableChannel = selectedChannel?.status === 'active' ? selectedChannel : null;
   const projectName = projects.find((item) => item.slug === project)?.name || project;
+  /**
+   * A rebind updates the existing active binding row in place, so the binding
+   * id alone cannot identify the channel. Key project reads by binding,
+   * channel and connection so analytics/catalog never keep showing the
+   * previous channel after the owner rebinds the project.
+   */
+  const activeChannelKey = active
+    ? [
+        active.binding.id,
+        active.channel.channelId,
+        active.channel.id,
+        active.connection?.id ?? '',
+      ].join(':')
+    : '';
   const oauthConfigured = status?.config?.oauthConfigured;
   const missingOAuthEnv = status?.config?.missingEnv ?? [];
   const editScopeRequested = Boolean(
@@ -489,6 +515,12 @@ export default function YouTubeProjectWorkspace({
   );
 
   useEffect(() => {
+    // Invalidate every in-flight read from the previous project before the new
+    // status request starts, so a slow response cannot repaint the new project
+    // with the old project's analytics, catalog, video or binding selection.
+    analyticsRequestId.current += 1;
+    catalogRequestId.current += 1;
+    editorRequestId.current += 1;
     setStatus(null);
     setStatusError(null);
     setStatusCheckedAt(null);
@@ -498,6 +530,8 @@ export default function YouTubeProjectWorkspace({
     setAnalysis(null);
     setDiff(null);
     setConfirmation(null);
+    setLastSaved(null);
+    setEditorBusy(false);
     setSelectedConnectionId('');
     setSelectedChannelId('');
     setPageTokens([null]);
@@ -545,8 +579,11 @@ export default function YouTubeProjectWorkspace({
   };
 
   const runChannelAction = async (body: Record<string, unknown>) => {
+    const connectionId = typeof body.connectionId === 'string' ? body.connectionId : null;
+
     setBusy(true);
     setError(null);
+    setConnectionError(null);
     try {
       const response = await adminFetch('/api/admin/youtube/channels', {
         method: 'POST',
@@ -584,7 +621,16 @@ export default function YouTubeProjectWorkspace({
       );
       await loadStatus();
     } catch (actionError) {
-      setError(formatStatusError(describeStatusError(actionError)));
+      const safeMessage = formatStatusError(describeStatusError(actionError));
+
+      if (connectionId) {
+        setConnectionError({ connectionId, message: safeMessage });
+        // The server may also have recorded a per-connection error state
+        // (for example needs_reauthorization after a rejected refresh).
+        void loadStatus();
+      } else {
+        setError(safeMessage);
+      }
     } finally {
       setBusy(false);
     }
@@ -592,6 +638,8 @@ export default function YouTubeProjectWorkspace({
 
   const loadAnalytics = useCallback(
     async (fresh = false) => {
+      const requestId = ++analyticsRequestId.current;
+
       setAnalyticsLoading(true);
       setError(null);
       try {
@@ -617,8 +665,10 @@ export default function YouTubeProjectWorkspace({
           throw new Error(payload.message || payload.error || 'analytics');
         }
 
+        if (requestId !== analyticsRequestId.current || projectRef.current !== project) return;
         setAnalytics(payload.report);
       } catch (analyticsError) {
+        if (requestId !== analyticsRequestId.current || projectRef.current !== project) return;
         setAnalytics(null);
         setError(
           analyticsError instanceof Error
@@ -626,7 +676,9 @@ export default function YouTubeProjectWorkspace({
             : 'Не удалось получить аналитику канала.'
         );
       } finally {
-        setAnalyticsLoading(false);
+        if (requestId === analyticsRequestId.current && projectRef.current === project) {
+          setAnalyticsLoading(false);
+        }
       }
     },
     [period.end, period.start, project]
@@ -634,13 +686,16 @@ export default function YouTubeProjectWorkspace({
 
   useEffect(() => {
     if (!active) return;
+    setAnalytics(null);
     void loadAnalytics(false);
-    // Reload only when the binding or selected period changes.
+    // Reload only when the bound channel or selected period changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active?.binding.id, project]);
+  }, [activeChannelKey, project]);
 
   const loadCatalog = useCallback(
     async (token: string | null) => {
+      const requestId = ++catalogRequestId.current;
+
       setCatalogLoading(true);
       setError(null);
       try {
@@ -662,8 +717,10 @@ export default function YouTubeProjectWorkspace({
           throw new Error(payload.message || payload.error || 'catalog');
         }
 
+        if (requestId !== catalogRequestId.current || projectRef.current !== project) return;
         setCatalog(payload.page);
       } catch (catalogError) {
+        if (requestId !== catalogRequestId.current || projectRef.current !== project) return;
         setCatalog(null);
         setError(
           catalogError instanceof Error
@@ -671,7 +728,9 @@ export default function YouTubeProjectWorkspace({
             : 'Не удалось получить каталог видео.'
         );
       } finally {
-        setCatalogLoading(false);
+        if (requestId === catalogRequestId.current && projectRef.current === project) {
+          setCatalogLoading(false);
+        }
       }
     },
     [project]
@@ -681,9 +740,21 @@ export default function YouTubeProjectWorkspace({
     if (!active) return;
     setPageIndex(0);
     setPageTokens([null]);
+    setCatalog(null);
     void loadCatalog(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active?.binding.id, loadCatalog]);
+  }, [activeChannelKey, loadCatalog]);
+
+  // An open editor belongs to the previously bound channel. Close it when the
+  // project is rebound so a diff/confirmation can never be applied to a channel
+  // the owner no longer sees as active.
+  useEffect(() => {
+    setVideo(null);
+    setAnalysis(null);
+    setDiff(null);
+    setConfirmation(null);
+    setLastSaved(null);
+  }, [activeChannelKey]);
 
   const goNext = () => {
     if (!catalog?.nextPageToken) return;
@@ -706,6 +777,8 @@ export default function YouTubeProjectWorkspace({
   };
 
   const openVideo = async (videoId: string) => {
+    const requestId = ++editorRequestId.current;
+
     setEditorBusy(true);
     setError(null);
     setMessage(null);
@@ -729,6 +802,7 @@ export default function YouTubeProjectWorkspace({
         throw new Error(payload.message || payload.error || 'video');
       }
 
+      if (requestId !== editorRequestId.current || projectRef.current !== project) return;
       setVideo(payload.video);
       setFingerprint(payload.fingerprint || '');
       setAnalysis(payload.analysis || null);
@@ -738,14 +812,19 @@ export default function YouTubeProjectWorkspace({
         tags: tagsToInput(payload.video.tags),
       });
     } catch (videoError) {
+      if (requestId !== editorRequestId.current || projectRef.current !== project) return;
       setError(videoError instanceof Error ? videoError.message : 'Не удалось открыть видео.');
     } finally {
-      setEditorBusy(false);
+      if (requestId === editorRequestId.current && projectRef.current === project) {
+        setEditorBusy(false);
+      }
     }
   };
 
   const submitPreview = async (action: 'preview' | 'update') => {
     if (!video) return;
+    const requestId = ++editorRequestId.current;
+
     setEditorBusy(true);
     setError(null);
     setMessage(null);
@@ -775,6 +854,7 @@ export default function YouTubeProjectWorkspace({
         preservedFields?: string[];
       };
 
+      if (requestId !== editorRequestId.current || projectRef.current !== project) return;
       if (payload.diff) setDiff(payload.diff);
 
       if (response.status === 409 && payload.confirmationRequired && payload.confirmationToken) {
@@ -799,14 +879,19 @@ export default function YouTubeProjectWorkspace({
           : 'Предпросмотр готов.'
       );
     } catch (previewError) {
+      if (requestId !== editorRequestId.current || projectRef.current !== project) return;
       setError(previewError instanceof Error ? previewError.message : 'Не удалось построить diff.');
     } finally {
-      setEditorBusy(false);
+      if (requestId === editorRequestId.current && projectRef.current === project) {
+        setEditorBusy(false);
+      }
     }
   };
 
   const applyConfirmed = async () => {
     if (!video || !confirmation) return;
+    const requestId = ++editorRequestId.current;
+
     setEditorBusy(true);
     setError(null);
     setMessage(null);
@@ -840,6 +925,7 @@ export default function YouTubeProjectWorkspace({
         throw new Error(payload.message || payload.error || 'update');
       }
 
+      if (requestId !== editorRequestId.current || projectRef.current !== project) return;
       setLastSaved({
         changedFields: payload.changedFields || [],
         preservedFields: payload.preservedFields || [],
@@ -851,9 +937,12 @@ export default function YouTubeProjectWorkspace({
       await openVideo(video.videoId);
       await loadCatalog(pageTokens[pageIndex] ?? null);
     } catch (applyError) {
+      if (requestId !== editorRequestId.current || projectRef.current !== project) return;
       setError(applyError instanceof Error ? applyError.message : 'Изменение не записано.');
     } finally {
-      setEditorBusy(false);
+      if (requestId === editorRequestId.current && projectRef.current === project) {
+        setEditorBusy(false);
+      }
     }
   };
 
@@ -1024,8 +1113,15 @@ export default function YouTubeProjectWorkspace({
             </p>
             <p className="pw-analytics-hint">
               Google-аккаунт: {active.connection?.googleAccountEmail || '—'} · статус:{' '}
-              {active.connection?.status || '—'}
+              {active.connection?.status || '—'} · канал: {active.channel.status}
             </p>
+            {active.channel.status !== 'active' || active.connection?.status === 'revoked' ? (
+              <p className="pw-analytics-error" role="alert">
+                Этот канал больше не подтверждён текущим Google grant. Обновите каналы у
+                аккаунта или привяжите доступный канал заново; чтение аналитики и видео для
+                проекта может быть недоступно.
+              </p>
+            ) : null}
             <div className="pw-analytics-card-actions">
               <button
                 type="button"
@@ -1091,6 +1187,11 @@ export default function YouTubeProjectWorkspace({
                   {connection.lastErrorMessage ? (
                     <p className="pw-analytics-hint">{connection.lastErrorMessage}</p>
                   ) : null}
+                  {connectionError?.connectionId === connection.id ? (
+                    <p className="pw-analytics-error" role="alert">
+                      {connectionError.message}
+                    </p>
+                  ) : null}
                   <div className="pw-analytics-card-actions">
                     {canRefresh ? (
                       <button
@@ -1143,9 +1244,9 @@ export default function YouTubeProjectWorkspace({
         <h3>Каналы, доступные аккаунту</h3>
         {channels.length === 0 ? (
           <p className="pw-analytics-hint">
-            После подключения Google-аккаунта здесь появятся каналы, которые Google вернёт для
-            этого grant. Brand Accounts видны только при наличии соответствующего доступа; их
-            полный список API не гарантирует.
+            {connections.length === 0
+              ? 'После подключения Google-аккаунта здесь появятся каналы, которые Google вернёт для этого grant. Brand Accounts видны только при наличии соответствующего доступа; их полный список API не гарантирует.'
+              : 'Google пока не вернул каналы для подключённых аккаунтов. Это может быть Brand Account без доступа через channels.list(mine=true) или временный ответ API. Нажмите «Обновить каналы» у нужного аккаунта; привязка станет доступна только после реального обнаружения канала.'}
           </p>
         ) : (
           <>
@@ -1177,8 +1278,13 @@ export default function YouTubeProjectWorkspace({
                       : 'Сначала выберите Google-аккаунт'}
                   </option>
                   {channelsForConnection.map((channel) => (
-                    <option key={channel.id} value={channel.id}>
+                    <option
+                      key={channel.id}
+                      value={channel.id}
+                      disabled={channel.status !== 'active'}
+                    >
                       {channel.title || channel.handle || channel.channelId} · {channel.channelId}
+                      {channel.status !== 'active' ? ` · ${channel.status}` : ''}
                     </option>
                   ))}
                 </select>
@@ -1186,13 +1292,13 @@ export default function YouTubeProjectWorkspace({
               <button
                 type="button"
                 className="pw-analytics-button"
-                disabled={busy || !selectedChannel}
+                disabled={busy || !bindableChannel}
                 onClick={() =>
-                  selectedChannel &&
+                  bindableChannel &&
                   void runChannelAction({
                     action: 'bind',
                     project,
-                    channelRecordId: selectedChannel.id,
+                    channelRecordId: bindableChannel.id,
                   })
                 }
               >

@@ -178,7 +178,18 @@ has `GOOGLE_API_KEY` and `YOUTUBE_API_KEY`, but the Production target has no
 `GOOGLE_CLIENT_ID` and no `GOOGLE_CLIENT_SECRET`. Without those two names the
 multi-channel connect route correctly returns `google_oauth_not_configured`
 and the UI disables the connect button instead of pretending the integration
-works.
+works. This attempt could not call the Vercel management API (the execution
+rules forbid it); the Vercel target/name audit above is the owner-supplied
+production finding, and the app now surfaces the same names read-only through
+`config.missingEnv` without any values.
+
+These are the only OAuth client variables the server reads; there is no
+`GOOGLE_OAUTH_CLIENT_ID`-style alias and no application-managed fallback. A
+Google provider configured inside Supabase Auth is not available to this route
+(it cannot be read or used server-side), so it cannot be reused safely. The
+Google Cloud OAuth 2.0 Web client for this project will be usable only after
+the owner supplies its id and secret to Vercel and registers the redirect URI
+below. This is an owner-interactive blocker; no code change can resolve it.
 
 Owner action required (interactive; do not paste secrets into a task, chat or
 commit):
@@ -301,10 +312,12 @@ cookies or OAuth state.
   bindings, shared channel across two projects, refresh-token retention,
   owner isolation and disconnect isolation.
 - `lib/youtube/__tests__/multichannelApi.test.ts` — several channels on one
-  Google account across pages, including Brand Accounts.
+  Google account across pages, including Brand Accounts; bounded truncation,
+  zero-channel response and a transient 5xx retry.
 - `lib/youtube/__tests__/multichannelChannels.test.ts` — owner isolation,
   refresh rotation, retry after transient error, zero-channel connection
-  refresh, refresh-token retention, reauthorization and revoke failure.
+  refresh, refresh-token retention, reauthorization, revoke failure and the
+  `canEdit` projection (force-ssl yes, youtube.upload no).
 - `app/api/admin/youtube/channels/connect/__tests__/route.test.ts` — owner-only
   connect, signed state cookie, least-privilege scopes, migration gate.
 - `app/api/admin/youtube/channels/__tests__/route.test.ts` — owner-only API,
@@ -314,8 +327,9 @@ cookies or OAuth state.
   impressions without zeros, cache/fresh behaviour, rebound-channel cache
   isolation, unbound project.
 - `lib/youtube/__tests__/channelsCallback.test.ts` — signed state/nonce,
-  scope validation (including broader-scope aliases), identity failure and
-  discovery failure diagnostics without token leakage.
+  scope validation (including broader-scope aliases and an RFC 6749 omitted
+  `scope`), identity failure and discovery failure diagnostics without token
+  leakage.
 - `lib/analytics/website/__tests__/tokenCrypto.test.ts` — key rotation and
   legacy token compatibility without exposing plaintext.
 - `lib/youtube/__tests__/videoCatalog.test.ts` — page tokens and snippet
@@ -330,7 +344,10 @@ cookies or OAuth state.
   state, reconnect only for the failing account, explicit disconnect
   confirmation, disconnect isolation, reconnect when no refresh token is
   stored, project switching from `payload.active`, explicit unbound state,
-  stale-response protection and the missing-OAuth-env blocker.
+  channel list filtered by the selected Google account, per-connection refresh
+  error display, zero-channel honest state, in-place rebind reloading
+  analytics/catalog, stale analytics and status response protection, and the
+  missing-OAuth-env blocker.
 - `scripts/youtube/verify-multichannel-production.mjs --self-test` — schema and
   state evaluators, email masking and the three-project mapping, with no
   database and no secrets.

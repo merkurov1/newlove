@@ -19,6 +19,7 @@ import {
 } from '@/lib/youtube/channels';
 import {
   YOUTUBE_ANALYTICS_READONLY_SCOPE,
+  YOUTUBE_CHANNEL_CONNECTION_SCOPES,
   YOUTUBE_FORCE_SSL_SCOPE,
   YOUTUBE_READONLY_SCOPE,
   missingYouTubeScopes,
@@ -125,8 +126,13 @@ export async function handleYouTubeChannelsCallback(request: Request) {
     );
   }
 
+  // RFC 6749 §5.1 makes `scope` optional when Google granted exactly the
+  // scopes that were requested. Fall back to the requested list only in that
+  // case; a partial or broader grant always carries an explicit `scope`.
   const grantedScopes = (tokens.scope || '').split(' ').filter(Boolean);
-  const missingScopes = missingYouTubeScopes(grantedScopes, REQUIRED_SCOPES);
+  const effectiveScopes =
+    grantedScopes.length > 0 ? grantedScopes : [...YOUTUBE_CHANNEL_CONNECTION_SCOPES];
+  const missingScopes = missingYouTubeScopes(effectiveScopes, REQUIRED_SCOPES);
 
   if (missingScopes.length > 0) {
     return redirect(
@@ -179,7 +185,7 @@ export async function handleYouTubeChannelsCallback(request: Request) {
       googleAccountEmail: identity.email || `${identity.subject}@google.invalid`,
       googleAccountId: identity.subject,
       googleAccountName: identity.name,
-      scopes: grantedScopes,
+      scopes: effectiveScopes,
       sealed,
     });
   } catch (saveError) {

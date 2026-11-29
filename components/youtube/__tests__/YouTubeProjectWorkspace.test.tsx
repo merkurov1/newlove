@@ -7,7 +7,7 @@ jest.mock('@/lib/auth/adminFetch', () => ({
   })),
 }));
 
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 
 import YouTubeProjectWorkspace from '../YouTubeProjectWorkspace';
@@ -580,6 +580,255 @@ describe('YouTube project switching uses the project binding', () => {
       expect(screen.getByLabelText('Google-аккаунт')).toHaveValue('connection-art');
     });
     expect(screen.getByLabelText('Канал')).toHaveValue('channel-art');
+  });
+
+  it('filters the channel list by the selected Google account and never keeps a stale channel', async () => {
+    const fetchMock = installMultiProjectFetch();
+
+    render(<YouTubeProjectWorkspace project="art-engine" />);
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('Google-аккаунт')).toHaveValue('connection-art');
+    });
+
+    const channelSelect = screen.getByLabelText('Канал');
+    const optionValues = () =>
+      within(channelSelect)
+        .getAllByRole('option')
+        .map((option) => option.getAttribute('value'));
+
+    // Only channels that belong to the project's active connection are offered.
+    expect(optionValues()).toEqual(['', 'channel-art']);
+
+    fireEvent.change(screen.getByLabelText('Google-аккаунт'), {
+      target: { value: 'connection-unframed' },
+    });
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('Google-аккаунт')).toHaveValue('connection-unframed');
+    });
+
+    // One Google account may own several channels; the other account's channel
+    // must disappear from the list.
+    expect(optionValues()).toEqual(['', 'channel-unframed', 'channel-heart']);
+
+    fireEvent.change(channelSelect, { target: { value: 'channel-heart' } });
+    expect(channelSelect).toHaveValue('channel-heart');
+
+    // Switching back restores the project's active binding, not the channel
+    // that was being inspected while the other account was selected.
+    fireEvent.change(screen.getByLabelText('Google-аккаунт'), {
+      target: { value: 'connection-art' },
+    });
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('Канал')).toHaveValue('channel-art');
+    });
+    expect(optionValues()).toEqual(['', 'channel-art']);
+
+    const calls = fetchMock.mock.calls as unknown as FetchCall[];
+    expect(
+      calls.some(([url]) => String(url) === '/api/admin/youtube/channels?project=art-engine')
+    ).toBe(true);
+  });
+
+  it('does not offer a bind action when an account has no discovered channels yet', async () => {
+    const payload = statusPayload('art-engine');
+    payload.connections = [
+      {
+        id: 'connection-empty',
+        googleAccountEmail: 'empty@example.com',
+        googleAccountName: 'Empty',
+        status: 'connected',
+        scopes: ['https://www.googleapis.com/auth/youtube.readonly'],
+        connectedAt: '2026-01-01T00:00:00.000Z',
+        lastErrorCode: null,
+        lastErrorMessage: null,
+        hasRefreshToken: true,
+      },
+    ];
+    payload.channels = [];
+
+    global.fetch = jest.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input), 'https://example.test');
+      if (url.pathname === '/api/admin/youtube/channels') {
+        return response(payload);
+      }
+      return response({ error: 'not_found' }, false, 404);
+    }) as unknown as typeof fetch;
+
+    render(<YouTubeProjectWorkspace project="art-engine" />);
+
+    expect(await screen.findByText('empty@example.com')).toBeInTheDocument();
+    expect(
+      screen.getByText(/Google пока не вернул каналы для подключённых аккаунтов/)
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Привязать канал к проекту' })
+    ).not.toBeInTheDocument();
+    // The connection is healthy; refresh is the explicit recovery action.
+    expect(screen.getByRole('button', { name: 'Обновить каналы' })).toBeEnabled();
+  });
+
+  it('attaches a refresh failure to the affected Google connection only', async () => {
+    const baseFetch = installMultiProjectFetch();
+    const fetchMock = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input), 'https://example.test');
+
+      if (url.pathname === '/api/admin/youtube/channels' && init?.method === 'POST') {
+        return response(
+          {
+            error: 'needs_reauthorization',
+            message: 'Google больше не принимает этот grant.',
+          },
+          false,
+          409
+        );
+      }
+
+      return baseFetch(input, init);
+    });
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    render(<YouTubeProjectWorkspace project="art-engine" />);
+
+    const refreshButtons = await screen.findAllByRole('button', { name: 'Обновить каналы' });
+    expect(refreshButtons).toHaveLength(2);
+    fireEvent.click(refreshButtons[1]);
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Google больше не принимает этот grant.');
+
+    const row = screen
+      .getAllByText('unframed@example.com')
+      .map((element) => element.closest('li'))
+      .find((element): element is HTMLLIElement => Boolean(element));
+
+    expect(row).toBeDefined();
+    expect(within(row as HTMLElement).getByRole('alert')).toHaveTextContent(
+      'Google больше не принимает этот grant.'
+    );
+
+    const calls = fetchMock.mock.calls as unknown as FetchCall[];
+    const refreshCall = calls.find(
+      ([url, init]) => String(url) === '/api/admin/youtube/channels' && init?.method === 'POST'
+    );
+    expect(JSON.parse(String(refreshCall?.[1]?.body))).toMatchObject({
+      action: 'refresh',
+      connectionId: 'connection-unframed',
+    });
+  });
+
+  it('reloads analytics and catalog after an in-place rebind to another channel', async () => {
+    let statusVersion = 0;
+    const analyticsCalls: string[] = [];
+    const catalogCalls: string[] = [];
+
+    global.fetch = jest.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input), 'https://example.test');
+
+      if (url.pathname === '/api/admin/youtube/channels') {
+        const payload = multiProjectPayload('art-engine');
+
+        if (statusVersion === 1) {
+          // A rebind updates the existing active binding row in place; the
+          // binding id stays the same while the channel changes.
+          payload.active = {
+            binding: { ...(MULTI_ACTIVE['art-engine'].binding as Record<string, unknown>) },
+            channel: MULTI_CHANNELS[2],
+            connection: MULTI_CONNECTIONS[1],
+          };
+        }
+
+        return response(payload);
+      }
+
+      if (url.pathname.endsWith('/analytics')) {
+        analyticsCalls.push(url.search);
+        return response({ report: { bound: false, reason: 'unbound in test' } });
+      }
+
+      if (url.pathname.endsWith('/videos')) {
+        catalogCalls.push(url.search);
+        return response({
+          page: {
+            channel: { id: 'UC_test', title: null, handle: null },
+            items: [],
+            nextPageToken: null,
+            pageToken: null,
+            totalResults: 0,
+          },
+        });
+      }
+
+      return response({ error: 'not_found' }, false, 404);
+    }) as unknown as typeof fetch;
+
+    render(<YouTubeProjectWorkspace project="art-engine" />);
+
+    await waitFor(() => expect(analyticsCalls).toHaveLength(1));
+    await waitFor(() => expect(catalogCalls).toHaveLength(1));
+    expect(screen.getByLabelText('Канал')).toHaveValue('channel-art');
+
+    statusVersion = 1;
+    fireEvent.click(screen.getByRole('button', { name: 'Обновить состояние' }));
+
+    await waitFor(() => expect(analyticsCalls).toHaveLength(2));
+    await waitFor(() => expect(catalogCalls).toHaveLength(2));
+    await waitFor(() => {
+      expect(screen.getByLabelText('Канал')).toHaveValue('channel-heart');
+    });
+  });
+
+  it('ignores an analytics response that belongs to the project viewed earlier', async () => {
+    let resolveArtAnalytics: ((value: Response) => void) | undefined;
+
+    global.fetch = jest.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input), 'https://example.test');
+
+      if (url.pathname === '/api/admin/youtube/channels') {
+        return response(multiProjectPayload(url.searchParams.get('project') || 'art-engine'));
+      }
+
+      if (url.pathname.endsWith('/analytics')) {
+        const project = url.searchParams.get('project');
+
+        if (project === 'art-engine') {
+          return new Promise<Response>((resolve) => {
+            resolveArtAnalytics = resolve;
+          });
+        }
+
+        return response({ report: { bound: false, reason: 'fresh project report' } });
+      }
+
+      if (url.pathname.endsWith('/videos')) {
+        return response({
+          page: {
+            channel: { id: 'UC_test', title: null, handle: null },
+            items: [],
+            nextPageToken: null,
+            pageToken: null,
+            totalResults: 0,
+          },
+        });
+      }
+
+      return response({ error: 'not_found' }, false, 404);
+    }) as unknown as typeof fetch;
+
+    const { rerender } = render(<YouTubeProjectWorkspace project="art-engine" />);
+    await waitFor(() => expect(resolveArtAnalytics).toBeDefined());
+
+    rerender(<YouTubeProjectWorkspace project="unframed" />);
+    expect(await screen.findByText('fresh project report')).toBeInTheDocument();
+
+    resolveArtAnalytics?.(response({ report: { bound: false, reason: 'stale project report' } }));
+
+    await waitFor(() => {
+      expect(screen.queryByText('stale project report')).not.toBeInTheDocument();
+    });
+    expect(screen.getByText('fresh project report')).toBeInTheDocument();
   });
 
   it('does not apply a stale status response after a fast project switch', async () => {
