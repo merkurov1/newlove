@@ -33,6 +33,11 @@ const groups = [
         label: 'Telegram Instant View',
         icon: '◫',
       },
+      {
+        href: '/admin/pierrot/editorial',
+        label: 'Telegram Editorial',
+        icon: '✎',
+      },
     ],
   },
   {

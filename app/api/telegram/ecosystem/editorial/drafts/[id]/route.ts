@@ -1,0 +1,138 @@
+import { NextResponse } from 'next/server';
+
+import { getServerSupabaseClient } from '@/lib/serverAuth';
+import { getNotificationOwnerId } from '@/lib/telegram/notifications';
+import {
+  authorizeEditorialRequest,
+  NO_STORE,
+} from '@/lib/telegram/ecosystem/editorial/access.server';
+import { reviewStoredDraft } from '@/lib/telegram/ecosystem/editorial/service.server';
+import { createEditorialStore } from '@/lib/telegram/ecosystem/editorial/store.server';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
+
+const ACTIONS = ['approve', 'edit', 'skip', 'delay'] as const;
+type DraftAction = (typeof ACTIONS)[number];
+
+const FAILURE_STATUS: Record<string, number> = {
+  not_owner: 403,
+  validation_failed: 422,
+  invalid_transition: 409,
+  empty_edit: 400,
+  no_change: 400,
+  invalid_delay: 400,
+  unknown_action: 400,
+};
+
+function isDraftAction(value: unknown): value is DraftAction {
+  return typeof value === 'string' && (ACTIONS as readonly string[]).includes(value);
+}
+
+function failure(error: string, status: number, extra: Record<string, unknown> = {}) {
+  return NextResponse.json(
+    {
+      ok: false,
+      error,
+      mode: 'review',
+      publicSend: false,
+      published: false,
+      ...extra,
+    },
+    { status, headers: NO_STORE }
+  );
+}
+
+/**
+ * POST — owner-only draft review. The body can choose one of the four Stage 2
+ * actions and supply text/reason/time; it can never choose an owner, recipient
+ * or channel. Approval records a decision and never publishes.
+ */
+export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  const auth = await authorizeEditorialRequest(req);
+  if (!auth.ok) return auth.response;
+
+  const ownerId = getNotificationOwnerId();
+
+  if (ownerId === null) {
+    return failure('Owner Telegram id is not configured', 503);
+  }
+
+  const { id } = await params;
+  const draftId = typeof id === 'string' ? id.trim() : '';
+
+  if (!draftId) return failure('draft id required', 400);
+
+  let body: Record<string, unknown>;
+
+  try {
+    body = (await req.json()) as Record<string, unknown>;
+  } catch {
+    return failure('JSON body required', 400);
+  }
+
+  const action = body.action;
+
+  if (!isDraftAction(action)) {
+    return failure('action must be approve, edit, skip or delay', 400);
+  }
+
+  const editedBody = typeof body.body === 'string' ? body.body : undefined;
+  const reason = typeof body.reason === 'string' ? body.reason.slice(0, 500) : undefined;
+  const delayedUntil = typeof body.delayedUntil === 'string' ? body.delayedUntil : undefined;
+
+  if (action === 'edit') {
+    if (!editedBody || !editedBody.trim()) return failure('edited body required', 400);
+    if (editedBody.length > 12_000) return failure('edited body is too long', 400);
+  }
+
+  if (delayedUntil && !Number.isFinite(Date.parse(delayedUntil))) {
+    return failure('delayedUntil must be an ISO date', 400);
+  }
+
+  try {
+    const store = createEditorialStore(getServerSupabaseClient({ useServiceRole: true }));
+    const result = await reviewStoredDraft(store, {
+      draftId,
+      action,
+      ownerId,
+      actorUserId: ownerId,
+      editedBody,
+      reason,
+      delayedUntil,
+    });
+
+    if (!result) return failure('Draft not found', 404);
+
+    if (!result.ok) {
+      return failure(result.code ?? 'review_failed', FAILURE_STATUS[result.code ?? ''] ?? 400, {
+        code: result.code,
+        draft: result.draft,
+        violations: result.draft?.validation.violations ?? [],
+        journal: result.journal,
+      });
+    }
+
+    return NextResponse.json(
+      {
+        ok: true,
+        mode: 'review',
+        sent: false,
+        publicSend: false,
+        published: false,
+        action,
+        draft: result.draft,
+        journal: result.journal,
+      },
+      { status: 200, headers: NO_STORE }
+    );
+  } catch (error) {
+    console.error(
+      'Telegram editorial draft action failed:',
+      error instanceof Error ? error.message : 'unknown error'
+    );
+
+    return failure('editorial storage unavailable', 503);
+  }
+}

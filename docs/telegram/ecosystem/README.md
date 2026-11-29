@@ -75,15 +75,16 @@ to prove that a surface exists and who posts to it.
 
 ## Documents
 
-| Document                                                                         | Contents                                                                       |
-| -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| [01-technical-map.md](./01-technical-map.md)                                     | Bots, tokens, endpoints, handlers, permissions, data model, context isolation. |
-| [02-metrics-inventory.md](./02-metrics-inventory.md)                             | Every usable metric: source, meaning, period, grain, limits and dedupe.        |
-| [03-main-channel-editorial-design.md](./03-main-channel-editorial-design.md)     | Positioning, formats, authorship, frequency, selection, safeguards.            |
-| [04-pierrot-group-and-channel-modes.md](./04-pierrot-group-and-channel-modes.md) | Group behaviour, silence/initiative rules, privacy, channel voice.             |
-| [05-implementation-plan.md](./05-implementation-plan.md)                         | Staged plan, proposed schema/env, test plan, rollback, owner decisions.        |
-| [06-stage-1-implementation.md](./06-stage-1-implementation.md)                   | Stage 1 read-only metrics, registry and owner digest evidence.                 |
-| [07-stage-2-implementation.md](./07-stage-2-implementation.md)                   | Stage 2 review-only drafts, owner workflow, validation and migration.          |
+| Document                                                                         | Contents                                                                                    |
+| -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| [01-technical-map.md](./01-technical-map.md)                                     | Bots, tokens, endpoints, handlers, permissions, data model, context isolation.              |
+| [02-metrics-inventory.md](./02-metrics-inventory.md)                             | Every usable metric: source, meaning, period, grain, limits and dedupe.                     |
+| [03-main-channel-editorial-design.md](./03-main-channel-editorial-design.md)     | Positioning, formats, authorship, frequency, selection, safeguards.                         |
+| [04-pierrot-group-and-channel-modes.md](./04-pierrot-group-and-channel-modes.md) | Group behaviour, silence/initiative rules, privacy, channel voice.                          |
+| [05-implementation-plan.md](./05-implementation-plan.md)                         | Staged plan, proposed schema/env, test plan, rollback, owner decisions.                     |
+| [06-stage-1-implementation.md](./06-stage-1-implementation.md)                   | Stage 1 read-only metrics, registry and owner digest evidence.                              |
+| [07-stage-2-implementation.md](./07-stage-2-implementation.md)                   | Stage 2 review-only drafts, owner workflow, validation and migration.                       |
+| [08-stage-2-owner-workspace.md](./08-stage-2-owner-workspace.md)                 | Owner-only Telegram Editorial page, run safety, draft actions and unverified prerequisites. |
 
 ## Confirmed facts vs assumptions
 

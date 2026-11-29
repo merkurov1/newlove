@@ -197,6 +197,9 @@ export default async function DashPage({
             <Link className="pw-dash-infra-link" href="/admin/pierrot/ai-costs">
               AI telemetry и стоимость вызовов →
             </Link>
+            <Link className="pw-dash-infra-link" href="/admin/pierrot/editorial">
+              Telegram Editorial · черновики и проверка →
+            </Link>
           </div>
         </header>
 

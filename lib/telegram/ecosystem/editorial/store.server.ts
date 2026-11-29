@@ -18,6 +18,9 @@ import {
   type EditorialDraft,
   type EditorialEvent,
   type EditorialJournalEntry,
+  type EditorialRunLock,
+  type EditorialRunRecord,
+  type EditorialRunSources,
   type EditorialSettings,
   type EditorialValidationSummary,
   type ManualCoveredEvent,
@@ -30,6 +33,8 @@ const DRAFTS_TABLE = 'telegram_editorial_drafts';
 const JOURNAL_TABLE = 'telegram_editorial_journal';
 const COVERED_TABLE = 'telegram_editorial_manual_covered';
 const SETTINGS_TABLE = 'telegram_editorial_settings';
+const RUN_LOCK_KEY = 'run_lock';
+const LAST_RUN_KEY = 'last_run';
 
 type Row = Record<string, unknown>;
 
@@ -228,8 +233,80 @@ function settingEnabled(value: unknown): boolean {
   return false;
 }
 
+function runSources(value: unknown): EditorialRunSources {
+  const source = value && typeof value === 'object' ? (value as Row) : {};
+
+  return {
+    flow: source.flow === true,
+    journal: source.journal === true,
+    temple: source.temple === true,
+  };
+}
+
+function runLockFromValue(value: unknown): EditorialRunLock | null {
+  if (!value || typeof value !== 'object') return null;
+
+  const row = value as Row;
+  const token = text(row.token);
+  const startedAt = text(row.startedAt);
+
+  if (!token || !startedAt) return null;
+
+  return { token, startedAt };
+}
+
+function runRecordFromValue(value: unknown): EditorialRunRecord | null {
+  if (!value || typeof value !== 'object') return null;
+
+  const row = value as Row;
+  const id = text(row.id);
+  const status =
+    row.status === 'failed' ? 'failed' : row.status === 'completed' ? 'completed' : null;
+  const startedAt = text(row.startedAt);
+  const finishedAt = text(row.finishedAt);
+
+  if (!id || !status || !startedAt || !finishedAt) return null;
+
+  return {
+    id,
+    status,
+    startedAt,
+    finishedAt,
+    actorTelegramId: safeNumber(row.actorTelegramId),
+    sources: runSources(row.sources),
+    draftCount: safeNumber(row.draftCount) ?? 0,
+    blockedCount: safeNumber(row.blockedCount) ?? 0,
+    skippedCount: safeNumber(row.skippedCount) ?? 0,
+    delivered: safeNumber(row.delivered) ?? 0,
+    failures: safeNumber(row.failures) ?? 0,
+    error: nullableText(row.error),
+    mode: 'review',
+    publicSend: false,
+    published: false,
+  };
+}
+
+function isUniqueViolation(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+
+  const row = error as { code?: unknown; message?: unknown };
+  const code = text(row.code);
+
+  return code === '23505' || /duplicate key|already exists/i.test(text(row.message));
+}
+
 function storageError(context: string, error: unknown): EditorialStorageError {
-  const message = error instanceof Error ? error.message : String(error ?? 'unknown error');
+  let message = 'unknown error';
+
+  if (error instanceof Error) {
+    message = error.message;
+  } else if (error && typeof error === 'object') {
+    const row = error as { message?: unknown };
+    if (typeof row.message === 'string' && row.message.trim()) message = row.message;
+  } else if (typeof error === 'string' && error.trim()) {
+    message = error;
+  }
+
   return new EditorialStorageError(`${context}: ${message}`);
 }
 
@@ -370,6 +447,18 @@ export function createEditorialStore(supabase: SupabaseClient): EditorialReposit
       return (data ?? []).map((row) => journalFromRow(row as Row));
     },
 
+    async listRecentJournal(limit) {
+      const { data, error } = await supabase
+        .from(JOURNAL_TABLE)
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(Math.max(0, limit));
+
+      if (error) throw storageError('Could not read editorial journal', error);
+
+      return (data ?? []).map((row) => journalFromRow(row as Row));
+    },
+
     async listManualCovered(channelKey) {
       let query = supabase.from(COVERED_TABLE).select('*').order('covered_at', {
         ascending: false,
@@ -428,6 +517,97 @@ export function createEditorialStore(supabase: SupabaseClient): EditorialReposit
         .upsert({ key, value, updated_at: new Date().toISOString() }, { onConflict: 'key' });
 
       if (error) throw storageError('Could not update editorial setting', error);
+    },
+
+    /**
+     * A durable, cross-instance lease built from the existing settings table.
+     * The conditional UPDATE is atomic in Postgres (READ COMMITTED re-checks
+     * the predicate after a concurrent writer), and the INSERT conflict is the
+     * tie-breaker when the row does not exist yet. No new migration is needed.
+     */
+    async tryAcquireRunLock(input) {
+      const nowMs = Date.parse(input.now);
+      const cutoff = new Date(
+        (Number.isFinite(nowMs) ? nowMs : Date.now()) - Math.max(30, input.ttlSeconds) * 1000
+      ).toISOString();
+
+      const { data, error } = await supabase
+        .from(SETTINGS_TABLE)
+        .update({
+          value: { token: input.token, startedAt: input.now },
+          updated_at: input.now,
+        })
+        .eq('key', RUN_LOCK_KEY)
+        .lt('updated_at', cutoff)
+        .select('key');
+
+      if (error) throw storageError('Could not acquire editorial run lock', error);
+      if (Array.isArray(data) && data.length > 0) return true;
+
+      const { error: insertError } = await supabase.from(SETTINGS_TABLE).insert({
+        key: RUN_LOCK_KEY,
+        value: { token: input.token, startedAt: input.now },
+        updated_at: input.now,
+      });
+
+      if (!insertError) return true;
+      if (isUniqueViolation(insertError)) return false;
+
+      throw storageError('Could not acquire editorial run lock', insertError);
+    },
+
+    async releaseRunLock(token) {
+      // The token is unique per run, so an expired lock that was already
+      // reclaimed by another instance is never deleted by the old holder.
+      const { error } = await supabase
+        .from(SETTINGS_TABLE)
+        .delete()
+        .eq('key', RUN_LOCK_KEY)
+        .contains('value', { token });
+
+      if (error) throw storageError('Could not release editorial run lock', error);
+    },
+
+    async getRunLock() {
+      const { data, error } = await supabase
+        .from(SETTINGS_TABLE)
+        .select('value')
+        .eq('key', RUN_LOCK_KEY)
+        .maybeSingle();
+
+      if (error) throw storageError('Could not read editorial run lock', error);
+
+      return data ? runLockFromValue((data as Row).value) : null;
+    },
+
+    async getLastRun() {
+      const { data, error } = await supabase
+        .from(SETTINGS_TABLE)
+        .select('value')
+        .eq('key', LAST_RUN_KEY)
+        .maybeSingle();
+
+      if (error) throw storageError('Could not read editorial last run', error);
+
+      return data ? runRecordFromValue((data as Row).value) : null;
+    },
+
+    async setLastRun(record) {
+      const { error } = await supabase.from(SETTINGS_TABLE).upsert(
+        {
+          key: LAST_RUN_KEY,
+          value: {
+            ...record,
+            mode: 'review',
+            publicSend: false,
+            published: false,
+          },
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'key' }
+      );
+
+      if (error) throw storageError('Could not write editorial last run', error);
     },
   };
 }

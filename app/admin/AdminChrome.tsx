@@ -10,12 +10,13 @@ const WORKSPACE_PATHS = new Set([
   '/admin/pierrot/dash',
   '/admin/pierrot/dev',
   '/admin/pierrot/infrastructure',
+  '/admin/pierrot/editorial',
 ]);
 
 function isOwnerWorkspace(pathname: string): boolean {
   if (WORKSPACE_PATHS.has(pathname)) return true;
 
-  return ['/brain', '/flow', '/dash', '/dev', '/infrastructure'].some((suffix) =>
+  return ['/brain', '/flow', '/dash', '/dev', '/infrastructure', '/editorial'].some((suffix) =>
     pathname.startsWith(`/admin/pierrot${suffix}/`)
   );
 }
