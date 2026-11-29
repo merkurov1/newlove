@@ -94,14 +94,15 @@ describe('six-format deterministic composer', () => {
     expect(body).not.toMatch(/\bя\s*[,—–-]?\s*Антон\b/u);
   });
 
-  it('uses Journal facts without treating them as Anton first person', () => {
+  it('keeps the Pierrot voice when a Journal event is present', () => {
     const body = composeDraft({
       format: 'daily_summary',
       events: [normalized(JOURNAL), normalized(FLOW_ONE)],
       now: NOW,
     }).body;
 
-    expect(body).toContain('Journal');
+    expect(body).toContain('Комментарий Пьеро');
+    expect(body).toContain('— Пьеро');
     expect(body).not.toContain('— Антон');
   });
 

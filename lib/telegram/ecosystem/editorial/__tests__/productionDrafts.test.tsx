@@ -354,14 +354,13 @@ function composedDailySummary() {
 }
 
 describe('production Daily Summary draft a04b3d26…', () => {
-  it('prints the agreed metrics line and the exact UTC-day range', () => {
+  it('prints the agreed metrics line without lifetime or ritual values', () => {
     const { composed } = composedDailySummary();
 
     expect(composed.body).toContain(
       'Храм сегодня: 3 искры · 2 устойчивые идентичности · 5 сессий.'
     );
     expect(composed.body).not.toContain('5 устойчивых идентичностей');
-    expect(composed.body).toContain('Период: 2026-11-29 — 2026-11-30 UTC.');
     expect(composed.body).not.toContain('124');
     expect(composed.body).not.toContain('18 вернувшихся');
     expect(composed.body).not.toContain('CALM');
@@ -427,13 +426,14 @@ describe('production Daily Summary draft a04b3d26…', () => {
     expect(body).not.toContain('Храм сегодня:');
   });
 
-  it('keeps the dedicated Daily Summary structure separate from Flow Selection', () => {
+  it('keeps the dedicated evening digest structure separate from Flow Selection', () => {
     const { composed } = composedDailySummary();
 
-    expect(composed.body.startsWith('Пьеро · сводка дня')).toBe(true);
-    expect(composed.body).toContain('Контекст:');
-    expect(composed.body).toContain('Наблюдение:');
-    expect(composed.body).toContain('Источники:');
+    expect(composed.body.startsWith('Вечерний Перо')).toBe(true);
+    expect(composed.body).toContain('Ежедневные хроники');
+    expect(composed.body).toContain('## Комментарий Пьеро');
+    expect(composed.body).toContain('## Сегодня в Flow');
+    expect(composed.body).toContain('## Храм');
     expect(composed.body).toContain('— Пьеро');
     expect(composed.body).not.toContain('Пьеро · выбор из Flow');
   });

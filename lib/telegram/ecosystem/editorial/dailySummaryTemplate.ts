@@ -6,10 +6,12 @@
  * decision whether a block has any eligible content are never moved here.
  *
  * A missing, unreachable or invalid database configuration resolves to the
- * built-in default below. That default reproduces the exact body the composer
- * produced before the template became configurable, so the current issue format
- * does not change by itself.
+ * built-in default below. The legacy block schema stays valid for already-stored
+ * configs, while the composer renders the approved «Вечерний Перо» layout from
+ * the optional `eveningDigest` object (or its built-in defaults when absent).
  */
+
+import { normalizeEveningDigestTemplate, type EveningDigestTemplate } from './eveningDigest';
 
 export const DAILY_SUMMARY_TEMPLATE_FORMAT = 'daily_summary';
 export const DAILY_SUMMARY_TEMPLATE_SCHEMA_VERSION = 1;
@@ -126,6 +128,11 @@ export type DailySummaryTemplate = {
   format: 'daily_summary';
   fallbackTitles: DailySummaryFallbackTitles;
   blocks: DailySummaryTemplateBlock[];
+  /**
+   * Optional copy/settings for the approved «Вечерний Перо» layout. Absent in
+   * already-stored v1 configs, which then use the built-in evening defaults.
+   */
+  eveningDigest?: EveningDigestTemplate;
 };
 
 export const DEFAULT_DAILY_SUMMARY_TEMPLATE: DailySummaryTemplate = {
@@ -674,11 +681,24 @@ export function normalizeDailySummaryTemplate(input: unknown): DailySummaryTempl
     issues.push('blocks must contain at least one supported block.');
   }
 
+  let eveningDigest: EveningDigestTemplate | undefined;
+
+  if (input.eveningDigest !== undefined) {
+    const evening = normalizeEveningDigestTemplate(input.eveningDigest);
+
+    if (evening.ok) {
+      eveningDigest = evening.template;
+    } else {
+      issues.push(...evening.issues.map((issue) => `eveningDigest: ${issue}`));
+    }
+  }
+
   const template: DailySummaryTemplate = {
     schemaVersion: DAILY_SUMMARY_TEMPLATE_SCHEMA_VERSION,
     format: DAILY_SUMMARY_TEMPLATE_FORMAT,
     fallbackTitles: sanitizeFallbackTitles(input.fallbackTitles, issues),
     blocks: parsed.length > 0 ? parsed : cloneDefaultTemplate().blocks,
+    ...(eveningDigest ? { eveningDigest } : {}),
   };
 
   if (issues.length > 0) {

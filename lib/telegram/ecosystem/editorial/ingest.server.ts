@@ -15,8 +15,9 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { assertServerOnly } from '@/lib/serverOnly';
 import { loadDailySummaryInputs } from '@/lib/telegram/ecosystem/loader.server';
 import { utcDayWindow } from '@/lib/telegram/ecosystem/metrics/windows';
+import { safeTelegramHref } from './presentation';
 import { buildTempleDailySnapshot, templeDailyEventPayload } from './templeDaily';
-import { EDITORIAL_CHANNEL_KEY, type EditorialEventInput } from './types';
+import { EDITORIAL_CHANNEL_KEY, type EditorialEventInput, type EditorialMedia } from './types';
 
 assertServerOnly('lib/telegram/ecosystem/editorial/ingest.server');
 
@@ -86,6 +87,85 @@ function itemIsMilestone(row: ItemRow): boolean {
   );
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function mediaUrl(entry: unknown): string | null {
+  if (typeof entry === 'string') return safeTelegramHref(entry);
+  if (!isRecord(entry)) return null;
+  if (entry.generated === true || entry.synthetic === true || entry.placeholder === true) {
+    return null;
+  }
+
+  const kind = typeof entry.kind === 'string' ? entry.kind.toLowerCase() : '';
+
+  if (kind && !['photo', 'image', 'picture', 'фото', 'изображение'].includes(kind)) {
+    return null;
+  }
+
+  return safeTelegramHref(
+    entry.url ?? entry.public_url ?? entry.publicUrl ?? entry.image_url ?? entry.imageUrl
+  );
+}
+
+function mediaAlt(entry: unknown): string | null {
+  if (!isRecord(entry)) return null;
+
+  for (const key of ['alt', 'alt_text', 'altText', 'caption', 'description']) {
+    const value = entry[key];
+
+    if (typeof value === 'string' && value.trim()) return value.trim();
+  }
+
+  return null;
+}
+
+/**
+ * Only media attached to the published Flow item is copied into the editorial
+ * payload. Generated OG cards, link-preview images and video thumbnails are not
+ * original media and are deliberately excluded.
+ */
+export function originalFlowMedia(metadata: unknown): EditorialMedia[] {
+  if (!isRecord(metadata)) return [];
+
+  const media: EditorialMedia[] = [];
+
+  for (const key of ['media', 'images', 'photos', 'attachments']) {
+    const value = metadata[key];
+
+    if (!Array.isArray(value)) continue;
+
+    for (const entry of value) {
+      const url = mediaUrl(entry);
+
+      if (!url) continue;
+
+      const alt = mediaAlt(entry);
+      media.push({ kind: 'photo', url, ...(alt ? { alt } : {}) });
+    }
+  }
+
+  for (const key of ['image', 'image_url', 'imageUrl', 'photo', 'photo_url', 'photoUrl']) {
+    const entry = metadata[key];
+    const url = mediaUrl(entry);
+
+    if (!url) continue;
+
+    const alt = mediaAlt(entry);
+    media.push({ kind: 'photo', url, ...(alt ? { alt } : {}) });
+  }
+
+  const seen = new Set<string>();
+
+  return media.filter((entry) => {
+    if (seen.has(entry.url)) return false;
+
+    seen.add(entry.url);
+    return true;
+  });
+}
+
 async function loadFlowEvents(
   supabase: SupabaseClient,
   since: string
@@ -108,6 +188,7 @@ async function loadFlowEvents(
         const title = cleanText(row.title, 180);
         const summary = cleanText(row.body_md, 320);
         const url = flowUrl(row);
+        const media = originalFlowMedia(row.metadata);
 
         return {
           channelKey: EDITORIAL_CHANNEL_KEY,
@@ -123,6 +204,7 @@ async function loadFlowEvents(
             lang: row.lang ?? 'ru',
             ...(url ? { url } : {}),
             ...(summary ? { summary } : {}),
+            ...(media.length > 0 ? { media } : {}),
             own: isOwnFlowItem(row),
             neverPublished: true,
             milestone: itemIsMilestone(row),

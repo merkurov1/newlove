@@ -111,7 +111,7 @@ describe('editorial preview and publication flow', () => {
 
     expect(preview.contentHash).toBe(editorialContentHash(draft));
     expect(preview.draft.previewHash).toBe(preview.contentHash);
-    expect(preview.draft.previewParts?.join('\n')).toContain('Пьеро · сводка дня');
+    expect(preview.draft.previewParts?.join('\n')).toContain('Вечерний Перо');
     expect(preview.draft.previewParts?.join('\n')).not.toContain('Черновик на проверку');
     expect(calls).toHaveLength(1);
     expect(calls[0].target).toBe(OWNER);
@@ -455,5 +455,49 @@ describe('editorial preview and publication flow', () => {
   it('keeps the content hash independent from the rendered preview hash', () => {
     const draft = approvedDraft();
     expect(editorialContentHash(draft)).toBe(hashFingerprint(`${draft.body}\n\n`));
+  });
+
+  it('publishes exactly the previewed content and hero media', async () => {
+    const media = [
+      {
+        kind: 'photo' as const,
+        url: 'https://cdn.merkurov.love/flow/original-photo.jpg',
+        alt: 'Оригинальный кадр из Flow',
+      },
+    ];
+    const draft = approvedDraft({ media });
+    const repository = await storeWith(draft);
+    const { sender, calls } = recordingSender();
+
+    const preview = await deliverApprovedPreviewToOwner(repository, draft, {
+      ownerId: OWNER,
+      now: NOW,
+      sender,
+    });
+    if (!preview.ok) throw new Error('expected preview');
+
+    expect(preview.draft.media).toEqual(media);
+    expect(preview.contentHash).toBe(editorialContentHash({ ...draft, media }));
+
+    const previewOperations = calls.map((call) => call.operation);
+    calls.splice(0);
+
+    const result = await publishEditorialDraft(repository, {
+      draftId: draft.id,
+      ownerId: OWNER,
+      actorUserId: OWNER,
+      registry: registry(),
+      now: NOW,
+      sender,
+    });
+    if (!result.ok) throw new Error(`expected publish: ${result.code}`);
+
+    expect(calls.map((call) => call.operation)).toEqual(previewOperations);
+    expect(calls[0].operation).toMatchObject({
+      kind: 'photo',
+      url: media[0].url,
+    });
+    expect(result.publication.contentHash).toBe(preview.contentHash);
+    expect((await repository.getDraft(draft.id))?.media).toEqual(media);
   });
 });

@@ -205,7 +205,12 @@ export function draftFor(
   format: EditorialFormat,
   events: EditorialEventInput[] = allSourceEvents()
 ): EditorialDraft {
-  const body = composedBody(format, events);
+  const composed = composeDraft({
+    format,
+    events: events.map(normalized),
+    now: NOW,
+  });
+  const body = composed.body;
   const hash = hashFingerprint(body);
 
   return {
@@ -214,6 +219,7 @@ export function draftFor(
     format,
     status: 'draft',
     body,
+    ...(composed.media.length > 0 ? { media: composed.media } : {}),
     bodyHash: hash,
     fingerprint: hash,
     sourceKeys: events.map((event) => normalized(event).identityKey),

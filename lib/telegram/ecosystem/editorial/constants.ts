@@ -16,10 +16,19 @@ export const PIERROT_SIGNATURE = '— Пьеро';
 export const FLOW_SELECTION_MAX_LENGTH = 1200;
 
 export const FORMAT_LABELS: Record<EditorialFormat, string> = {
-  daily_summary: 'Пьеро · сводка дня',
+  daily_summary: 'Вечерний Перо',
   project_update: 'Пьеро · обновление проекта',
   flow_selection: 'Пьеро · выбор из Flow',
   temple_report: 'Пьеро · отчёт Храма',
   personal_activity: 'Пьеро · личная активность',
   pierrot_note: 'Пьеро · заметка',
+};
+
+/**
+ * Labels used by drafts stored before the «Вечерний Перо» redesign. They are
+ * still parsed and accepted so an already-reviewed draft keeps its meaning and
+ * can be displayed without a migration.
+ */
+export const LEGACY_FORMAT_LABELS: Partial<Record<EditorialFormat, string>> = {
+  daily_summary: 'Пьеро · сводка дня',
 };

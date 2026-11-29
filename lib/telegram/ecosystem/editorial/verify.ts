@@ -30,7 +30,7 @@ import {
   hashFingerprint,
 } from './fingerprint';
 import { FORMAT_LABELS, PIERROT_SIGNATURE } from './compose';
-import { FLOW_SELECTION_MAX_LENGTH } from './constants';
+import { FLOW_SELECTION_MAX_LENGTH, LEGACY_FORMAT_LABELS } from './constants';
 import { EDITORIAL_CHANNEL_KEY, draftConsumesSource } from './types';
 import type {
   EditorialEvent,
@@ -48,9 +48,10 @@ export type FormatLimit = {
 };
 
 export const FORMAT_LIMITS: Record<EditorialFormat, FormatLimit> = {
-  // The compact Temple line deliberately replaced per-ritual and lifetime
-  // blocks, so a valid Daily Summary can be shorter than the former 700 floor.
-  daily_summary: { min: 550, max: 1500, maxLinks: 3 },
+  // «Вечерний Перо» is a compact digest: title, subtitle, commentary, a short
+  // Flow list and one Temple line. It can legitimately be shorter than the old
+  // long-form 550 floor while still being a complete issue.
+  daily_summary: { min: 300, max: 1500, maxLinks: 4 },
   project_update: { min: 400, max: 1200, maxLinks: 3 },
   flow_selection: { min: 300, max: FLOW_SELECTION_MAX_LENGTH, maxLinks: 4 },
   temple_report: { min: 600, max: 1400, maxLinks: 3 },
@@ -288,8 +289,9 @@ function findFormatLabelViolation(
   format: EditorialFormat
 ): EditorialValidationViolation | null {
   const firstLine = body.split(/\r?\n/, 1)[0]?.trim() ?? '';
+  const legacyLabel = LEGACY_FORMAT_LABELS[format];
 
-  if (firstLine !== FORMAT_LABELS[format]) {
+  if (firstLine !== FORMAT_LABELS[format] && firstLine !== legacyLabel) {
     return {
       code: 'format_label_missing',
       message: `First line must be the ${format} label.`,

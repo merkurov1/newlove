@@ -136,6 +136,7 @@ function buildDraft(input: {
   channelKey: string;
   format: EditorialDraft['format'];
   body: string;
+  media?: EditorialDraft['media'];
   sourceKeys: string[];
   sourceEventIds: string[];
   topicKeys: string[];
@@ -161,6 +162,7 @@ function buildDraft(input: {
     reviewChatId: null,
     reviewMessageId: null,
     validation: input.validation,
+    ...(input.media && input.media.length > 0 ? { media: input.media } : {}),
     createdAt: input.now,
     updatedAt: input.now,
   };
@@ -314,6 +316,7 @@ export function runEditorialPipeline(input: EditorialPipelineInput): EditorialPi
           channelKey,
           format: format.format,
           body: composed.body,
+          media: composed.media,
           sourceKeys: composed.sourceKeys,
           sourceEventIds: composed.sourceEventIds,
           topicKeys: [

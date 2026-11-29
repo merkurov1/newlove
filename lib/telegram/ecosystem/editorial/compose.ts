@@ -12,24 +12,30 @@
  */
 
 import { FLOW_SELECTION_MAX_LENGTH, FORMAT_LABELS, PIERROT_SIGNATURE } from './constants';
-import {
-  DEFAULT_DAILY_SUMMARY_TEMPLATE,
-  type DailySummaryFallbackTitles,
-  type DailySummaryTemplate,
-  type DailySummaryTemplateBlock,
+import type {
+  DailySummaryFallbackTitles,
+  DailySummaryTemplate,
 } from './dailySummaryTemplate';
+import {
+  buildEveningDigest,
+  resolveEveningDigestTemplate,
+} from './eveningDigest';
 import {
   serializeEditorialContent,
   type EditorialBlock,
   type EditorialContent,
 } from './presentation';
 import {
-  buildTempleDailyBlocksFromPayload,
   buildTempleTodayBlocksFromPayload,
   isTempleDailyEvent,
   templeEventDay,
 } from './templeDaily';
-import { EDITORIAL_CHANNEL_KEY, type EditorialEvent, type EditorialFormat } from './types';
+import {
+  EDITORIAL_CHANNEL_KEY,
+  type EditorialEvent,
+  type EditorialFormat,
+  type EditorialMedia,
+} from './types';
 
 export { FORMAT_LABELS, PIERROT_SIGNATURE };
 
@@ -56,8 +62,14 @@ export type ComposedDraft = {
   format: EditorialFormat;
   body: string;
   content: EditorialContent;
+  media: EditorialMedia[];
   sourceKeys: string[];
   sourceEventIds: string[];
+};
+
+type ComposerOutput = {
+  content: EditorialContent;
+  media?: EditorialMedia[];
 };
 
 export type ComposeInput = {
@@ -149,13 +161,6 @@ function eventTitle(event: EditorialEvent, fallbacks?: DailySummaryFallbackTitle
   throw new ComposeError('Source payload has no usable headline.', 'missing_fact');
 }
 
-function eventSummary(event: EditorialEvent, fallbacks?: DailySummaryFallbackTitles): string {
-  return (
-    str(event.payload, ['summary', 'description', 'excerpt', 'detail', 'why']) ??
-    eventTitle(event, fallbacks)
-  );
-}
-
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
 }
@@ -234,10 +239,6 @@ function dailyTempleEvents(events: readonly EditorialEvent[]): EditorialEvent[] 
   return events.filter(isTempleDailyEvent);
 }
 
-function projectEvents(events: readonly EditorialEvent[]): EditorialEvent[] {
-  return events.filter((event) => event.source === 'owner' || event.source === 'journal');
-}
-
 function content(format: EditorialFormat, blocks: EditorialBlock[]): EditorialContent {
   return {
     format,
@@ -262,161 +263,33 @@ function material(
   };
 }
 
-function dailyBlock<T extends DailySummaryTemplateBlock['type']>(
-  template: DailySummaryTemplate,
-  type: T
-): Extract<DailySummaryTemplateBlock, { type: T }> | null {
-  return (
-    (template.blocks.find((block) => block.type === type) as
-      | Extract<DailySummaryTemplateBlock, { type: T }>
-      | undefined) ?? null
-  );
-}
-
-function applyTitleTemplate(titleTemplate: string, title: string): string {
-  return titleTemplate.split('{title}').join(title);
-}
-
-function composeDailySummary(input: ComposeInput): EditorialContent {
-  const events = [...input.events];
-
-  if (events.length === 0) {
+function composeDailySummary(input: ComposeInput): ComposerOutput {
+  if (input.events.length === 0) {
     throw new ComposeError('Daily Summary requires at least one event.', 'missing_fact');
   }
 
-  const template = input.dailySummaryTemplate ?? DEFAULT_DAILY_SUMMARY_TEMPLATE;
-  const fallbackTitles = template.fallbackTitles;
-  const headline = events[0];
-  const supporting = events.filter((event) => event.identityKey !== headline.identityKey);
-  const headlineUrl = eventUrl(headline);
-  const headlineIsLinkedFlow = headline.source === 'flow' && Boolean(headlineUrl);
-  const flowBlock = dailyBlock(template, 'flow');
-  const templeBlock = dailyBlock(template, 'temple');
-  const projectsBlock = dailyBlock(template, 'projects');
-  const flowLimit = flowBlock
-    ? headlineIsLinkedFlow
-      ? flowBlock.maxItemsWhenHeadlineLinked
-      : flowBlock.maxItems
-    : 0;
-  const flow = flowBlock?.enabled ? flowItems(supporting).slice(0, flowLimit) : [];
-  const currentDay = displayDate(input.now);
-  const dailyTemple = dailyTempleEvents(events).find(
-    (event) => templeEventDay(event) === currentDay
-  );
-  const templeBlocks =
-    templeBlock?.enabled && dailyTemple
-      ? buildTempleDailyBlocksFromPayload(dailyTemple.payload, {
-          heading: templeBlock.heading,
-          headingLevel: templeBlock.headingLevel,
-          paragraphPrefix: templeBlock.paragraphPrefix,
-          factSeparator: templeBlock.factSeparator,
-          sentenceEnd: templeBlock.sentenceEnd,
-        })
-      : [];
-  const projects = projectsBlock?.enabled
-    ? projectEvents(supporting).slice(0, projectsBlock.maxItems)
-    : [];
-  const totalFacts = flow.length + (templeBlocks.length > 0 ? 1 : 0) + projects.length;
-  const blocks: EditorialBlock[] = [];
+  const template = resolveEveningDigestTemplate(input.dailySummaryTemplate?.eveningDigest);
+  const digest = buildEveningDigest({
+    events: input.events,
+    now: input.now,
+    template,
+  });
+  const first = digest.blocks[0];
+  // The static content kicker is the approved title. Drop the identical block
+  // from the payload so the stored body carries it exactly once; a
+  // database-customised title is still rendered as its own heading.
+  const blocks =
+    first?.kind === 'heading' && first.text === FORMAT_LABELS.daily_summary
+      ? digest.blocks.slice(1)
+      : digest.blocks;
 
-  for (const block of template.blocks) {
-    if (!block.enabled) continue;
-
-    switch (block.type) {
-      case 'headline': {
-        const headlineTitle = eventTitle(headline, fallbackTitles);
-
-        blocks.push({
-          kind: 'heading',
-          level: block.level,
-          text:
-            block.linkFlowHeadline && headlineIsLinkedFlow
-              ? `[${headlineTitle}](${headlineUrl})`
-              : headlineTitle,
-        });
-        break;
-      }
-
-      case 'context':
-        blocks.push({
-          kind: 'paragraph',
-          text: `${block.prefix}${eventSummary(headline, fallbackTitles)}`,
-        });
-        break;
-
-      case 'flow':
-        if (flow.length === 0) break;
-
-        blocks.push({ kind: 'heading', level: block.headingLevel, text: block.heading });
-
-        for (const event of flow) {
-          const title = eventTitle(event, fallbackTitles);
-          const type = str(event.payload, ['type', 'kind']) ?? block.defaultType;
-          const summary = str(event.payload, ['summary', 'description', 'excerpt']) ?? '';
-          const url = eventUrl(event);
-          const detail = stripRepeatedTitle(summary, title);
-
-          blocks.push(material(applyTitleTemplate(block.titleTemplate, title), type, detail, url));
-        }
-        break;
-
-      case 'temple':
-        if (templeBlocks.length > 0) blocks.push(...templeBlocks);
-        break;
-
-      case 'projects': {
-        if (projects.length === 0) break;
-
-        blocks.push({ kind: 'heading', level: block.headingLevel, text: block.heading });
-
-        for (const event of projects) {
-          const title = eventTitle(event, fallbackTitles);
-          const summary = (str(event.payload, ['summary', 'detail', 'why']) ?? '').replace(
-            /[.!?]+$/u,
-            ''
-          );
-
-          blocks.push({
-            kind: 'bullets',
-            items: [
-              `${title}${summary ? `${block.summaryPrefix}${summary}` : ''}${block.sentenceEnd}`,
-            ],
-          });
-        }
-        break;
-      }
-
-      case 'observation':
-        blocks.push({
-          kind: 'quote',
-          text: `${block.prefix}${totalFacts > 1 ? block.multipleFacts : block.singleFact}`,
-        });
-        break;
-
-      case 'sources': {
-        const sources = uniqueStrings(events.map(sourceLabel));
-        // The current UTC-day Temple block owns the measurement window. Using
-        // its half-open `[00:00, next 00:00)` bounds keeps the printed period
-        // aligned with the metrics line instead of showing a single Flow
-        // timestamp as a fake range.
-        const periodSource =
-          templeBlocks.length > 0 && dailyTemple ? dailyTemple : headline;
-        const start = str(periodSource.payload, ['windowStart']) ?? periodSource.occurredAt;
-        const end = str(periodSource.payload, ['windowEnd']) ?? periodSource.occurredAt;
-
-        blocks.push({
-          kind: 'meta',
-          text: `${block.prefix}${sources.join(block.listSeparator)}${block.sourcesSuffix}${block.periodPrefix}${displayDate(start)}${block.periodSeparator}${displayDate(end)}${block.timezoneSuffix}`,
-        });
-        break;
-      }
-    }
-  }
-
-  return content('daily_summary', blocks);
+  return {
+    content: content('daily_summary', blocks),
+    media: digest.media,
+  };
 }
 
-function composeProjectUpdate(input: ComposeInput): EditorialContent {
+function composeProjectUpdate(input: ComposeInput): ComposerOutput {
   const event = input.events[0];
 
   if (!event) throw new ComposeError('Project Update requires an event.', 'missing_fact');
@@ -450,7 +323,7 @@ function composeProjectUpdate(input: ComposeInput): EditorialContent {
     text: `Источник: ${sourceLabel(event)}. Дата: ${displayDate(event.occurredAt)} UTC.`,
   });
 
-  return content('project_update', blocks);
+  return { content: content('project_update', blocks) };
 }
 
 type FlowSelectionItem = {
@@ -576,7 +449,7 @@ function longestFlowTitleIndex(items: readonly FlowSelectionItem[]): number {
   return index;
 }
 
-function composeFlowSelection(input: ComposeInput): EditorialContent {
+function composeFlowSelection(input: ComposeInput): ComposerOutput {
   const sourceItems = flowItems(input.events).slice(0, 4);
   const unique = uniqueStrings(sourceItems.map((event) => event.identityKey));
   const selected = unique
@@ -676,10 +549,10 @@ function composeFlowSelection(input: ComposeInput): EditorialContent {
     );
   }
 
-  return content('flow_selection', blocks);
+  return { content: content('flow_selection', blocks) };
 }
 
-function composeTempleReport(input: ComposeInput): EditorialContent {
+function composeTempleReport(input: ComposeInput): ComposerOutput {
   const event = templeEvents(input.events)[0];
 
   if (!event) throw new ComposeError('Temple Report requires a temple event.', 'missing_fact');
@@ -743,10 +616,10 @@ function composeTempleReport(input: ComposeInput): EditorialContent {
     text: 'Методика: псевдонимные идентичности, не «люди»; период — семь полных суток UTC; приватное содержание ритуалов не публикуется. Счётчики описывают действия и сессии, а не людей в канале.',
   });
 
-  return content('temple_report', blocks);
+  return { content: content('temple_report', blocks) };
 }
 
-function composePersonalActivity(input: ComposeInput): EditorialContent {
+function composePersonalActivity(input: ComposeInput): ComposerOutput {
   const event = input.events[0];
 
   if (!event) throw new ComposeError('Personal Activity requires an event.', 'missing_fact');
@@ -783,10 +656,10 @@ function composePersonalActivity(input: ComposeInput): EditorialContent {
   });
   blocks.push({ kind: 'meta', text: `Источник: ${sourceLabel(event)}.` });
 
-  return content('personal_activity', blocks);
+  return { content: content('personal_activity', blocks) };
 }
 
-function composePierrotNote(input: ComposeInput): EditorialContent {
+function composePierrotNote(input: ComposeInput): ComposerOutput {
   const event = input.events[0];
 
   if (!event) throw new ComposeError('Pierrot Note requires an event.', 'missing_fact');
@@ -815,10 +688,10 @@ function composePierrotNote(input: ComposeInput): EditorialContent {
     },
   ];
 
-  return content('pierrot_note', blocks);
+  return { content: content('pierrot_note', blocks) };
 }
 
-const COMPOSERS: Record<EditorialFormat, (input: ComposeInput) => EditorialContent> = {
+const COMPOSERS: Record<EditorialFormat, (input: ComposeInput) => ComposerOutput> = {
   daily_summary: composeDailySummary,
   project_update: composeProjectUpdate,
   flow_selection: composeFlowSelection,
@@ -829,14 +702,15 @@ const COMPOSERS: Record<EditorialFormat, (input: ComposeInput) => EditorialConte
 
 export function composeDraft(input: ComposeInput): ComposedDraft {
   const channelKey = input.channelKey ?? EDITORIAL_CHANNEL_KEY;
-  const content = COMPOSERS[input.format](input);
-  const body = serializeEditorialContent(content);
+  const output = COMPOSERS[input.format](input);
+  const body = serializeEditorialContent(output.content);
 
   return {
     channelKey,
     format: input.format,
     body,
-    content,
+    content: output.content,
+    media: output.media ?? [],
     sourceKeys: uniqueStrings(input.events.map((event) => event.identityKey)),
     sourceEventIds: input.events
       .map((event) => event.id)

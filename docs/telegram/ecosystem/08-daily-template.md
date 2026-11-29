@@ -24,6 +24,29 @@ The format label (`Пьеро · сводка дня`) and the Pierrot signature
 constants because the existing validation and duplicate fingerprint depend on
 them.
 
+### 1.1 «Вечерний Перо» layout
+
+The Daily Summary now renders the approved evening digest:
+
+1. title `Вечерний Перо`;
+2. subtitle `Ежедневные хроники`;
+3. `Комментарий Пьеро`;
+4. `Сегодня в Flow` with linked originals and no per-item commentary;
+5. `Храм` with the canonical daily metrics line;
+6. the Pierrot signature.
+
+The optional `eveningDigest` object in the same config owns the title,
+subtitle, section headings, limit of Flow items and fallback/unavailable copy.
+When it is absent (including every config stored before this layout), the
+built-in evening defaults apply. If it is present but invalid, the whole config
+falls back safely. The hero photo is not a template setting: the composer picks
+at most one original Flow photo and stores it on the draft, so preview and
+publication use the same media reference. No generated card, preview thumbnail
+or placeholder can be selected.
+
+The legacy `blocks` array remains in the schema so old configs still validate;
+it no longer drives the Daily Summary body.
+
 ## 2. Storage
 
 Migration: `migrations/2026-11-29_telegram_editorial_templates.sql`

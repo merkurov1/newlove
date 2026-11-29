@@ -6,7 +6,7 @@ import { buildEditorialReviewMessages } from '../reviewMessage';
 import { buildEditorialReviewBlocks, renderEditorialBlocksHtml } from '../presentation';
 import { resolveEditorialReviewHref } from '../reviewLinks.server';
 import { shouldEnableDigestInstantView } from '../digestLinks';
-import { draftFor, NOW } from '../testing/fixtures';
+import { draftFor } from '../testing/fixtures';
 import type { EditorialDraft } from '../types';
 import type { EditorialHrefContext } from '../presentation';
 
@@ -113,21 +113,23 @@ describe('daily digest Instant View rule', () => {
     expect(html).toContain(VIDEO_URL);
   });
 
-  it('keeps the canonical daily digest free of Instant View when it has no article item', () => {
+  it('wraps only the article Flow item in the evening digest', () => {
     const draft = draftFor('daily_summary');
     const html = buildEditorialReviewMessages(draft, {
       resolveHref: (url, entry) => resolveEditorialReviewHref(url, entry, ENV),
     }).join('\n');
 
-    expect(html).not.toContain('t.me/iv');
-    expect(html).toContain('https://www.merkurov.love/flow/doroga-k-hramu');
+    expect(html).toContain(IV_ARTICLE.replace(/&/gu, '&amp;'));
+    expect(html).toContain('https://www.merkurov.love/flow/foto-iz-masterskoy');
   });
 
   it('keeps the admin preview canonical even when a server hash exists', () => {
     const draft = draftFor('daily_summary');
     const preview = renderEditorialBlocksHtml(buildEditorialReviewBlocks(draft));
 
+    expect(preview).toContain('Вечерний Перо');
+    expect(preview).toContain('Ежедневные хроники');
     expect(preview).not.toContain('t.me/iv');
-    expect(preview).toContain(NOW.slice(0, 10));
+    expect(preview).toContain(ARTICLE_URL);
   });
 });

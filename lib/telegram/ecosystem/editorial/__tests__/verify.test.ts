@@ -110,7 +110,7 @@ describe('deterministic draft validation', () => {
     });
     const firstPerson = validateDraft({
       ...input,
-      body: input.body.replace('Контекст:', 'Я, Антон, пишу. Контекст:'),
+      body: input.body.replace('Ежедневные хроники', 'Я, Антон, пишу. Ежедневные хроники'),
     });
 
     expect(codes(signedAsAnton)).toContain('forbidden_anton_signature');
@@ -122,11 +122,11 @@ describe('deterministic draft validation', () => {
     const input = baseline();
     const privateContent = validateDraft({
       ...input,
-      body: input.body.replace('Контекст:', 'Текст из группы: Контекст:'),
+      body: input.body.replace('Ежедневные хроники', 'Текст из группы: Ежедневные хроники'),
     });
     const metricClaim = validateDraft({
       ...input,
-      body: input.body.replace('Контекст:', 'Охват канала вырос. Контекст:'),
+      body: input.body.replace('Ежедневные хроники', 'Охват канала вырос. Ежедневные хроники'),
     });
 
     expect(codes(privateContent)).toContain('forbidden_private_content');
@@ -135,10 +135,10 @@ describe('deterministic draft validation', () => {
 
   it('enforces length, label and signature', () => {
     const input = baseline();
-    const short = validateDraft({ ...input, body: 'Пьеро · сводка дня\n— Пьеро' });
+    const short = validateDraft({ ...input, body: 'Вечерний Перо\n— Пьеро' });
     const noLabel = validateDraft({
       ...input,
-      body: input.body.replace('Пьеро · сводка дня', 'Сводка'),
+      body: input.body.replace('Вечерний Перо', 'Сводка'),
     });
     const noSignature = validateDraft({
       ...input,
@@ -257,6 +257,6 @@ describe('deterministic draft validation', () => {
   });
 
   it('keeps the fixture draft valid for approval tests', () => {
-    expect(draftFor('daily_summary').body.length).toBeGreaterThan(700);
+    expect(draftFor('daily_summary').body.length).toBeGreaterThanOrEqual(300);
   });
 });

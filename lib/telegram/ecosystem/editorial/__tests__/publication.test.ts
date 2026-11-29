@@ -40,7 +40,7 @@ describe('editorial publication contract', () => {
     expect(blocks[0]).toMatchObject({ kind: 'heading', level: 1 });
     expect(plan.parts.join('\n')).not.toContain('Черновик на проверку');
     expect(plan.parts.join('\n')).not.toContain('review-only');
-    expect(plan.parts.join('\n')).toContain('Пьеро · сводка дня');
+    expect(plan.parts.join('\n')).toContain('Вечерний Перо');
     expect(plan.parts.join('\n')).toContain('— Пьеро');
   });
 
