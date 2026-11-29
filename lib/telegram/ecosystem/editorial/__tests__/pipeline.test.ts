@@ -6,6 +6,7 @@ import {
   NOW,
   PROJECT,
   TEMPLE,
+  TEMPLE_DAILY,
   allSourceEvents,
   normalized,
 } from '../testing/fixtures';
@@ -30,7 +31,7 @@ function ids() {
 }
 
 describe('review-only editorial pipeline', () => {
-  it('generates all six formats from source-grounded events', () => {
+  it('generates the five editorial drafts and no separate Temple draft', () => {
     const result = runEditorialPipeline({
       events: allSourceEvents(),
       now: NOW,
@@ -47,11 +48,32 @@ describe('review-only editorial pipeline', () => {
         'personal_activity',
         'pierrot_note',
         'project_update',
-        'temple_report',
       ].sort()
     );
+    expect(result.drafts.some((draft) => draft.format === 'temple_report')).toBe(false);
     expect(result.drafts.every((draft) => draft.mode === 'review')).toBe(true);
     expect(result.drafts.every((draft) => draft.status === 'draft')).toBe(true);
+  });
+
+  it('puts verified current-day Temple metrics into the Daily Summary only', () => {
+    const result = runEditorialPipeline({
+      events: [FLOW_ONE, TEMPLE_DAILY],
+      now: NOW,
+      settings: ENABLED,
+      createDraftId: ids(),
+    });
+    const daily = result.drafts.find((draft) => draft.format === 'daily_summary');
+
+    expect(daily?.body).toContain('Сегодня в Храме');
+    expect(daily?.body).toContain('За сегодня:');
+    expect(daily?.body).toContain('Всего за всё время:');
+    expect(result.drafts.some((draft) => draft.format === 'temple_report')).toBe(false);
+    expect(
+      result.skipped.some(
+        (entry) =>
+          entry.format === 'temple_report' && entry.reason === 'integrated_into_daily_summary'
+      )
+    ).toBe(true);
   });
 
   it('deduplicates repeated source events before composition', () => {
@@ -120,7 +142,7 @@ describe('review-only editorial pipeline', () => {
   });
 
   it('excludes owner-covered events and journals the covered outcome', () => {
-    const coveredEvent = normalized(TEMPLE);
+    const coveredEvent = normalized(TEMPLE_DAILY);
     const result = runEditorialPipeline({
       events: allSourceEvents(),
       now: NOW,
@@ -293,8 +315,8 @@ describe('review-only editorial pipeline', () => {
     const stored = await persistEditorialGeneration(repository, generated);
     const journal = await repository.listJournal();
 
-    expect(stored).toHaveLength(6);
-    expect(journal.filter((entry) => entry.action === 'draft_created')).toHaveLength(6);
+    expect(stored).toHaveLength(5);
+    expect(journal.filter((entry) => entry.action === 'draft_created')).toHaveLength(5);
 
     const target = stored.find((draft) => draft.format === 'daily_summary');
     if (!target) throw new Error('daily summary missing');

@@ -5,6 +5,7 @@ import {
   FLOW_TWO,
   PROJECT,
   TEMPLE,
+  TEMPLE_DAILY,
   allSourceEvents,
   normalized,
   NOW,
@@ -106,7 +107,7 @@ describe('deterministic selection and merge', () => {
     expect(scored[0].score.meetsThreshold).toBe(true);
   });
 
-  it('allows all six formats when each gate is satisfied', () => {
+  it('allows five formats and never creates a standalone Temple draft', () => {
     const selection = selectFormats({
       now: NOW,
       candidates: candidatesFor(),
@@ -125,9 +126,12 @@ describe('deterministic selection and merge', () => {
         'personal_activity',
         'pierrot_note',
         'project_update',
-        'temple_report',
       ].sort()
     );
+    expect(selection.find((entry) => entry.format === 'temple_report')).toMatchObject({
+      eligible: false,
+      reason: 'integrated_into_daily_summary',
+    });
   });
 
   it('applies daily, project, weekly and consecutive-day cadence', () => {
@@ -164,8 +168,26 @@ describe('deterministic selection and merge', () => {
 
     expect(reasons.daily_summary).toBe('cadence_already_drafted_today');
     expect(reasons.project_update).toBe('project_cadence_48h');
-    expect(reasons.temple_report).toBe('cadence_already_drafted_this_week');
+    expect(reasons.temple_report).toBe('integrated_into_daily_summary');
     expect(reasons.pierrot_note).toBe('consecutive_day_blocked');
+  });
+
+  it('always includes the current-day Temple block in the Daily Summary', () => {
+    const events = [FLOW_ONE, TEMPLE_DAILY].map(normalized);
+    const scored = scoreClusters(mergeRelatedEvents(events), {
+      now: NOW,
+      recentSourceKeys: [],
+      recentTopicKeys: [],
+    });
+    const selection = selectFormats({
+      now: NOW,
+      candidates: partitionCandidates(scored, []).candidates,
+      recentDrafts: [],
+    });
+    const daily = selection.find((entry) => entry.format === 'daily_summary');
+
+    expect(daily).toMatchObject({ eligible: true });
+    expect(daily?.eventKeys).toContain(normalized(TEMPLE_DAILY).identityKey);
   });
 
   it('avoids repeating the same headline topic the next day', () => {
@@ -185,6 +207,34 @@ describe('deterministic selection and merge', () => {
 
     expect(daily).toMatchObject({ eligible: true });
     expect(daily?.headlineKey).not.toBe(normalized(PROJECT).identityKey);
+  });
+
+  it('never carries a previous day Temple event into today’s Daily Summary', () => {
+    const previousDay = normalized({
+      ...TEMPLE_DAILY,
+      sourceId: 'temple-day:2026-11-26',
+      occurredAt: '2026-11-27T00:30:00.000Z',
+      payload: {
+        ...TEMPLE_DAILY.payload,
+        day: '2026-11-26',
+        windowStart: '2026-11-26T00:00:00.000Z',
+        windowEnd: '2026-11-27T00:00:00.000Z',
+      },
+    });
+    const scored = scoreClusters(mergeRelatedEvents([normalized(FLOW_ONE), previousDay]), {
+      now: NOW,
+      recentSourceKeys: [],
+      recentTopicKeys: [],
+    });
+    const selection = selectFormats({
+      now: NOW,
+      candidates: partitionCandidates(scored, []).candidates,
+      recentDrafts: [],
+    });
+    const daily = selection.find((entry) => entry.format === 'daily_summary');
+
+    expect(daily).toMatchObject({ eligible: true });
+    expect(daily?.eventKeys).not.toContain(previousDay.identityKey);
   });
 
   it('skips flow selection with fewer than two eligible items', () => {

@@ -3,13 +3,14 @@
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
 
-import type {
-  EditorialDashboardSnapshot,
-  EditorialDraft,
-  EditorialFormat,
-  EditorialJournalEntry,
-  EditorialRunRecord,
-  EditorialValidationViolation,
+import {
+  isEditorialTestSendEligible,
+  type EditorialDashboardSnapshot,
+  type EditorialDraft,
+  type EditorialFormat,
+  type EditorialJournalEntry,
+  type EditorialRunRecord,
+  type EditorialValidationViolation,
 } from '@/lib/telegram/ecosystem/editorial/types';
 import EditorialMessagePreview from './EditorialMessagePreview';
 import {
@@ -68,6 +69,19 @@ type DraftActionResponse = {
   journal?: EditorialJournalEntry | null;
   error?: string;
   violations?: EditorialValidationViolation[];
+};
+
+type TestSendResponse = {
+  ok?: boolean;
+  test?: boolean;
+  sent?: boolean;
+  error?: string;
+  delivery?: {
+    chatId?: number;
+    parts?: number;
+    delivered?: number;
+    failures?: number;
+  };
 };
 
 class ApiError extends Error {
@@ -264,6 +278,7 @@ function DraftCard({
   onChangeEdit,
   onCancelEdit,
   onAction,
+  onTestSend,
 }: {
   draft: EditorialDraft;
   journal: EditorialJournalEntry[];
@@ -275,9 +290,11 @@ function DraftCard({
   onChangeEdit: (body: string) => void;
   onCancelEdit: () => void;
   onAction: (action: 'approve' | 'edit' | 'skip' | 'delay', body?: string) => void;
+  onTestSend: () => void;
 }) {
   const c = copy(lang);
   const isEditing = editing?.id === draft.id;
+  const canTestSend = isEditorialTestSendEligible(draft);
 
   return (
     <article className="pw-editorial-draft" data-draft-id={draft.id} data-status={draft.status}>
@@ -335,6 +352,17 @@ function DraftCard({
         </div>
       ) : (
         <div className="pw-editorial-draft-actions">
+          {canTestSend && (
+            <button
+              type="button"
+              className="pw-editorial-button"
+              disabled={busy}
+              onClick={onTestSend}
+              data-testid={`editorial-test-send-${draft.id}`}
+            >
+              {c.testSend}
+            </button>
+          )}
           {!terminalStatus(draft.status) && (
             <button
               type="button"
@@ -596,6 +624,43 @@ export default function TelegramEditorialWorkspace({
         : friendlyError(error instanceof ApiError ? error.payload : null, c.actionFailed);
 
       setDraftNotices((current) => ({ ...current, [draft.id]: `${c.actionFailed} ${detail}` }));
+    } finally {
+      setDraftBusy(null);
+    }
+  }
+
+  async function testSendDraft(draft: EditorialDraft) {
+    if (draftBusy) return;
+
+    setDraftBusy(draft.id);
+    setDraftNotices((current) => {
+      const next = { ...current };
+      delete next[draft.id];
+      return next;
+    });
+
+    try {
+      const data = await requestJson<TestSendResponse>(
+        `/api/telegram/ecosystem/editorial/drafts/${encodeURIComponent(draft.id)}/test-send`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({}),
+        }
+      );
+
+      setDraftNotices((current) => ({
+        ...current,
+        [draft.id]: data.sent ? c.testSent : c.testFailed,
+      }));
+    } catch (error) {
+      setDraftNotices((current) => ({
+        ...current,
+        [draft.id]: `${c.testFailed} ${friendlyError(
+          error instanceof ApiError ? error.payload : null,
+          ''
+        )}`.trim(),
+      }));
     } finally {
       setDraftBusy(null);
     }
@@ -950,6 +1015,7 @@ export default function TelegramEditorialWorkspace({
                   onChangeEdit={(body) => setEditing({ id: draft.id, body })}
                   onCancelEdit={() => setEditing(null)}
                   onAction={(action, body) => actOnDraft(draft, action, body)}
+                  onTestSend={() => testSendDraft(draft)}
                 />
               ))}
             </div>

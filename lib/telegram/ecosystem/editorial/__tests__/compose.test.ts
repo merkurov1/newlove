@@ -7,6 +7,7 @@ import {
   PIERROT_NOTE,
   PROJECT,
   TEMPLE,
+  TEMPLE_DAILY,
   allSourceEvents,
   normalized,
   NOW,
@@ -102,5 +103,74 @@ describe('six-format deterministic composer', () => {
 
     expect(body).toContain('Journal');
     expect(body).not.toContain('— Антон');
+  });
+
+  it('adds a short current-day Temple block with daily and cumulative values', () => {
+    const body = composeDraft({
+      format: 'daily_summary',
+      events: [normalized(FLOW_ONE), normalized(TEMPLE_DAILY)],
+      now: NOW,
+    }).body;
+
+    expect(body).toContain('Сегодня в Храме');
+    expect(body).toContain('За сегодня: 3 искры, 2 устойчивые идентичности, 5 сессий.');
+    expect(body).toContain('Всего за всё время: 124 искры, 56 устойчивых идентичностей');
+    expect(body).toContain('CALM — 2 завершений');
+    expect(body).not.toContain('Храм\n');
+  });
+
+  it('omits unavailable Temple groups instead of printing zero', () => {
+    const body = composeDraft({
+      format: 'daily_summary',
+      events: [
+        normalized(FLOW_ONE),
+        normalized({
+          ...TEMPLE_DAILY,
+          payload: {
+            ...TEMPLE_DAILY.payload,
+            dailyAvailable: false,
+            dailySparks: null,
+            dailySessions: null,
+            dailyVisitors: null,
+            dailyRituals: [],
+            cumulativeAvailable: false,
+            cumulativeSparks: null,
+            cumulativeParticipants: null,
+            cumulativeReturningParticipants: null,
+          },
+        }),
+      ],
+      now: NOW,
+    }).body;
+
+    expect(body).not.toContain('Сегодня в Храме');
+    expect(body).not.toContain('0 искр');
+  });
+
+  it('keeps a verified zero as a real zero', () => {
+    const body = composeDraft({
+      format: 'daily_summary',
+      events: [
+        normalized(FLOW_ONE),
+        normalized({
+          ...TEMPLE_DAILY,
+          payload: {
+            ...TEMPLE_DAILY.payload,
+            dailySparks: 0,
+            dailySessions: 0,
+            dailyVisitors: 0,
+            dailyRituals: [],
+            cumulativeAvailable: false,
+            cumulativeSparks: null,
+            cumulativeParticipants: null,
+            cumulativeReturningParticipants: null,
+          },
+        }),
+      ],
+      now: NOW,
+    }).body;
+
+    expect(body).toContain('Сегодня в Храме');
+    expect(body).toContain('За сегодня: 0 искр, 0 устойчивых идентичностей, 0 сессий.');
   });
 });

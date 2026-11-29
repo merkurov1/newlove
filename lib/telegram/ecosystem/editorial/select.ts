@@ -17,6 +17,7 @@ import {
   type EditorialScore,
   type ScoreContext,
 } from './score';
+import { isTempleDailyEvent, templeEventDay } from './templeDaily';
 import {
   EDITORIAL_FORMATS,
   type EditorialEvent,
@@ -291,32 +292,16 @@ function flowItemCandidate(cluster: ScoredEventCluster): boolean {
   );
 }
 
-function templeWindow(cluster: ScoredEventCluster): {
-  start: string;
-  end: string;
-  reliableSince: string;
-} | null {
-  const payload = cluster.primary.payload;
-  const start = payload.windowStart;
-  const end = payload.windowEnd;
-  const reliableSince = payload.reliableSince;
+function isCurrentDayTemple(cluster: ScoredEventCluster, now: string): boolean {
+  const nowMs = Date.parse(now);
 
-  if (typeof start !== 'string' || typeof end !== 'string' || typeof reliableSince !== 'string') {
-    return null;
-  }
+  if (!Number.isFinite(nowMs)) return false;
 
-  const startMs = Date.parse(start);
-  const endMs = Date.parse(end);
-  const reliableMs = Date.parse(reliableSince);
+  const dayKey = new Date(nowMs).toISOString().slice(0, 10);
 
-  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || !Number.isFinite(reliableMs)) {
-    return null;
-  }
-
-  if (endMs - startMs < 7 * 24 * 60 * 60 * 1000) return null;
-  if (reliableMs > startMs) return null;
-
-  return { start, end, reliableSince };
+  return cluster.events.some(
+    (event) => isTempleDailyEvent(event) && templeEventDay(event) === dayKey
+  );
 }
 
 export type FormatEligibility = {
@@ -379,9 +364,15 @@ function selectDailySummary(context: FormatSelectionContext): FormatEligibility 
 
   if (recent.length > 0) return ineligible('daily_summary', 'cadence_already_drafted_today');
 
-  const dayCandidates = context.candidates.filter((cluster) =>
-    withinHours(cluster.primary.occurredAt, context.now, 24)
-  );
+  const dayCandidates = context.candidates.filter((cluster) => {
+    if (!withinHours(cluster.primary.occurredAt, context.now, 24)) return false;
+
+    const isTempleDaily = cluster.events.some(isTempleDailyEvent);
+
+    // A previous day's Temple metrics must never become today's headline or
+    // block. Only the current UTC day is allowed.
+    return !isTempleDaily || isCurrentDayTemple(cluster, context.now);
+  });
   const verified = dayCandidates.filter((cluster) =>
     cluster.events.some((event) => event.verified)
   );
@@ -406,8 +397,21 @@ function selectDailySummary(context: FormatSelectionContext): FormatEligibility 
   if (fresh.length === 0) return ineligible('daily_summary', 'topic_repeated_without_new_fact');
 
   const [headline, ...rest] = fresh;
+  const secondary = rest.slice(0, 3);
+  const dailyTemple = fresh.find((cluster) => isCurrentDayTemple(cluster, context.now));
 
-  return eligible('daily_summary', headline, rest.slice(0, 3), 'significant_event', {
+  // The Daily Summary always carries the short current-day Temple block when
+  // the verified source returned one. It is a block, not an extra draft.
+  if (
+    dailyTemple &&
+    dailyTemple.primary.identityKey !== headline.primary.identityKey &&
+    !secondary.some((cluster) => cluster.primary.identityKey === dailyTemple.primary.identityKey)
+  ) {
+    if (secondary.length < 3) secondary.push(dailyTemple);
+    else secondary[secondary.length - 1] = dailyTemple;
+  }
+
+  return eligible('daily_summary', headline, secondary, 'significant_event', {
     start: new Date(Date.parse(context.now) - 24 * 60 * 60 * 1000).toISOString(),
     end: context.now,
   });
@@ -453,24 +457,11 @@ function selectFlowSelection(context: FormatSelectionContext): FormatEligibility
   return eligible('flow_selection', items[0], items.slice(1), 'two_or_more_eligible_items', null);
 }
 
-function selectTempleReport(context: FormatSelectionContext): FormatEligibility {
-  const recent = recentFormatDrafts(context.recentDrafts, 'temple_report', context.now, 7 * 24);
-
-  if (recent.length > 0) return ineligible('temple_report', 'cadence_already_drafted_this_week');
-
-  const report = context.candidates.find((cluster) => {
-    if (!['temple', 'vigil'].includes(cluster.primary.source)) return false;
-    return templeWindow(cluster) !== null;
-  });
-
-  if (!report) return ineligible('temple_report', 'no_reliable_week_window');
-
-  const window = templeWindow(report);
-
-  return eligible('temple_report', report, [], 'reliable_week_window', {
-    start: window?.start ?? '',
-    end: window?.end ?? '',
-  });
+function selectTempleReport(): FormatEligibility {
+  // Temple metrics live inside the Daily Summary as a short current-day block.
+  // No standalone Temple draft, post or weekly report is created. The format
+  // key stays in the domain for compatibility with already-stored drafts.
+  return ineligible('temple_report', 'integrated_into_daily_summary');
 }
 
 function selectPersonalActivity(context: FormatSelectionContext): FormatEligibility {

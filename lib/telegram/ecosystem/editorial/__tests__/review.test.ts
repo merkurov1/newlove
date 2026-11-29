@@ -83,7 +83,7 @@ describe('owner-only review workflow', () => {
   it('blocks approval when validation fails', () => {
     const draft = draftFor('daily_summary');
     const result = applyEditorialReview(
-      input({ draft: { ...draft, body: draft.body.replace('31', '999') } })
+      input({ draft: { ...draft, body: draft.body.replace('124', '999') } })
     );
 
     expect(result.ok).toBe(false);
@@ -113,7 +113,7 @@ describe('owner-only review workflow', () => {
   it('does not save an invalid edit', () => {
     const draft = draftFor('daily_summary');
     const result = applyEditorialReview(
-      input({ draft, action: 'edit', editedBody: draft.body.replace('31', '999') })
+      input({ draft, action: 'edit', editedBody: draft.body.replace('124', '999') })
     );
 
     expect(result.ok).toBe(false);

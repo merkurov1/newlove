@@ -156,6 +156,17 @@ function fetchMock() {
       return response({ ok: true });
     }
 
+    if (url.endsWith('/test-send')) {
+      return response({
+        ok: true,
+        test: true,
+        sent: true,
+        publicSend: false,
+        published: false,
+        delivery: { chatId: 42, parts: 1, delivered: 1, failures: 0 },
+      });
+    }
+
     if (url.startsWith('/api/telegram/ecosystem/editorial/drafts/')) {
       currentDraft = { ...DRAFT, body: 'Обновлённый текст.', status: 'draft' };
 
@@ -306,6 +317,34 @@ describe('TelegramEditorialWorkspace', () => {
 
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('Запуск уже выполняется');
+  });
+
+  it('sends an explicit test to the owner private chat without a draft action', async () => {
+    const fetch = fetchMock();
+    render(<TelegramEditorialWorkspace initialSnapshot={snapshot()} lang="ru" />);
+
+    fireEvent.click(screen.getByTestId(`editorial-test-send-${DRAFT.id}`));
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(
+          'Тест отправлен в личный чат владельца. Черновик не одобрен и не опубликован.'
+        )
+      ).toBeInTheDocument();
+    });
+
+    expect(fetch).toHaveBeenCalledWith(
+      `/api/telegram/ecosystem/editorial/drafts/${DRAFT.id}/test-send`,
+      expect.objectContaining({
+        method: 'POST',
+        credentials: 'same-origin',
+        body: JSON.stringify({}),
+      })
+    );
+    expect(fetch).not.toHaveBeenCalledWith(
+      `/api/telegram/ecosystem/editorial/drafts/${DRAFT.id}`,
+      expect.objectContaining({ method: 'POST' })
+    );
   });
 
   it('edits a draft through the server and records the audit entry', async () => {

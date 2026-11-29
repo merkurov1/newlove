@@ -38,8 +38,8 @@ export const FORMAT_GATES: Record<EditorialFormat, Bilingual> = {
     en: 'at least 2 eligible Flow items, at most once per 24h',
   },
   temple_report: {
-    ru: 'надёжное окно 7 дней, не чаще 1 раза в 7 дней',
-    en: 'reliable 7-day window, at most once per 7 days',
+    ru: 'встроен в «Сегодня в Храме» внутри сводки дня; отдельный черновик не создаётся',
+    en: 'built into the “Today in the Temple” block of the Daily Summary; no separate draft',
   },
   personal_activity: {
     ru: 'проверенная самостоятельная активность, не чаще 1 раза в 24 ч',
@@ -101,6 +101,10 @@ const SKIP_REASONS: Record<string, Bilingual> = {
   no_reliable_week_window: {
     ru: 'нет надёжного семидневного окна Temple',
     en: 'no reliable seven-day Temple window',
+  },
+  integrated_into_daily_summary: {
+    ru: 'метрики Temple встроены в «Сегодня в Храме» внутри сводки дня',
+    en: 'Temple metrics are built into the Daily Summary’s “Today in the Temple” block',
   },
   no_verified_standalone_activity: {
     ru: 'нет проверенной самостоятельной активности',
@@ -391,6 +395,12 @@ export function copy(lang: EditorialLang) {
     saveEdit: ru ? 'Сохранить правку' : 'Save edit',
     cancelEdit: ru ? 'Отмена' : 'Cancel',
     editLabel: ru ? 'Новая версия текста' : 'New draft text',
+    testSend: ru ? '🧪 Тест в личный чат' : '🧪 Test to private chat',
+    testSending: ru ? 'Отправляем тест…' : 'Sending test…',
+    testSent: ru
+      ? 'Тест отправлен в личный чат владельца. Черновик не одобрен и не опубликован.'
+      : 'Test sent to the owner private chat. The draft was not approved or published.',
+    testFailed: ru ? 'Тест не отправлен.' : 'The test was not sent.',
     actionDone: ru ? 'Действие записано в аудит.' : 'Action recorded in the audit journal.',
     actionFailed: ru ? 'Действие не выполнено.' : 'The action was not completed.',
     blockedTitle: ru ? 'Заблокированные форматы' : 'Blocked formats',

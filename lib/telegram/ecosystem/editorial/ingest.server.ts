@@ -14,7 +14,8 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 
 import { assertServerOnly } from '@/lib/serverOnly';
 import { loadDailySummaryInputs } from '@/lib/telegram/ecosystem/loader.server';
-import { createUtcWindow } from '@/lib/telegram/ecosystem/metrics/windows';
+import { utcDayWindow } from '@/lib/telegram/ecosystem/metrics/windows';
+import { buildTempleDailySnapshot, templeDailyEventPayload } from './templeDaily';
 import { EDITORIAL_CHANNEL_KEY, type EditorialEventInput } from './types';
 
 assertServerOnly('lib/telegram/ecosystem/editorial/ingest.server');
@@ -183,62 +184,35 @@ async function loadJournalEvents(
   }
 }
 
-function ritualLines(byRitual: Record<string, { starts: number; completions: number }>): string[] {
-  return Object.entries(byRitual)
-    .filter(([, value]) => value.completions > 0)
-    .sort(([leftKey, left], [rightKey, right]) => {
-      if (right.completions !== left.completions) return right.completions - left.completions;
-      return leftKey.localeCompare(rightKey);
-    })
-    .slice(0, 8)
-    .map(([name, value]) => `${name} — ${value.completions} завершений`);
-}
-
 async function loadTempleEvents(
   supabase: SupabaseClient,
   now: Date
 ): Promise<EditorialEventInput[]> {
   try {
-    // Seven complete UTC days, ending at today's UTC midnight. This matches the
-    // Temple report methodology and keeps the event identity stable per day.
-    const endMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
-    const end = new Date(endMs).toISOString();
-    const start = new Date(endMs - 7 * 24 * 60 * 60 * 1000).toISOString();
-    const window = createUtcWindow(start, end);
+    // Current UTC day only. The Daily Summary carries a short «Сегодня в Храме»
+    // block; there is no separate Temple draft or weekly standalone post.
+    const window = utcDayWindow(now);
     const inputs = await loadDailySummaryInputs(supabase, { now, window });
-    const temple = inputs.temple;
-    const sparks = temple.sparks.value;
+    const snapshot = buildTempleDailySnapshot(inputs.temple, window);
 
-    if (sparks === null) return [];
-
-    const byRitual = temple.byRitual.value ?? {};
-    const reliableSince = temple.reliableSince;
+    // `dailyAvailable` is the source-availability flag, not the numeric value:
+    // a verified zero still produces an event, while a missing source does not.
+    if (!snapshot.dailyAvailable && !snapshot.cumulativeAvailable) return [];
 
     return [
       {
         channelKey: EDITORIAL_CHANNEL_KEY,
         source: 'temple',
-        // One stable weekly identity per UTC day the report is generated on.
-        // Repeated owner-triggered runs update the same row instead of creating
-        // a new event every minute.
-        sourceId: `temple-week:${window.end.slice(0, 10)}`,
-        eventKind: 'temple_metrics',
-        occurredAt: window.end,
-        verified:
-          typeof reliableSince === 'string' &&
-          Date.parse(reliableSince) <= Date.parse(window.start),
-        topicKey: 'temple:weekly',
-        payload: {
-          sparks,
-          sessions: temple.sessions.value,
-          rituals: ritualLines(byRitual),
-          windowStart: window.start,
-          windowEnd: window.end,
-          reliableSince,
-          neverPublished: true,
-          crossEcosystem: true,
-          verifiableNumber: true,
-        },
+        // One stable daily identity. Repeated owner-triggered runs update the
+        // same row instead of creating a new event every minute.
+        sourceId: `temple-day:${snapshot.day}`,
+        eventKind: 'temple_daily_metrics',
+        occurredAt: now.toISOString(),
+        verified: snapshot.dailyAvailable || snapshot.cumulativeAvailable,
+        // Day-scoped so the daily-summary topic de-duplication never suppresses
+        // today's Temple block merely because yesterday used the same section.
+        topicKey: `temple:daily:${snapshot.day}`,
+        payload: templeDailyEventPayload(snapshot),
       },
     ];
   } catch {

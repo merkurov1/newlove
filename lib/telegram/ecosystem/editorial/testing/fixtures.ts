@@ -93,6 +93,36 @@ export const TEMPLE: EditorialEventInput = eventInput({
   },
 });
 
+export const TEMPLE_DAILY: EditorialEventInput = eventInput({
+  id: 'evt-temple-daily-1',
+  source: 'temple',
+  sourceId: 'temple-day:2026-11-27',
+  eventKind: 'temple_daily_metrics',
+  occurredAt: '2026-11-27T20:00:00.000Z',
+  topicKey: 'temple:daily:2026-11-27',
+  payload: {
+    title: 'Храм сегодня',
+    dailyAvailable: true,
+    dailyReliable: true,
+    dailySparks: 3,
+    dailySessions: 5,
+    dailyVisitors: 2,
+    dailyRituals: ['CALM — 2 завершений', 'VIGIL_SPARK — 1 завершение'],
+    cumulativeAvailable: true,
+    cumulativeSparks: 124,
+    cumulativeParticipants: 56,
+    cumulativeReturningParticipants: 18,
+    windowStart: '2026-11-27T00:00:00.000Z',
+    windowEnd: '2026-11-28T00:00:00.000Z',
+    day: '2026-11-27',
+    reliableSince: '2026-11-01T00:00:00.000Z',
+    lifetimeReliableSince: '2026-11-01T00:00:00.000Z',
+    neverPublished: true,
+    crossEcosystem: true,
+    verifiableNumber: true,
+  },
+});
+
 export const PROJECT: EditorialEventInput = eventInput({
   id: 'evt-project-1',
   source: 'owner',
@@ -153,7 +183,7 @@ export const JOURNAL: EditorialEventInput = eventInput({
 });
 
 export function allSourceEvents(): EditorialEventInput[] {
-  return [FLOW_ONE, FLOW_TWO, TEMPLE, PROJECT, PIERROT_NOTE, JOURNAL];
+  return [FLOW_ONE, FLOW_TWO, TEMPLE_DAILY, PROJECT, PIERROT_NOTE, JOURNAL];
 }
 
 export const DRAFT_ID = '11111111-1111-4111-8111-111111111111';

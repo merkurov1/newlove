@@ -53,13 +53,21 @@ describe('editorial dashboard snapshot', () => {
     expect(snapshot.activeRun).toBeNull();
   });
 
-  it('marks every format ready when no drafts exist for the window', async () => {
+  it('marks eligible formats ready and keeps Temple inside the Daily Summary', async () => {
     const repository = new InMemoryEditorialRepository(ENABLED);
     await repository.upsertEvents(normalizeEvents(allSourceEvents()).events);
 
     const snapshot = await loadEditorialDashboardSnapshot(repository, { now: NOW });
 
-    expect(snapshot.formats.every((format) => format.state === 'ready')).toBe(true);
+    expect(
+      snapshot.formats
+        .filter((format) => format.format !== 'temple_report')
+        .every((format) => format.state === 'ready')
+    ).toBe(true);
+    expect(snapshot.formats.find((format) => format.format === 'temple_report')).toMatchObject({
+      state: 'skipped',
+      reason: 'integrated_into_daily_summary',
+    });
     expect(snapshot.drafts).toHaveLength(0);
   });
 

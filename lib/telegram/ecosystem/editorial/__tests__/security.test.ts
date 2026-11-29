@@ -82,6 +82,18 @@ describe('Stage 2 privacy and no-public-send guards', () => {
     expect(route).toContain('published: false');
   });
 
+  it('test-send resolves the owner on the server and never reads a recipient from the body', () => {
+    const route = readFileSync(join(ROUTES, 'drafts/[id]/test-send/route.ts'), 'utf8');
+
+    expect(route).toContain('sendTelegramMessage(ownerId,');
+    expect(route).toContain("audience: 'owner_private'");
+    expect(route).toContain('publicSend: false');
+    expect(route).toContain('published: false');
+    expect(route).not.toContain('req.json(');
+    expect(route).not.toContain('sendTelegramMessage(body');
+    expect(route).not.toContain('sendTelegramMessage(chatId');
+  });
+
   it('registers only action + draft UUID callbacks in the bot route', () => {
     const route = readFileSync(join(process.cwd(), 'app/api/pierrot/route.ts'), 'utf8');
 
