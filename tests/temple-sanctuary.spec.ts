@@ -195,6 +195,19 @@ async function openTemple(page: Page) {
   await expect(page.getByRole('list', { name: 'Latest ritual traces' }).locator('li')).toHaveCount(
     7
   );
+
+  // The heart filters in from its loading state over 600ms. Wait for the
+  // authoritative flame before measuring or screenshotting, so a slow state
+  // response cannot be frozen as an "extinguished" visual in an artifact.
+  await expect(page.getByTestId('temple-heart-pulse')).toHaveAttribute(
+    'data-vigil-flame-state',
+    'lit'
+  );
+
+  // The ring arc and the heart filter both ease in over 600ms. Let the visual
+  // settle so measurements and screenshots reflect the steady state rather
+  // than a mid-transition frame.
+  await page.waitForTimeout(1_500);
 }
 
 async function openTempleLayout(page: Page) {
@@ -350,10 +363,20 @@ test.describe('Temple Sanctuary', () => {
       await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
       await expectNoHorizontalOverflow(page);
       await page.evaluate(() => window.scrollTo(0, 0));
+      // Let the top tile repaint after the scroll before the full-page
+      // stitcher captures it; Chromium can otherwise reuse a filtered-image
+      // layer from the loading state.
+      await page.waitForTimeout(500);
 
       await page.screenshot({
         path: path.join(ARTIFACT_DIR, `${viewport.label}.png`),
-        fullPage: viewport.width < 1024,
+        // One stable above-the-fold artifact per size. Full-page stitching can
+        // reuse a filtered-image tile from the loading frame on tall mobile
+        // pages, which is a capture artifact rather than a layout difference.
+        fullPage: false,
+        // Freeze the breathing/sway animations so the artifact shows the
+        // steady composition instead of an arbitrary animation frame.
+        animations: 'disabled',
       });
     });
   }

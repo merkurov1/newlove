@@ -899,7 +899,12 @@ export default function TempleClient({
         </defs>
       </svg>
 
-      <div className={styles.page}>
+      {/*
+       * The page is the document column now, not a nested scroll pane. The
+       * historic test id is kept so existing selectors keep resolving while
+       * the layout itself stays a normal page scroll.
+       */}
+      <div className={styles.page} data-testid="temple-center-scroll">
         <header className={styles.header} data-testid="temple-topbar">
           {!isTelegramApp ? (
             <Link
@@ -943,7 +948,11 @@ export default function TempleClient({
         <main className={styles.main}>
           <section className={styles.hero} aria-label={t.livingHeart}>
             <div className={styles.triptych}>
-              <figure className={`${styles.window} ${styles.windowLeft}`}>
+              <figure
+                className={`${styles.window} ${styles.windowLeft}`}
+                data-testid="temple-left-rail"
+                aria-label={t.angel}
+              >
                 <div className={`${styles.windowFrame} ${styles.windowFrameLeft}`}>
                   <Image
                     data-testid="temple-left-panel"
@@ -961,7 +970,7 @@ export default function TempleClient({
                 </figcaption>
               </figure>
 
-              <div className={styles.altar}>
+              <div className={styles.altar} data-testid="temple-altar">
                 {flameActive && (
                   <div
                     className={styles.ripples}
@@ -1164,7 +1173,11 @@ export default function TempleClient({
                 </div>
               </div>
 
-              <figure className={`${styles.window} ${styles.windowRight}`}>
+              <figure
+                className={`${styles.window} ${styles.windowRight}`}
+                data-testid="temple-right-rail"
+                aria-label={t.demon}
+              >
                 <div className={`${styles.windowFrame} ${styles.windowFrameRight}`}>
                   <Image
                     data-testid="temple-right-panel"
@@ -1274,7 +1287,7 @@ export default function TempleClient({
               </Link>
             </div>
 
-            <div className={styles.candleRow}>
+            <div className={styles.candleRow} role="group" aria-label={t.supportAmountGroup}>
               {[5, 20, 100].map((amount) => (
                 <div key={amount} className={styles.candle}>
                   <div className={styles.candleAltar} aria-hidden="true">

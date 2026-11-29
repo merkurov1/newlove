@@ -37,13 +37,14 @@ describe('Temple reference effect contract', () => {
     );
   });
 
-  it('uses only the specified img filter for the stained-glass glow', () => {
+  it('glows each stained-glass window with its own night-chapel frame filter', () => {
+    // The shared lead token still belongs to the daylight Cast/support scopes.
     expectCss(temple, '--lead: #2b2832;');
-    expectCss(
-      temple,
-      'filter: drop-shadow(0 0 1px var(--lead)) drop-shadow(0 26px 50px rgba(110, 70, 210, 0.45));'
-    );
+    expectCss(temple, 'filter: drop-shadow(0 0 46px rgba(170, 140, 255, 0.5));');
+    expectCss(temple, 'filter: drop-shadow(0 0 46px rgba(255, 160, 100, 0.45));');
     expect(temple).not.toContain('.railGlow');
+    // The obsolete daylight panel filter must not return as dead CSS.
+    expect(flat(temple)).not.toContain(flat('drop-shadow(0 26px 50px rgba(110, 70, 210, 0.45))'));
   });
 
   it('keeps the home heart round, 340px and on the 3s breathing cycle', () => {
