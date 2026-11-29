@@ -69,13 +69,13 @@ Formats are a flexible set, not daily rubrics. Any format may be skipped.
 - **Purpose:** select the most interesting events of the day and connect them.
 - **Cadence:** at most once per day; preferred window 19:00–22:00 local.
 - **Trigger:** at least one event with significance ≥ threshold.
-- **Length:** 700–1500 characters.
+- **Length:** 550–1500 characters.
 - **Structure:**
   1. One-line headline that states the point, not "дайджест".
   2. 1–2 sentences of context.
   3. Optional blocks, each 1–3 short lines:
      - Flow / UNFRAMED (selected items, not the whole feed);
-     - Temple / Heart & Angel (sparks, rituals, one observation);
+     - Temple / Heart & Angel (sparks, stable identities, sessions);
      - Anton / projects (own publication or milestone);
   4. Pierrot's observation: 1–2 sentences of interpretation, clearly editorial.
   5. Signature.

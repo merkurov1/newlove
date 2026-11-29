@@ -56,7 +56,7 @@ one `ed:(approve|edit|skip|delay):<uuid>` callback registration and one
 
 | Format              | Gate                                                                                 | Length   |
 | ------------------- | ------------------------------------------------------------------------------------ | -------- |
-| `daily_summary`     | ≥ 1 event ≥ 55 with a verified source; at most once per 24h                          | 700–1500 |
+| `daily_summary`     | ≥ 1 event ≥ 55 with a verified source; at most once per 24h                          | 550–1500 |
 | `project_update`    | named milestone/release/visible change with a concrete fact; one per project per 48h | 400–1200 |
 | `flow_selection`    | ≥ 2 eligible Flow items; at most once per 24h                                        | 300–1200 |
 | `temple_report`     | reliable 7-day window; at most once per 7 days                                       | 600–1400 |
@@ -103,10 +103,12 @@ dedupe rules.
    deploy.
 
 Temple metrics are not a standalone format or draft. The Daily Summary carries
-a short «Сегодня в Храме» block for the current UTC day, with daily and lifetime
-totals on separate labelled lines. A missing source is omitted; a verified zero
-stays zero. The legacy `temple_report` format key is kept only so already-stored
-drafts remain readable, and format selection never creates a new one.
+a short «Сегодня в Храме» block for the current UTC day, with one daily metrics
+line (sparks, stable identities, sessions). Per-ritual completions and
+lifetime/cumulative totals are not rendered, including from older stored
+payloads. A missing source is omitted; a verified zero stays zero. The legacy
+`temple_report` format key is kept only so already-stored drafts remain
+readable, and format selection never creates a new one.
 
 ## 4. Data and privacy boundaries
 

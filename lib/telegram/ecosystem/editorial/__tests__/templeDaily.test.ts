@@ -4,6 +4,7 @@ import { computeTempleMetrics } from '@/lib/telegram/ecosystem/metrics/temple';
 import { createUtcWindow } from '@/lib/telegram/ecosystem/metrics/windows';
 import {
   buildTempleDailyBlocks,
+  buildTempleDailyBlocksFromPayload,
   buildTempleDailySnapshot,
   templeDailyEventPayload,
 } from '../templeDaily';
@@ -41,7 +42,7 @@ function sparkRow(key: string, at: string, visitor: string): Record<string, unkn
 }
 
 describe('Daily Temple block', () => {
-  it('keeps the current day and lifetime values in separate, labelled lines', () => {
+  it('renders only the heading and the single current-day metrics line', () => {
     const snapshot = buildTempleDailySnapshot(
       temple({
         analyticsRows: [
@@ -72,16 +73,57 @@ describe('Daily Temple block', () => {
       }),
       WINDOW
     );
-    const text = buildTempleDailyBlocks(snapshot)
+    const blocks = buildTempleDailyBlocks(snapshot);
+    const text = blocks.map((block) => JSON.stringify(block)).join('\n');
+
+    expect(blocks).toEqual([
+      { kind: 'heading', level: 2, text: 'Сегодня в Храме' },
+      { kind: 'paragraph', text: 'За сегодня: 2 искры, 2 устойчивые идентичности, 1 сессия.' },
+    ]);
+    expect(text).toContain('Сегодня в Храме');
+    expect(text).toContain('За сегодня: 2 искры, 2 устойчивые идентичности, 1 сессия.');
+    expect(text).not.toContain('Всего за всё время');
+    expect(text).not.toContain('124');
+    expect(text).not.toContain('56');
+    expect(text).not.toContain('18 вернувшихся');
+    expect(text).not.toContain('VIGIL_SPARK');
+    expect(text).not.toContain('CALM');
+    expect(text).not.toContain('завершений');
+  });
+
+  it('renders an older stored payload without its ritual breakdown or lifetime totals', () => {
+    const snapshot = buildTempleDailySnapshot(
+      temple({
+        analyticsRows: [sparkRow('spark-1', '2026-11-27T10:00:00.000Z', 'tg:private-a')],
+        sessionRows: [
+          {
+            session_key: 's1',
+            visitor_key: 'tg:private-a',
+            started_at: '2026-11-27T09:00:00.000Z',
+          },
+        ],
+        lifetimeRow: {
+          lifetime_total: 124,
+          unique_participants: 56,
+          returning_participants: 18,
+          reliable_since: RELIABLE_SINCE,
+        },
+      }),
+      WINDOW
+    );
+    const payload = templeDailyEventPayload(snapshot);
+    const text = buildTempleDailyBlocksFromPayload(payload)
       .map((block) => JSON.stringify(block))
       .join('\n');
 
+    expect(payload.dailyRituals).toEqual(['VIGIL_SPARK — 1 завершений']);
+    expect(payload.cumulativeSparks).toBe(124);
     expect(text).toContain('Сегодня в Храме');
-    expect(text).toContain('За сегодня: 2 искры, 2 устойчивые идентичности, 1 сессия.');
-    expect(text).toContain(
-      'Всего за всё время: 124 искры, 56 устойчивых идентичностей, 18 вернувшихся участников.'
-    );
-    expect(text).toContain('VIGIL_SPARK — 2 завершений');
+    expect(text).toContain('За сегодня: 1 искра, 1 устойчивая идентичность, 1 сессия.');
+    expect(text).not.toContain('VIGIL_SPARK');
+    expect(text).not.toContain('завершений');
+    expect(text).not.toContain('Всего за всё время');
+    expect(text).not.toContain('124');
   });
 
   it('does not put visitor identities or ritual content into the block', () => {
@@ -121,7 +163,7 @@ describe('Daily Temple block', () => {
     expect(buildTempleDailyBlocks(missing)).toEqual([]);
   });
 
-  it('serializes every printed number into the event payload', () => {
+  it('serializes daily metrics and keeps lifetime provenance in the event payload', () => {
     const snapshot = buildTempleDailySnapshot(
       temple({
         analyticsRows: [sparkRow('spark-1', '2026-11-27T10:00:00.000Z', 'tg:private-a')],

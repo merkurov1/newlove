@@ -196,8 +196,9 @@ async function loadTempleEvents(
     const snapshot = buildTempleDailySnapshot(inputs.temple, window);
 
     // `dailyAvailable` is the source-availability flag, not the numeric value:
-    // a verified zero still produces an event, while a missing source does not.
-    if (!snapshot.dailyAvailable && !snapshot.cumulativeAvailable) return [];
+    // a verified zero still produces an event, while a missing daily source is
+    // not replaced by lifetime totals that the block no longer renders.
+    if (!snapshot.dailyAvailable) return [];
 
     return [
       {
@@ -208,7 +209,7 @@ async function loadTempleEvents(
         sourceId: `temple-day:${snapshot.day}`,
         eventKind: 'temple_daily_metrics',
         occurredAt: now.toISOString(),
-        verified: snapshot.dailyAvailable || snapshot.cumulativeAvailable,
+        verified: snapshot.dailyAvailable,
         // Day-scoped so the daily-summary topic de-duplication never suppresses
         // today's Temple block merely because yesterday used the same section.
         topicKey: `temple:daily:${snapshot.day}`,

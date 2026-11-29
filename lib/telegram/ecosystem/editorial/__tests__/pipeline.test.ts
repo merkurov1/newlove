@@ -71,8 +71,11 @@ describe('review-only editorial pipeline', () => {
     const daily = result.drafts.find((draft) => draft.format === 'daily_summary');
 
     expect(daily?.body).toContain('Сегодня в Храме');
-    expect(daily?.body).toContain('За сегодня:');
-    expect(daily?.body).toContain('Всего за всё время:');
+    expect(daily?.body).toContain('За сегодня: 3 искры, 2 устойчивые идентичности, 5 сессий.');
+    expect(daily?.body).not.toContain('Всего за всё время');
+    expect(daily?.body).not.toContain('CALM');
+    expect(daily?.body).not.toContain('VIGIL_SPARK');
+    expect(daily?.body).not.toContain('завершений');
     expect(result.drafts.some((draft) => draft.format === 'temple_report')).toBe(false);
     expect(
       result.skipped.some(

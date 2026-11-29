@@ -48,7 +48,9 @@ export type FormatLimit = {
 };
 
 export const FORMAT_LIMITS: Record<EditorialFormat, FormatLimit> = {
-  daily_summary: { min: 700, max: 1500, maxLinks: 3 },
+  // The compact Temple line deliberately replaced per-ritual and lifetime
+  // blocks, so a valid Daily Summary can be shorter than the former 700 floor.
+  daily_summary: { min: 550, max: 1500, maxLinks: 3 },
   project_update: { min: 400, max: 1200, maxLinks: 3 },
   flow_selection: { min: 300, max: FLOW_SELECTION_MAX_LENGTH, maxLinks: 4 },
   temple_report: { min: 600, max: 1400, maxLinks: 3 },
