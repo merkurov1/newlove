@@ -191,6 +191,56 @@ describe('task approval dispatch', () => {
     expect(github.dispatchRepositoryEvent).not.toHaveBeenCalled();
   });
 
+  it('reports a not-head refusal separately from an already-requested dispatch', async () => {
+    const headTaskId = '99999999-9999-4999-8999-999999999999';
+    asMock(store.reserveTaskForActionsDispatch).mockRejectedValue(
+      Object.assign(new Error('reservation refused'), {
+        name: 'ActionsDispatchReservationError',
+        code: 'NOT_QUEUE_HEAD',
+        detail: { head_task_id: headTaskId, task_id: TASK_ID, queue_position: 3 },
+      })
+    );
+
+    const result = await dispatchTaskToActions({ taskId: TASK_ID, source: 'admin:approve' });
+
+    expect(result.dispatched).toBe(false);
+    expect(result.code).toBe('ACTIONS_DISPATCH_NOT_QUEUE_HEAD');
+    expect(result.code).not.toBe('ACTIONS_DISPATCH_ALREADY_REQUESTED');
+    expect(result.reason).toContain('not the FIFO queue head');
+    expect(result.reason).toContain(headTaskId);
+    expect(result.state).toBe('NOT_QUEUE_HEAD');
+    expect(github.dispatchRepositoryEvent).not.toHaveBeenCalled();
+    expect(store.patchTask).not.toHaveBeenCalled();
+    expect(store.appendEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'task.actions_dispatch_refused',
+        taskId: TASK_ID,
+        payload: expect.objectContaining({
+          code: 'ACTIONS_DISPATCH_NOT_QUEUE_HEAD',
+          reservationCode: 'NOT_QUEUE_HEAD',
+        }),
+      })
+    );
+  });
+
+  it('keeps an already-requested refusal distinct from a not-head refusal', async () => {
+    asMock(store.reserveTaskForActionsDispatch).mockRejectedValue(
+      Object.assign(new Error('reservation refused'), {
+        name: 'ActionsDispatchReservationError',
+        code: 'ALREADY_REQUESTED',
+        detail: { requested_at: '2026-11-19T01:00:00.000Z' },
+      })
+    );
+
+    const result = await dispatchTaskToActions({ taskId: TASK_ID, source: 'admin:approve' });
+
+    expect(result.dispatched).toBe(false);
+    expect(result.code).toBe('ACTIONS_DISPATCH_ALREADY_REQUESTED');
+    expect(result.code).not.toBe('ACTIONS_DISPATCH_NOT_QUEUE_HEAD');
+    expect(result.state).toBe('ALREADY_REQUESTED');
+    expect(github.dispatchRepositoryEvent).not.toHaveBeenCalled();
+  });
+
   it('records a dispatch failure on the task and does not emit a success event', async () => {
     asMock(github.dispatchRepositoryEvent).mockRejectedValue(
       new github.WorkbenchGitHubError(
@@ -352,6 +402,122 @@ describe('bounded Actions recovery pump', () => {
     expect(result.code).toBe('ACTIVE_ATTEMPT');
     expect(store.listQueuedTasksForDispatch).not.toHaveBeenCalled();
     expect(github.dispatchRepositoryEvent).not.toHaveBeenCalled();
+  });
+
+  it('dispatches the FIFO head even when a later task has a higher priority', async () => {
+    const head = {
+      ...queuedTask,
+      id: '11111111-1111-4111-8111-111111111111',
+      priority: 0,
+      queuePosition: 1,
+    };
+    const laterHighPriority = {
+      ...queuedTask,
+      id: '22222222-2222-4222-8222-222222222222',
+      priority: 99,
+      queuePosition: 2,
+    };
+    asMock(store.listQueuedTasksForDispatch).mockResolvedValue([laterHighPriority, head]);
+    asMock(store.getTaskRowUnscoped).mockImplementation(async (id: string) =>
+      id === head.id ? head : laterHighPriority
+    );
+    asMock(store.reserveTaskForActionsDispatch).mockImplementation(async (id: string) =>
+      id === head.id
+        ? {
+            ...head,
+            assignedExecutor: 'actions',
+            actionsDispatchRequestedAt: '2026-11-19T01:00:00.000Z',
+          }
+        : null
+    );
+
+    const result = await dispatchNextQueuedTask({ source: 'admin:overview' });
+
+    expect(result.dispatched).toBe(true);
+    expect(result.taskId).toBe(head.id);
+    expect(store.reserveTaskForActionsDispatch).toHaveBeenCalledTimes(1);
+    expect(store.reserveTaskForActionsDispatch).toHaveBeenCalledWith(
+      head.id,
+      expect.objectContaining({ expectedRequestedAt: null })
+    );
+  });
+
+  it('does not let stale-marker recovery overtake the FIFO head', async () => {
+    const head = {
+      ...queuedTask,
+      id: '11111111-1111-4111-8111-111111111111',
+      queuePosition: 1,
+      actionsDispatchRequestedAt: null,
+    };
+    const staleLater = {
+      ...queuedTask,
+      id: '22222222-2222-4222-8222-222222222222',
+      queuePosition: 2,
+      actionsDispatchRequestedAt: new Date(Date.now() - 10 * 60_000).toISOString(),
+      actionsDispatchStatus: 'accepted' as const,
+      actionsDispatchAttempts: 2,
+    };
+    asMock(store.listQueuedTasksForDispatch).mockResolvedValue([staleLater, head]);
+    asMock(store.getTaskRowUnscoped).mockImplementation(async (id: string) =>
+      id === head.id ? head : staleLater
+    );
+    asMock(store.reserveTaskForActionsDispatch).mockImplementation(async (id: string) =>
+      id === head.id
+        ? {
+            ...head,
+            assignedExecutor: 'actions',
+            actionsDispatchRequestedAt: '2026-11-19T01:00:00.000Z',
+          }
+        : null
+    );
+
+    const result = await dispatchNextQueuedTask({ source: 'cron:pierrot-dev-dispatch' });
+
+    expect(result.dispatched).toBe(true);
+    expect(result.taskId).toBe(head.id);
+    expect(store.completeTaskActionsDispatch).not.toHaveBeenCalledWith(
+      expect.objectContaining({ taskId: staleLater.id, outcome: 'retry' })
+    );
+  });
+
+  it('waits for the active attempt and dispatches the next FIFO head afterwards', async () => {
+    const head = {
+      ...queuedTask,
+      id: '11111111-1111-4111-8111-111111111111',
+      queuePosition: 1,
+    };
+    const later = {
+      ...queuedTask,
+      id: '22222222-2222-4222-8222-222222222222',
+      queuePosition: 2,
+    };
+    asMock(store.getActiveAttempt)
+      .mockResolvedValueOnce({ id: 'attempt', taskId: head.id })
+      .mockResolvedValueOnce(null);
+    asMock(store.listQueuedTasksForDispatch).mockResolvedValue([head, later]);
+    asMock(store.getTaskRowUnscoped).mockImplementation(async (id: string) =>
+      id === head.id ? head : later
+    );
+    asMock(store.reserveTaskForActionsDispatch).mockImplementation(async (id: string) =>
+      id === head.id
+        ? {
+            ...head,
+            assignedExecutor: 'actions',
+            actionsDispatchRequestedAt: '2026-11-19T01:00:00.000Z',
+          }
+        : null
+    );
+
+    const whileActive = await dispatchNextQueuedTask({ source: 'admin:overview' });
+    expect(whileActive.code).toBe('ACTIVE_ATTEMPT');
+    expect(store.reserveTaskForActionsDispatch).not.toHaveBeenCalled();
+
+    const afterCompletion = await dispatchNextQueuedTask({ source: 'admin:overview' });
+
+    expect(afterCompletion.dispatched).toBe(true);
+    expect(afterCompletion.taskId).toBe(head.id);
+    expect(store.reserveTaskForActionsDispatch).toHaveBeenCalledTimes(1);
+    expect(github.dispatchRepositoryEvent).toHaveBeenCalledTimes(1);
   });
 });
 
