@@ -158,7 +158,7 @@ describe('Absolution ceremony and trace status', () => {
     ).toBeEnabled();
   });
 
-  it('exports a certificate that includes the heart and larger stamp artwork', async () => {
+  it('exports a certificate that preserves the heart and IMG_0947 stamp artwork', async () => {
     logTempleEvent.mockResolvedValue(true);
     const downloadClick = jest
       .spyOn(HTMLAnchorElement.prototype, 'click')
@@ -177,9 +177,15 @@ describe('Absolution ceremony and trace status', () => {
 
     expect(certificate).toContainElement(heart);
     expect(certificate).toContainElement(stamp);
-    expect(stampImage.className).toContain('w-[240px]');
-    expect(stampImage.className).toContain('brightness-110');
-    expect(heart.className).toContain('brightness-110');
+    expect(heart).toHaveAttribute(
+      'src',
+      expect.stringContaining('Heart1.png')
+    );
+    expect(stampImage).toHaveAttribute(
+      'src',
+      expect.stringContaining('IMG_0947.png')
+    );
+    expect(stamp).toHaveAttribute('data-visible', 'true');
 
     fireEvent.click(
       screen.getByRole('button', { name: /SAVE CERTIFICATE/i })
@@ -198,6 +204,72 @@ describe('Absolution ceremony and trace status', () => {
     );
     await waitFor(() => expect(toDataURL).toHaveBeenCalled());
     await waitFor(() => expect(downloadClick).toHaveBeenCalled());
+  });
+
+  it('shows a busy save state while the certificate export is pending', async () => {
+    logTempleEvent.mockResolvedValue(true);
+    let resolveCanvas: ((value: { toDataURL: () => string }) => void) | undefined;
+    const downloadClick = jest
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => {});
+
+    html2canvasMock.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveCanvas = resolve;
+        })
+    );
+
+    render(<AbsolutionClient />);
+    startCeremony();
+    await flushTrace();
+    await advanceCeremony();
+    await revealStamp();
+
+    fireEvent.click(
+      screen.getByRole('button', { name: /SAVE CERTIFICATE/i })
+    );
+
+    const save = await screen.findByRole('button', { name: /Saving…/i });
+
+    expect(save).toBeDisabled();
+    expect(save).toHaveAttribute('aria-busy', 'true');
+
+    await act(async () => {
+      resolveCanvas?.({ toDataURL });
+      await Promise.resolve();
+    });
+
+    await waitFor(() => expect(downloadClick).toHaveBeenCalled());
+    expect(
+      screen.getByRole('button', { name: /SAVE CERTIFICATE/i })
+    ).toBeEnabled();
+  });
+
+  it('surfaces a private, inline error when the certificate cannot be exported', async () => {
+    logTempleEvent.mockResolvedValue(true);
+    html2canvasMock.mockRejectedValueOnce(new Error('canvas blocked'));
+    const consoleError = jest.spyOn(console, 'error').mockImplementation(() => {});
+
+    render(<AbsolutionClient />);
+    startCeremony();
+    await flushTrace();
+    await advanceCeremony();
+    await revealStamp();
+
+    fireEvent.click(
+      screen.getByRole('button', { name: /SAVE CERTIFICATE/i })
+    );
+
+    await waitFor(() =>
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        /certificate could not be saved/i
+      )
+    );
+    expect(
+      screen.getByRole('button', { name: /SAVE CERTIFICATE/i })
+    ).toBeEnabled();
+    expect(consoleError).toHaveBeenCalled();
   });
 
   it('resets the ritual back to confession', async () => {
@@ -243,22 +315,27 @@ describe('Absolution ceremony and trace status', () => {
     expect(note).toHaveTextContent(/Only the ceremony itself joins/i);
   });
 
-  it('keeps the canonical standalone page mode as the default', () => {
+  it('keeps the canonical standalone page mode as the default night chapel', () => {
     const { container } = render(<AbsolutionClient />);
     const page = container.querySelector('.absolution-page');
 
     expect(page).toHaveAttribute('data-absolution-variant', 'page');
+    expect(page).toHaveAttribute('data-absolution-surface', 'night-chapel');
+    expect(page).toHaveAttribute('data-temple-theme', 'dark');
     expect(page).not.toHaveClass('absolution-page--modal');
-    expect(container.querySelector('.noise-overlay')).toBeTruthy();
+    expect(screen.getByTestId('absolution-grain')).toBeInTheDocument();
   });
 
-  it('renders a compact modal variant without the standalone top bar', () => {
+  it('renders a compact modal variant without the standalone top bar or inner dialog', () => {
     const { container } = render(<AbsolutionClient variant="modal" />);
     const page = container.querySelector('.absolution-page');
 
     expect(page).toHaveAttribute('data-absolution-variant', 'modal');
+    expect(page).toHaveAttribute('data-absolution-surface', 'lamplight');
     expect(page).toHaveClass('absolution-page--modal');
-    expect(container.querySelector('.noise-overlay')).toBeNull();
+    expect(page).not.toHaveAttribute('data-temple-theme');
+    expect(container.querySelector('[data-testid="absolution-grain"]')).toBeNull();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(
       screen.queryByRole('link', { name: /Back to Temple/i })
     ).not.toBeInTheDocument();

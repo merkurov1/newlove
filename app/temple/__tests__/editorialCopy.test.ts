@@ -13,7 +13,6 @@ const AUTHORED_FILES = [
   'components/TempleTopBar.tsx',
   'components/temple/AddToHomePrompt.tsx',
   'components/temple/RitualModal.tsx',
-  'components/temple/AbsolutionModal.tsx',
   'components/temple/TempleChronicles.tsx',
   'lib/temple/feed.ts',
   'lib/temple/ritualMenu.ts',

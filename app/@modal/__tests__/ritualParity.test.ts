@@ -36,7 +36,7 @@ const PARITY = [
     modal: 'app/@modal/(.)absolution/page.tsx',
     standalone: 'app/absolution/page.tsx',
     experience: 'app/absolution/AbsolutionClient',
-    shell: 'AbsolutionModal',
+    shell: 'RitualModal',
   },
 ] as const;
 
@@ -67,16 +67,19 @@ describe('ritual modal and standalone route parity', () => {
     expect(castSource).toContain('min-h-full');
   });
 
-  it('keeps Absolution in a dedicated compact modal over the Temple', () => {
+  it('keeps Absolution in the shared RitualModal shell with no second dialog', () => {
     const modalSource = read('app/@modal/(.)absolution/page.tsx');
-    const shellSource = read('components/temple/AbsolutionModal.tsx');
+    const shellSource = read('components/temple/RitualModal.tsx');
 
-    expect(modalSource).toContain('AbsolutionModal');
-    expect(modalSource).not.toContain('RitualModal');
-    expect(shellSource).toContain('absolution-modal');
+    expect(modalSource).toContain('RitualModal');
+    expect(modalSource).toContain('variant="modal"');
+    expect(modalSource).not.toMatch(/\bAbsolutionModal\b/);
+    expect(shellSource).toContain('role="dialog"');
     expect(shellSource).toContain('registerTelegramBackHandler');
-    expect(shellSource).toContain('window.scrollTo');
-    expect(shellSource).toContain('returnFocusRef.current?.focus');
+    expect(shellSource).toContain('temple-modal__dock');
+    expect(fs.existsSync(path.join(ROOT, 'components/temple/AbsolutionModal.tsx'))).toBe(
+      false
+    );
   });
 
   it('renders immersive scenes in the modal scene slot', () => {

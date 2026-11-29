@@ -112,8 +112,7 @@ pass. User-generated content is listed separately and was not edited.
   Stripe note, status, aria labels.
 - `components/TempleTopBar.tsx` — back labels.
 - `components/temple/AddToHomePrompt.tsx` — Home Screen offer.
-- `components/temple/RitualModal.tsx` — ritual dialog chrome.
-- `components/temple/AbsolutionModal.tsx` — Absolution dialog chrome.
+- `components/temple/RitualModal.tsx` — shared ritual dialog chrome.
 - `components/temple/TempleChronicles.tsx` — statistics, live/empty/error
   states, identity opt-in, pagination.
 - `lib/temple/feed.ts` — public ritual labels and descriptions.

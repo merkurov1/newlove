@@ -14,8 +14,8 @@ const FOCUSABLE_SELECTOR = [
 /**
  * Shared focus management for the Temple's non-payment dialogs.
  *
- * The ritual shells (RitualModal and AbsolutionModal) own their own ceremony
- * focus. The lighter Info and Chronicles panels use this hook so every dialog
+ * The shared RitualModal shell owns the ritual ceremony focus. The lighter
+ * Info and Chronicles panels use this hook so every dialog
  * behaves the same way: focus moves inside on open, Tab stays inside, Escape
  * closes it, and focus returns to the control that opened it.
  */

@@ -195,7 +195,7 @@ export default function RitualModal({
           <strong>{title}</strong>
           {timerLabel && (
             <span
-              className="temple-modal__timer font-mono text-[10px] uppercase tracking-[.14em] text-amber-200/80"
+              className="temple-modal__timer font-mono text-[10px] uppercase tracking-[.14em]"
               role="timer"
             >
               {timerLabel}
