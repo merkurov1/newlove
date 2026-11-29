@@ -584,6 +584,13 @@ export function useNewPostModal({
               site_name: data.site_name,
               favicon: data.favicon,
               domain: data.domain,
+              canonical_url:
+                normalizeExtractedUrl(
+                  typeof data.canonical_url === 'string'
+                    ? data.canonical_url
+                    : '',
+                ) ?? finalUrl,
+              preview_status: data.preview_status,
             },
           },
         ];
@@ -611,6 +618,7 @@ export function useNewPostModal({
                 preview: {
                   url: normalized,
                   title: normalized,
+                  preview_status: 'unavailable',
                 },
               },
             ]

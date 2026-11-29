@@ -26,6 +26,14 @@ function apiResponse(body: Record<string, unknown>): Response {
   } as unknown as Response;
 }
 
+function errorResponse(body: Record<string, unknown>, status = 500): Response {
+  return {
+    ok: false,
+    status,
+    json: async () => body,
+  } as unknown as Response;
+}
+
 function deferredResponse() {
   let resolve!: (value: Response) => void;
   const promise = new Promise<Response>((settle) => {
@@ -1171,5 +1179,266 @@ describe('Flow composer dialog accessibility', () => {
     } finally {
       delete (window as { visualViewport?: unknown }).visualViewport;
     }
+  });
+});
+
+describe('Flow modal Financial Times link previews', () => {
+  const originalFetch = global.fetch;
+  const ftUrl =
+    'https://www.ft.com/content/260cdf2f-f878-4b00-9ea3-5253d7697d13';
+  const ftTitle = 'The Russian billionaire with a secret stake in Tether';
+  const ftDescription =
+    'Little-known venture capitalist Vitaly Bezrodnykh was an early investor in the private crypto giant';
+  const ftImage =
+    'https://images.ft.com/v3/image/raw/cover.jpg?source=next-home-page&dpr=2';
+
+  afterEach(() => {
+    global.fetch = originalFetch;
+  });
+
+  it('recognizes an FT.com article pasted into the composer', () => {
+    const pasted = `Read ${ftUrl}?syn-25a6b1a6=1, before it disappears.`;
+    const extracted = extractUrlsFromText(pasted);
+
+    expect(extracted.urls).toEqual([`${ftUrl}?syn-25a6b1a6=1`]);
+    expect(extracted.textWithoutUrls).toBe(
+      'Read , before it disappears.'
+    );
+    expect(
+      normalizeExtractedUrl(
+        'ft.com/content/260cdf2f-f878-4b00-9ea3-5253d7697d13'
+      )
+    ).toBe(
+      'https://ft.com/content/260cdf2f-f878-4b00-9ea3-5253d7697d13'
+    );
+  });
+
+  it('keeps the public FT metadata and canonical URL from a complete preview', async () => {
+    global.fetch = jest.fn().mockResolvedValue(
+      apiResponse({
+        url: ftUrl,
+        domain: 'ft.com',
+        site_name: 'Financial Times',
+        title: ftTitle,
+        description: ftDescription,
+        image: ftImage,
+        canonical_url: ftUrl,
+        preview_status: 'complete',
+      })
+    ) as typeof fetch;
+
+    const { result } = renderHook(() =>
+      useNewPostModal({ open: true, onClose: jest.fn() })
+    );
+
+    await act(async () => {
+      await result.current.parseLink(`${ftUrl}?syn-25a6b1a6=1`);
+    });
+
+    await waitFor(() => {
+      expect(result.current.links).toHaveLength(1);
+    });
+
+    const link = result.current.links[0];
+
+    expect(link.url).toBe(ftUrl);
+    expect(link.preview.title).toBe(ftTitle);
+    expect(link.preview.description).toBe(ftDescription);
+    expect(link.preview.image).toBe(ftImage);
+    expect(link.preview.canonical_url).toBe(ftUrl);
+    expect(link.preview.preview_status).toBe('complete');
+    expect(result.current.busy).toBe(false);
+  });
+
+  it('keeps a paywalled FT link attached with a partial state and stays usable', async () => {
+    global.fetch = jest
+      .fn()
+      .mockResolvedValueOnce(
+        apiResponse({
+          url: ftUrl,
+          domain: 'ft.com',
+          site_name: 'Financial Times',
+          title: ftTitle,
+          canonical_url: ftUrl,
+          preview_status: 'partial',
+        })
+      )
+      .mockResolvedValueOnce(
+        apiResponse({
+          url: 'https://example.com/article',
+          domain: 'example.com',
+          title: 'Example article',
+          preview_status: 'complete',
+        })
+      ) as typeof fetch;
+
+    const { result } = renderHook(() =>
+      useNewPostModal({ open: true, onClose: jest.fn() })
+    );
+
+    await act(async () => {
+      await result.current.parseLink(ftUrl);
+    });
+
+    await waitFor(() => {
+      expect(result.current.links).toHaveLength(1);
+    });
+
+    expect(result.current.links[0].preview.preview_status).toBe('partial');
+    expect(result.current.links[0].preview.description).toBeUndefined();
+
+    // The modal is still functional: a normal destination can be added.
+    await act(async () => {
+      await result.current.parseLink('https://example.com/article');
+    });
+
+    await waitFor(() => {
+      expect(result.current.links).toHaveLength(2);
+    });
+
+    expect(result.current.isParsingLink).toBe(false);
+    expect(result.current.canPost).toBe(true);
+
+    render(
+      <LinkPreviewCard
+        url={ftUrl}
+        preview={result.current.links[0].preview}
+      />
+    );
+
+    const receipt = screen
+      .getByText('Limited preview')
+      .closest('[data-attachment]');
+
+    expect(receipt).toHaveAttribute('data-preview-status', 'partial');
+    expect(receipt).toHaveAttribute('data-preview-state', 'partial');
+    expect(screen.getByText(ftTitle)).toBeInTheDocument();
+  });
+
+  it('marks an unreadable FT link as unavailable without inventing metadata', async () => {
+    global.fetch = jest.fn().mockResolvedValue(
+      apiResponse({
+        url: ftUrl,
+        domain: 'ft.com',
+        site_name: 'Financial Times',
+        title: 'Financial Times',
+        preview_status: 'unavailable',
+      })
+    ) as typeof fetch;
+
+    const { result } = renderHook(() =>
+      useNewPostModal({ open: true, onClose: jest.fn() })
+    );
+
+    await act(async () => {
+      await result.current.parseLink(ftUrl);
+    });
+
+    await waitFor(() => {
+      expect(result.current.links).toHaveLength(1);
+    });
+
+    const link = result.current.links[0];
+
+    expect(link.url).toBe(ftUrl);
+    expect(link.preview.preview_status).toBe('unavailable');
+    expect(link.preview.description).toBeUndefined();
+    expect(link.preview.image).toBeUndefined();
+
+    render(<LinkPreviewCard url={ftUrl} preview={link.preview} />);
+
+    const receipt = screen
+      .getByText('Preview unavailable')
+      .closest('[data-attachment]');
+
+    expect(receipt).toHaveAttribute('data-preview-status', 'unavailable');
+    expect(receipt).toHaveAttribute('data-preview-state', 'fallback');
+    expect(screen.queryByText(ftTitle)).not.toBeInTheDocument();
+  });
+
+  it('keeps an FT URL attached when the preview request itself fails', async () => {
+    global.fetch = jest
+      .fn()
+      .mockResolvedValue(
+        errorResponse({ error: 'Could not fetch link preview.' })
+      ) as typeof fetch;
+
+    const { result } = renderHook(() =>
+      useNewPostModal({ open: true, onClose: jest.fn() })
+    );
+
+    await act(async () => {
+      await result.current.parseLink(ftUrl);
+    });
+
+    await waitFor(() => {
+      expect(result.current.links).toHaveLength(1);
+    });
+
+    expect(result.current.links[0].url).toBe(ftUrl);
+    expect(result.current.links[0].preview.preview_status).toBe('unavailable');
+    expect(result.current.error).toBeNull();
+    expect(result.current.busy).toBe(false);
+    expect(result.current.canPost).toBe(true);
+  });
+
+  it('serializes the public FT metadata for the published link card', async () => {
+    let savedPayload: Record<string, any> | null = null;
+
+    global.fetch = jest.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+
+        if (url.startsWith('/api/flow/parse-url')) {
+          return apiResponse({
+            url: ftUrl,
+            domain: 'ft.com',
+            site_name: 'Financial Times',
+            title: ftTitle,
+            description: ftDescription,
+            image: ftImage,
+            canonical_url: ftUrl,
+            preview_status: 'complete',
+          });
+        }
+
+        if (url === '/api/flow/items' && init?.method === 'POST') {
+          savedPayload = JSON.parse(String(init.body));
+          return apiResponse({ success: true, item: { id: 'ft-link' } });
+        }
+
+        return apiResponse({});
+      }
+    ) as typeof fetch;
+
+    const { result } = renderHook(() =>
+      useNewPostModal({ open: true, onClose: jest.fn() })
+    );
+
+    await act(async () => {
+      await result.current.parseLink(`${ftUrl}?syn-25a6b1a6=1`);
+    });
+
+    await waitFor(() => {
+      expect(result.current.links).toHaveLength(1);
+    });
+
+    await act(async () => {
+      await result.current.finish();
+    });
+
+    await waitFor(() => {
+      expect(savedPayload).not.toBeNull();
+    });
+
+    expect(savedPayload?.source_url).toBe(ftUrl);
+    expect(savedPayload?.metadata.link_previews?.[0]).toMatchObject({
+      url: ftUrl,
+      title: ftTitle,
+      description: ftDescription,
+      image: ftImage,
+      canonical_url: ftUrl,
+      preview_status: 'complete',
+    });
   });
 });

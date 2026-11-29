@@ -99,6 +99,19 @@ function isPrivateIpv6(hostname: string): boolean {
   return false;
 }
 
+/**
+ * How much of the destination's public preview metadata was actually obtained.
+ *
+ * - `complete`   — the document (or the publisher's public feed) supplied the
+ *                  article title, so the card is a real preview.
+ * - `partial`    — some public fields are available but the source only exposes
+ *                  a limited view (paywall/bot shell). Missing fields are never
+ *                  invented.
+ * - `unavailable`— nothing beyond the hostname could be read. The URL is still
+ *                  attached, but the composer must label it as unavailable.
+ */
+export type ParsedUrlPreviewStatus = 'complete' | 'partial' | 'unavailable';
+
 export type ParsedUrlResult = {
   url: string;
   isYouTube: boolean;
@@ -108,6 +121,12 @@ export type ParsedUrlResult = {
   image?: string | null;
   site_name?: string | null;
   favicon?: string | null;
+  /** Canonical URL declared by the page (or the publisher's clean article URL). */
+  canonical_url?: string | null;
+  /** Truthful preview state; never marks missing metadata as obtained. */
+  preview_status?: ParsedUrlPreviewStatus;
+  /** HTTP status of the page fetch when one was made. */
+  http_status?: number | null;
   videoId?: string | null;
   embedUrl?: string | null;
   youtube?: YouTubeMetadata | null;
@@ -178,6 +197,7 @@ function normalizeHostname(hostname: string): string {
 const KNOWN_PUBLICATIONS: ReadonlyArray<{ domain: string; name: string }> = [
   { domain: 'theartnewspaper.com', name: 'The Art Newspaper' },
   { domain: 'theartnewspaper.ru', name: 'The Art Newspaper Russia' },
+  { domain: 'ft.com', name: 'Financial Times' },
 ];
 
 function publicationForHostname(hostname: string | null | undefined): string | null {
@@ -236,6 +256,236 @@ function isMediumHost(host: string): boolean {
   return lower === 'medium.com' || lower.endsWith('.medium.com');
 }
 
+function isFinancialTimesHost(hostname: string | null | undefined): boolean {
+  const normalized = normalizeHostname(hostname ?? '');
+  return normalized === 'ft.com' || normalized.endsWith('.ft.com');
+}
+
+/**
+ * FT uses a generic document title for its bot/consent/paywall shells. Such a
+ * title is not the article headline and must not be presented as one.
+ */
+function isFinancialTimesNonArticleTitle(title: string): boolean {
+  const lower = title.trim().toLowerCase();
+
+  return (
+    lower === 'financial times' ||
+    lower === 'ft.com' ||
+    /^(subscribe|sign in|log in|access denied|just a moment|attention required|are you a robot)/i.test(
+      lower
+    )
+  );
+}
+
+const FT_ARTICLE_ID = /\/content\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(?:\/|$)/i;
+const FT_RSS_TIMEOUT_MS = 5_000;
+
+/**
+ * FT publishes public RSS feeds even when it challenges HTML requests from
+ * cloud/datacenter addresses. The feeds carry the headline, standfirst, clean
+ * article URL and (on the home feeds) a thumbnail. They are the publisher's own
+ * syndication surface, so reading them is not a paywall or bot-protection
+ * bypass; they only ever expose metadata FT chose to publish publicly.
+ */
+const FT_RSS_FEEDS = [
+  'https://www.ft.com/rss/home',
+  'https://www.ft.com/rss/world',
+  'https://www.ft.com/rss/companies',
+] as const;
+
+/**
+ * Extract the article UUID from an FT.com content URL. FT URLs do not carry a
+ * readable slug, so the UUID is the only stable identity between an article URL
+ * and the public feed entry.
+ */
+export function financialTimesArticleId(value: string): string | null {
+  try {
+    const url = new URL(value);
+    if (!isFinancialTimesHost(url.hostname)) return null;
+
+    const match = url.pathname.match(FT_ARTICLE_ID);
+    return match ? match[1].toLowerCase() : null;
+  } catch {
+    return null;
+  }
+}
+
+function financialTimesCanonicalUrl(articleId: string): string {
+  return `https://www.ft.com/content/${articleId}`;
+}
+
+type PreviewStatusInput = {
+  title?: string | null;
+  description?: string | null;
+  image?: string | null;
+  /** True when the title came from the document itself, not the hostname. */
+  hasDocumentTitle?: boolean;
+  /** True when the publisher exposes only a locked/metered view. */
+  restricted?: boolean;
+};
+
+function classifyPreviewStatus({
+  title,
+  description,
+  image,
+  hasDocumentTitle = false,
+  restricted = false,
+}: PreviewStatusInput): ParsedUrlPreviewStatus {
+  const hasTitle = Boolean(hasDocumentTitle && title?.trim());
+  const hasDescription = Boolean(description?.trim());
+  const hasImage = Boolean(image?.trim());
+
+  if (restricted) {
+    return hasTitle || hasDescription || hasImage ? 'partial' : 'unavailable';
+  }
+
+  if (hasTitle) return 'complete';
+  if (hasDescription || hasImage) return 'partial';
+  return 'unavailable';
+}
+
+/**
+ * FT marks locked/metered articles in the document itself. Detecting the
+ * publisher's own signal keeps a paywalled headline from being presented as a
+ * fully obtained preview.
+ */
+function isPaywalledDocument($: cheerio.CheerioAPI): boolean {
+  const tier = [
+    $('meta[property="article:content_tier"]').first().attr('content'),
+    $('meta[name="article:content_tier"]').first().attr('content'),
+    $('meta[property="og:article:content_tier"]').first().attr('content'),
+    $('meta[name="content_tier"]').first().attr('content'),
+    $('html').attr('data-content-tier'),
+  ]
+    .map((value) => value?.trim().toLowerCase())
+    .find(Boolean);
+
+  if (tier === 'locked' || tier === 'metered' || tier === 'registered') {
+    return true;
+  }
+
+  return (
+    $(
+      '[data-paywall], [data-component="paywall"], [data-content-tier="locked"]'
+    ).length > 0
+  );
+}
+
+function decodeFeedText(value: string): string {
+  return value
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#0*39;|&apos;/g, "'")
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+type FinancialTimesFeedItem = {
+  url: string;
+  title: string | null;
+  description: string | null;
+  image: string | null;
+};
+
+function parseFinancialTimesFeed(
+  xml: string,
+  articleId: string
+): FinancialTimesFeedItem | null {
+  const $ = cheerio.load(xml, { xmlMode: true });
+
+  for (const element of $('item').toArray()) {
+    const item = $(element);
+    const guid = item.find('guid').first().text().trim().toLowerCase();
+    const link = item.find('link').first().text().trim();
+    const linkId = financialTimesArticleId(link);
+
+    if (guid !== articleId && linkId !== articleId) continue;
+
+    const rawImage =
+      item.find('media\\:thumbnail').attr('url') ??
+      item.find('thumbnail').attr('url') ??
+      item.find('enclosure').attr('url') ??
+      '';
+
+    return {
+      url: financialTimesCanonicalUrl(articleId),
+      title: decodeFeedText(item.find('title').first().text()) || null,
+      description:
+        decodeFeedText(item.find('description').first().text()) || null,
+      image: rawImage ? decodeFeedText(rawImage) : null,
+    };
+  }
+
+  return null;
+}
+
+async function fetchFinancialTimesRssPreview(
+  articleId: string
+): Promise<FinancialTimesFeedItem | null> {
+  const responses = await Promise.allSettled(
+    FT_RSS_FEEDS.map(async (feedUrl) => {
+      const response = await fetchSafePublicUrl(
+        feedUrl,
+        {
+          headers: {
+            'User-Agent': BROWSER_UA,
+            Accept:
+              'application/rss+xml,application/xml,text/xml;q=0.9,*/*;q=0.8',
+          },
+          signal: AbortSignal.timeout(FT_RSS_TIMEOUT_MS),
+        },
+        1
+      );
+
+      if (!response.ok) return null;
+
+      const xml = (await response.text()).slice(0, MAX_HTML_BYTES);
+      return parseFinancialTimesFeed(xml, articleId);
+    })
+  );
+
+  for (const response of responses) {
+    if (response.status === 'fulfilled' && response.value) {
+      return response.value;
+    }
+  }
+
+  return null;
+}
+
+function financialTimesFeedResult(
+  item: FinancialTimesFeedItem,
+  restricted: boolean
+): ParsedUrlResult {
+  const title = item.title?.trim() || null;
+  const description = item.description?.trim() || null;
+  const image = item.image?.trim() || null;
+
+  return {
+    url: item.url,
+    isYouTube: false,
+    domain: 'ft.com',
+    title,
+    description,
+    image,
+    site_name: publicationForHostname('ft.com') ?? 'Financial Times',
+    favicon: faviconFor('ft.com', false),
+    canonical_url: item.url,
+    preview_status: classifyPreviewStatus({
+      title,
+      description,
+      image,
+      hasDocumentTitle: Boolean(title),
+      // The feed supplied the public fields, but the article page itself was
+      // blocked or locked. Keep that limitation visible to the composer.
+      restricted,
+    }),
+  };
+}
+
 function fallbackPreview(url: string, hostname: string): ParsedUrlResult {
   const domain = normalizeHostname(hostname);
   const isMedium = isMediumHost(hostname);
@@ -249,6 +499,8 @@ function fallbackPreview(url: string, hostname: string): ParsedUrlResult {
     site_name: siteName,
     title: siteName,
     favicon: faviconFor(domain, isMedium),
+    canonical_url: null,
+    preview_status: 'unavailable',
   };
 }
 
@@ -294,6 +546,13 @@ async function fetchMediumRssFallback(
           image: imgMatch ? imgMatch[1] : null,
           site_name: 'Medium',
           favicon: 'https://medium.com/favicon.ico',
+          canonical_url: item.link || urlStr,
+          preview_status: classifyPreviewStatus({
+            title: item.title,
+            description: item.contentSnippet,
+            image: imgMatch?.[1],
+            hasDocumentTitle: Boolean(item.title),
+          }),
         };
       }
     }
@@ -307,6 +566,12 @@ async function fetchMediumRssFallback(
         description: feed.description || null,
         site_name: 'Medium',
         favicon: 'https://medium.com/favicon.ico',
+        canonical_url: urlStr,
+        preview_status: classifyPreviewStatus({
+          title: feed.title,
+          description: feed.description,
+          hasDocumentTitle: true,
+        }),
       };
     }
   } catch (err) {
@@ -344,6 +609,15 @@ export async function parseUrl(rawUrl: string): Promise<ParsedUrlResult> {
           image: ytInfo.metadata.thumbnail_url,
           site_name: 'YouTube',
           favicon: 'https://www.google.com/s2/favicons?domain=youtube.com&sz=64',
+          canonical_url: ytInfo.canonicalUrl,
+          preview_status: classifyPreviewStatus({
+            title: ytInfo.metadata.title,
+            description: ytInfo.metadata.author_name
+              ? `Channel: ${ytInfo.metadata.author_name}`
+              : null,
+            image: ytInfo.metadata.thumbnail_url,
+            hasDocumentTitle: Boolean(ytInfo.metadata.title),
+          }),
           videoId: ytInfo.videoId,
           embedUrl: `https://www.youtube-nocookie.com/embed/${ytInfo.videoId}`,
           youtube: ytInfo.metadata,
@@ -364,6 +638,8 @@ export async function parseUrl(rawUrl: string): Promise<ParsedUrlResult> {
         image: thumbnail,
         site_name: 'YouTube',
         favicon: 'https://www.google.com/s2/favicons?domain=youtube.com&sz=64',
+        canonical_url: `https://www.youtube.com/watch?v=${videoId}`,
+        preview_status: 'complete',
         videoId,
         embedUrl: `https://www.youtube-nocookie.com/embed/${videoId}`,
         youtube: {
@@ -381,6 +657,7 @@ export async function parseUrl(rawUrl: string): Promise<ParsedUrlResult> {
   }
 
   // 2. Generic Web Link: Fetch HTML & Parse OpenGraph tags
+  const ftArticleId = financialTimesArticleId(normalized);
   try {
     let res: Response | null = null;
 
@@ -419,6 +696,16 @@ export async function parseUrl(rawUrl: string): Promise<ParsedUrlResult> {
         if (rssResult) return rssResult;
       }
 
+      // Short links (on.ft.com) only reveal the article UUID after the
+      // redirect, so prefer the final response URL when the input had none.
+      const blockedArticleId =
+        ftArticleId ?? financialTimesArticleId(res?.url ?? '');
+
+      if (blockedArticleId) {
+        const feedItem = await fetchFinancialTimesRssPreview(blockedArticleId);
+        if (feedItem) return financialTimesFeedResult(feedItem, true);
+      }
+
       return fallbackPreview(normalized, parsedUrl.hostname);
     }
 
@@ -437,11 +724,11 @@ export async function parseUrl(rawUrl: string): Promise<ParsedUrlResult> {
     // identity. The requested URL may use a non-www host or tracking params,
     // while both Art Newspaper editions declare a www canonical URL.
     const canonicalUrl = canonicalUrlFromDocument($, finalUrl);
-    const resolvedUrl = canonicalUrl || finalUrl;
-    const resolvedHostname = hostnameForUrl(resolvedUrl, parsedUrl.hostname);
-    const resolvedDomain = normalizeHostname(resolvedHostname);
-    const resolvedIsMedium = isMediumHost(resolvedHostname);
-    const recognizedResolvedPublication =
+    let resolvedUrl = canonicalUrl || finalUrl;
+    let resolvedHostname = hostnameForUrl(resolvedUrl, parsedUrl.hostname);
+    let resolvedDomain = normalizeHostname(resolvedHostname);
+    let resolvedIsMedium = isMediumHost(resolvedHostname);
+    let recognizedResolvedPublication =
       publicationForHostname(resolvedHostname);
 
     const getMeta = (...selectors: string[]): string | null => {
@@ -452,10 +739,21 @@ export async function parseUrl(rawUrl: string): Promise<ParsedUrlResult> {
       return null;
     };
 
-    let title =
+    const documentTitle =
       getMeta('meta[property="og:title"]', 'meta[name="twitter:title"]') ||
       $('title').first().text().trim() ||
-      resolvedDomain;
+      null;
+    const resolvedIsFinancialTimes = isFinancialTimesHost(resolvedHostname);
+
+    let hasDocumentTitle = Boolean(
+      documentTitle &&
+        documentTitle !== resolvedDomain &&
+        !(
+          resolvedIsFinancialTimes &&
+          isFinancialTimesNonArticleTitle(documentTitle)
+        )
+    );
+    let title = documentTitle || resolvedDomain;
 
     // For Medium, generic title `<title>Medium</title>` should fallback to article headline
     if (resolvedIsMedium && (!title || title.trim().toLowerCase() === 'medium')) {
@@ -463,10 +761,11 @@ export async function parseUrl(rawUrl: string): Promise<ParsedUrlResult> {
         $('article h1').first().text().trim() || $('h1').first().text().trim();
       if (articleHeadline) {
         title = articleHeadline;
+        hasDocumentTitle = true;
       }
     }
 
-    const description =
+    let description =
       getMeta(
         'meta[property="og:description"]',
         'meta[name="twitter:description"]',
@@ -494,6 +793,35 @@ export async function parseUrl(rawUrl: string): Promise<ParsedUrlResult> {
       }
     }
 
+    const restrictedByDocument = isPaywalledDocument($);
+    const feedArticleId =
+      (resolvedIsFinancialTimes ? financialTimesArticleId(resolvedUrl) : null) ??
+      ftArticleId;
+    const pageWasLimited = restrictedByDocument || !hasDocumentTitle;
+
+    // FT often answers generic HTML requests with a bot/paywall shell that has
+    // no article metadata. The public RSS feed still carries the headline,
+    // standfirst, clean URL and thumbnail, so fill only what the page did not
+    // provide. A locked page stays marked as a partial preview.
+    if (feedArticleId && pageWasLimited) {
+      const feedItem = await fetchFinancialTimesRssPreview(feedArticleId);
+
+      if (feedItem) {
+        if (feedItem.title && !hasDocumentTitle) {
+          title = feedItem.title;
+          hasDocumentTitle = true;
+        }
+
+        description = description || feedItem.description;
+        image = image || feedItem.image;
+        resolvedUrl = feedItem.url;
+        resolvedHostname = hostnameForUrl(resolvedUrl, 'ft.com');
+        resolvedDomain = normalizeHostname(resolvedHostname);
+        resolvedIsMedium = false;
+        recognizedResolvedPublication = publicationForHostname(resolvedHostname);
+      }
+    }
+
     const site_name =
       (resolvedIsMedium ? 'Medium' : null) ||
       recognizedResolvedPublication ||
@@ -509,6 +837,15 @@ export async function parseUrl(rawUrl: string): Promise<ParsedUrlResult> {
       image,
       site_name,
       favicon: faviconFor(resolvedDomain, resolvedIsMedium),
+      canonical_url: resolvedUrl,
+      preview_status: classifyPreviewStatus({
+        title: hasDocumentTitle ? title : null,
+        description,
+        image,
+        hasDocumentTitle,
+        restricted: pageWasLimited,
+      }),
+      http_status: res.status,
     };
   } catch (error) {
     console.warn('[parseUrl] Fetching URL failed, returning fallback domain info:', error);
@@ -516,6 +853,11 @@ export async function parseUrl(rawUrl: string): Promise<ParsedUrlResult> {
     if (isMedium) {
       const rssResult = await fetchMediumRssFallback(normalized, domain);
       if (rssResult) return rssResult;
+    }
+
+    if (ftArticleId) {
+      const feedItem = await fetchFinancialTimesRssPreview(ftArticleId);
+      if (feedItem) return financialTimesFeedResult(feedItem, true);
     }
 
     return fallbackPreview(normalized, parsedUrl.hostname);

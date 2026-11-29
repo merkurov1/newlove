@@ -75,6 +75,38 @@ describe('/api/flow/parse-url', () => {
     expect(json.site_name).toBe('The Art Newspaper Russia');
   });
 
+  it('returns FT.com metadata together with its truthful preview state', async () => {
+    const ftUrl =
+      'https://www.ft.com/content/260cdf2f-f878-4b00-9ea3-5253d7697d13';
+
+    parseUrl.mockResolvedValue({
+      url: ftUrl,
+      domain: 'ft.com',
+      site_name: 'Financial Times',
+      title: 'The Russian billionaire with a secret stake in Tether',
+      description: 'Little-known venture capitalist',
+      image: 'https://images.ft.com/v3/image/raw/cover.jpg',
+      canonical_url: ftUrl,
+      preview_status: 'partial',
+      isYouTube: false,
+    });
+
+    const response = await GET(
+      new Request(
+        `http://localhost/api/flow/parse-url?url=${encodeURIComponent(
+          `${ftUrl}?syn-25a6b1a6=1`
+        )}`
+      ) as any
+    );
+    const json = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(parseUrl).toHaveBeenCalledWith(`${ftUrl}?syn-25a6b1a6=1`);
+    expect(json.domain).toBe('ft.com');
+    expect(json.canonical_url).toBe(ftUrl);
+    expect(json.preview_status).toBe('partial');
+  });
+
   it('rejects a request without a URL', async () => {
     const response = await GET(
       new Request('http://localhost/api/flow/parse-url') as any

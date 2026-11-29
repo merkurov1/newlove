@@ -201,15 +201,34 @@ type LinkPreviewCardProps = {
 
 function hasPreviewMetadata(preview: LinkPreview, url: string): boolean {
   const title = preview.title?.trim();
+  const target = url.trim();
+  const domain = preview.domain?.trim();
+  const siteName = preview.site_name?.trim();
+  const titleIsPlaceholder =
+    !title || title === target || title === domain || title === siteName;
 
+  // A hostname or site label on its own is not a preview. Only a real headline,
+  // description or image proves that public metadata was obtained.
   return Boolean(
-    preview.site_name?.trim() ||
-      preview.domain?.trim() ||
+    (title && !titleIsPlaceholder) ||
       preview.description?.trim() ||
-      preview.image?.trim() ||
-      preview.favicon?.trim() ||
-      (title && title !== url.trim()),
+      preview.image?.trim()
   );
+}
+
+function previewState(
+  preview: LinkPreview,
+  url: string
+): "complete" | "partial" | "unavailable" {
+  if (
+    preview.preview_status === "complete" ||
+    preview.preview_status === "partial" ||
+    preview.preview_status === "unavailable"
+  ) {
+    return preview.preview_status;
+  }
+
+  return hasPreviewMetadata(preview, url) ? "complete" : "unavailable";
 }
 
 /**
@@ -227,16 +246,22 @@ export function LinkPreviewCard({
   const rawTitle = preview.title?.trim();
   const title = (rawTitle && rawTitle !== url.trim() ? rawTitle : "") || domain || url;
   const sourceLabel = preview.site_name?.trim() || domain || "Open link";
-  const previewUnavailable = !hasPreviewMetadata(preview, url);
+  const state = previewState(preview, url);
+  const previewUnavailable = state === "unavailable";
+  const previewPartial = state === "partial";
+  const showPreviewState = previewUnavailable || previewPartial;
   const showSource =
-    previewUnavailable || sourceLabel.toLowerCase() !== title.toLowerCase();
+    showPreviewState || sourceLabel.toLowerCase() !== title.toLowerCase();
   const favicon = safeImageSource(preview.favicon);
   const safeUrl = isHttpUrl(url) ? url : undefined;
 
   return (
     <div
       data-attachment="link"
-      data-preview-state={previewUnavailable ? "fallback" : "complete"}
+      data-preview-state={
+        state === "complete" ? "complete" : state === "partial" ? "partial" : "fallback"
+      }
+      data-preview-status={state}
       className="
         flex min-h-9 w-full items-center gap-2 rounded-md
         bg-black/[0.035] py-1 pl-2 pr-1 sm:max-w-[36rem]
@@ -264,10 +289,14 @@ export function LinkPreviewCard({
           <span
             className={`
               truncate text-[10px] uppercase leading-none tracking-[0.12em] text-[#A39A8D]
-              ${previewUnavailable ? "shrink-0" : "max-w-[45%] shrink-0"}
+              ${showPreviewState ? "shrink-0" : "max-w-[45%] shrink-0"}
             `}
           >
-            {previewUnavailable ? "Preview unavailable" : sourceLabel}
+            {previewUnavailable
+              ? "Preview unavailable"
+              : previewPartial
+                ? "Limited preview"
+                : sourceLabel}
           </span>
         ) : null}
       </a>
