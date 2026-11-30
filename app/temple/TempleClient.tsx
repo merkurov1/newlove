@@ -477,8 +477,8 @@ export default function TempleClient({
       // confession text or a name.
       const isPublicIdentity = item.public_identity === true && type !== 'ABSOLUTION';
       // `item.description` is an English allowlisted projection produced by
-      // the server. English keeps that canonical wording; RU and DE use the
-      // localized ritual wording instead. It is never user content.
+      // the server. English keeps that canonical wording; RU, DE, FR and ES
+      // use the localized ritual wording instead. It is never user content.
       const description =
         language === 'en'
           ? item.description || getTraceAction(type, copy)

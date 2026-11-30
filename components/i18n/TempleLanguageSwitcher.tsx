@@ -83,7 +83,7 @@ export default function TempleLanguageSwitcher({
             href={languageHref(target)}
             hrefLang={target}
             aria-current={active ? 'page' : undefined}
-            aria-label={`${LANGUAGE_META[target].englishName} (${LANGUAGE_META[target].label})`}
+            aria-label={`${LANGUAGE_META[target].nativeName} (${LANGUAGE_META[target].label})`}
             onClick={(event) => {
               rememberLanguage(target);
 

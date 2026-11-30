@@ -51,19 +51,19 @@ describe('TempleLanguageSwitcher', () => {
       'href',
       '/cast'
     );
-    expect(screen.getByRole('link', { name: 'Russian (RU)' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Русский (RU)' })).toHaveAttribute(
       'href',
       '/ru/cast'
     );
-    expect(screen.getByRole('link', { name: 'German (DE)' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Deutsch (DE)' })).toHaveAttribute(
       'href',
       '/de/cast'
     );
-    expect(screen.getByRole('link', { name: 'French (FR)' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Français (FR)' })).toHaveAttribute(
       'href',
       '/fr/cast'
     );
-    expect(screen.getByRole('link', { name: 'Spanish (ES)' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Español (ES)' })).toHaveAttribute(
       'href',
       '/es/cast'
     );
@@ -77,15 +77,15 @@ describe('TempleLanguageSwitcher', () => {
     );
 
     expect(screen.getAllByRole('link')).toHaveLength(5);
-    expect(screen.getByRole('link', { name: 'French (FR)' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Français (FR)' })).toHaveAttribute(
       'href',
       '/fr/cast'
     );
-    expect(screen.getByRole('link', { name: 'Spanish (ES)' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Español (ES)' })).toHaveAttribute(
       'href',
       '/es/cast'
     );
-    expect(screen.getByRole('link', { name: 'German (DE)' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Deutsch (DE)' })).toHaveAttribute(
       'aria-current',
       'page'
     );
@@ -100,7 +100,7 @@ describe('TempleLanguageSwitcher', () => {
       </TempleLocaleProvider>
     );
 
-    expect(screen.getByRole('link', { name: 'German (DE)' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Deutsch (DE)' })).toHaveAttribute(
       'href',
       '/de/temple'
     );
@@ -117,7 +117,7 @@ describe('TempleLanguageSwitcher', () => {
       </TempleLocaleProvider>
     );
 
-    screen.getByRole('link', { name: 'German (DE)' }).click();
+    screen.getByRole('link', { name: 'Deutsch (DE)' }).click();
 
     expect(memory['merkurov.language-choice']).toBe('de');
   });
@@ -151,7 +151,7 @@ describe('TempleLanguageSwitcher', () => {
       for (const target of TEMPLE_LANGUAGES) {
         expect(
           screen.getByRole('link', {
-            name: `${LANGUAGE_META[target].englishName} (${LANGUAGE_META[target].label})`,
+            name: `${LANGUAGE_META[target].nativeName} (${LANGUAGE_META[target].label})`,
           })
         ).toHaveAttribute('href', localizedTemplePath(route, target));
       }
@@ -190,7 +190,7 @@ describe('TempleLanguageSwitcher', () => {
       </TempleLocaleProvider>
     );
 
-    const german = screen.getByRole('link', { name: 'German (DE)' });
+    const german = screen.getByRole('link', { name: 'Deutsch (DE)' });
     const href = german.getAttribute('href') ?? '';
 
     expect(href.startsWith('/de/temple#')).toBe(true);
@@ -219,7 +219,7 @@ describe('TempleLanguageSwitcher', () => {
       </TempleLocaleProvider>
     );
 
-    const german = screen.getByRole('link', { name: 'German (DE)' });
+    const german = screen.getByRole('link', { name: 'Deutsch (DE)' });
     const href = german.getAttribute('href') ?? '';
 
     expect(href.startsWith('/de/vigil?')).toBe(true);

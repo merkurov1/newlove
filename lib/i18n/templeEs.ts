@@ -52,10 +52,10 @@ export const TEMPLE_COPY_ES = {
       ogDescription: 'Soltar una carga digital y recibir la absolución.',
     },
     cast: {
-      title: 'La Tirada — Una lectura de ti | Merkurov Love',
+      title: 'La Tirada — una lectura de ti | Merkurov Love',
       description:
         'La Tirada es un ritual interpretativo de lectura personal en el Templo digital: diez preguntas, un arquetipo y una lectura privada.',
-      ogTitle: 'La Tirada — Una lectura de ti',
+      ogTitle: 'La Tirada — una lectura de ti',
       ogDescription: 'Diez preguntas. Un arquetipo. Una lectura de ti.',
     },
     vigil: {
@@ -107,7 +107,7 @@ export const TEMPLE_COPY_ES = {
     title: 'Templo digital',
     lede: 'Un espacio para estar presente, hacer un pequeño gesto y dejar huella.',
     ritualsTitle: 'Rituales',
-    ritualsNote: 'Cuatro gestos para lo que las palabras no pueden sostener',
+    ritualsNote: 'Cuatro gestos para lo que las palabras no pueden contener',
     ritualNames: {
       calm: 'Calma',
       letitgo: 'Soltar',
@@ -172,7 +172,7 @@ export const TEMPLE_COPY_ES = {
     pierrotCta: 'Hablar con Pierrot',
     enterVigil: 'ENTRAR EN LA VIGILIA',
     addToHome: {
-      title: 'Añadir a inicio',
+      title: 'Añadir a pantalla de inicio',
       body: 'Ten el Templo a un toque.',
       add: 'Añadir',
       later: 'Ahora no',
@@ -265,7 +265,7 @@ export const TEMPLE_COPY_ES = {
     eyebrow: 'Ritual para soltar',
     burdenLabel: 'Tu carga para soltar',
     burdenOptions: {
-      doomscroll: 'El desplazamiento compulsivo después de las tres de la mañana',
+      doomscroll: 'El scroll compulsivo a las tres de la mañana',
       envy: 'La envidia: seguir demasiado de cerca el éxito ajeno',
       crypto: 'La codicia: revisar la cartera cien veces al día',
       ai: 'La pereza: pedir a una IA que escriba cartas de amor',
@@ -290,8 +290,8 @@ export const TEMPLE_COPY_ES = {
     charterSealLegend: 'Sello del corazón',
     pilgrim: 'Peregrino',
     releasedBurden: 'Carga liberada',
-    balance: 'Balance',
-    clear: 'Limpio',
+    balance: 'Equilibrio',
+    clear: 'Ligero',
     absolved: 'Absuelto',
     idLabel: 'ID',
     savedChronicle: 'Ceremonia completada · guardada en la crónica',
@@ -389,7 +389,7 @@ export const TEMPLE_COPY_ES = {
     anonymous: 'Anónimo',
     return: {
       successTitle: 'Confirmando tu ofrenda',
-      cancelTitle: 'Pago cerrado',
+      cancelTitle: 'Pago cancelado',
       cancelBody:
         'No se ha cobrado nada. Puedes volver a hacer una ofrenda cuando quieras.',
       failedTitle: 'Pago no confirmado',
@@ -442,7 +442,7 @@ export const TEMPLE_COPY_ES = {
     intro:
       'Sostén el corazón con suavidad, respira y encuentra un momento de calma en el universo Heart & Angel.',
     aria: 'Escena «La Calma». Mueve el corazón flotante con Intro o la barra espaciadora.',
-    complete: 'Calma encontrada · el ritual está cumplido',
+    complete: 'Calma encontrada · ritual completado',
     stayWithHeart: (seconds) =>
       `Permanece con el corazón ${seconds} segundos para completar el ritual`,
     enableMotion: 'Activar el movimiento',
@@ -469,6 +469,6 @@ export const TEMPLE_COPY_ES = {
     releaseHint: 'Toca para soltar',
     releasing: 'El ángel está soltando el corazón. Espera.',
     tapHint: 'Suelta una carga con el ángel',
-    angelAlt: 'Ángel de Soltar',
+    angelAlt: 'Ángel del ritual Soltar',
   },
 } satisfies TempleCopy;

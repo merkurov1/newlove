@@ -186,8 +186,15 @@ describe('Temple dictionaries', () => {
 
     expect(TEMPLE_COPY.fr.sanctuary.vigils.supporters(1)).toContain('1 gardien');
     expect(TEMPLE_COPY.fr.sanctuary.vigils.supporters(3)).toContain('3 gardiens');
+    // French keeps the singular for zero ("zéro gardien"), unlike English and
+    // Spanish, which use the plural.
+    expect(TEMPLE_COPY.fr.sanctuary.vigils.supporters(0)).toContain('0 gardien');
+    expect(TEMPLE_COPY.es.sanctuary.vigils.supporters(0)).toContain('0 guardianes');
     expect(TEMPLE_COPY.es.sanctuary.vigils.supporters(1)).toContain('1 guardián');
     expect(TEMPLE_COPY.es.sanctuary.vigils.supporters(3)).toContain('3 guardianes');
+    expect(TEMPLE_COPY.fr.sanctuary.vigils.lifetimeOffered(0)).toContain(
+      '0 étincelle offerte'
+    );
     expect(TEMPLE_COPY.fr.sanctuary.vigils.lifetimeOffered(1)).toContain(
       '1 étincelle offerte'
     );
@@ -197,6 +204,14 @@ describe('Temple dictionaries', () => {
     expect(TEMPLE_COPY.es.sanctuary.vigils.lifetimeOffered(2)).toContain(
       '2 chispas ofrecidas'
     );
+    expect(TEMPLE_COPY.fr.letitgo.released(0)).toContain('0 fardeau confié');
+    expect(TEMPLE_COPY.fr.letitgo.heartsReleased(0)).toContain('0 cœur libéré');
+
+    // French typography uses a non-breaking space before the dollar sign and
+    // before two-part punctuation; the dynamic amount itself is untouched.
+    expect(TEMPLE_COPY.fr.sanctuary.supportAmount(25)).toContain('25\u00A0$');
+    expect(TEMPLE_COPY.fr.tribute.offerCta(20)).toContain('20\u00A0$');
+    expect(TEMPLE_COPY.fr.meta.cast.description).toContain('\u00A0:');
 
     const frAria = TEMPLE_COPY.fr.sanctuary.vigils.heartAria({
       lifetime: '2 étincelles offertes',
