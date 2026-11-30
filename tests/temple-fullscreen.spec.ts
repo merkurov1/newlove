@@ -350,13 +350,21 @@ test('navigation and resize never repeat the fullscreen request', async ({ page 
   await page.getByRole('link', { name: /support the temple/i }).click();
   await page.waitForURL('**/tribute');
 
-  expect((await calls(page)).filter((call) => call === 'requestFullscreen')).toHaveLength(1);
+  // Tribute is a canonical full page rather than the intercepted support modal.
+  // The link therefore starts a new document, and its init script resets the
+  // call log. A new WebApp instance is allowed exactly one request, so wait for
+  // that document to finish mounting instead of reading the log mid-navigation.
+  await expect
+    .poll(async () => (await calls(page)).filter((call) => call === 'requestFullscreen').length)
+    .toBe(1);
 
   await page.goBack();
   await page.waitForURL('**/temple');
   await page.getByTestId('temple-topbar').waitFor();
 
-  expect((await calls(page)).filter((call) => call === 'requestFullscreen')).toHaveLength(1);
+  await expect
+    .poll(async () => (await calls(page)).filter((call) => call === 'requestFullscreen').length)
+    .toBe(1);
 
   await page.evaluate(() => {
     window.dispatchEvent(new Event('resize'));
