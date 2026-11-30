@@ -72,13 +72,6 @@ export const TEMPLE_COPY_FR = {
       ogTitle: 'Offrande — Temple numérique',
       ogDescription: 'Soutenir le Temple numérique. Paiement sécurisé assuré par Stripe.',
     },
-    support: {
-      title: 'Soutenir le Temple — Le Sanctuaire | Merkurov Love',
-      description:
-        'Choisissez un montant et poursuivez vers le paiement sécurisé. Le paiement est assuré par Stripe.',
-      ogTitle: 'Soutenir le Temple — Le Sanctuaire',
-      ogDescription: 'Choisissez un montant et poursuivez vers le paiement sécurisé.',
-    },
   },
   nav: {
     world: 'Monde',
@@ -234,29 +227,6 @@ export const TEMPLE_COPY_FR = {
       'Les entrées les plus récentes sont encore en chemin. Les plus anciennes restent ici.',
     days: { today: 'Aujourd’hui', yesterday: 'Hier' },
   },
-  support: {
-    metaTitle: 'Soutenir le Temple — Le Sanctuaire | Merkurov Love',
-    metaDescription:
-      'Choisissez un montant et poursuivez vers le paiement sécurisé. Le paiement est assuré par Stripe.',
-    backToTemple: 'Temple',
-    eyebrow: 'LE SANCTUAIRE',
-    heading: 'Soutenir le Temple',
-    lead: 'Choisissez un montant. Le paiement sécurisé s’ouvre aussitôt\u00A0; rien n’est débité avant votre confirmation.',
-    chooseAmount: 'Choisir un montant',
-    customAria: 'Montant libre de l’offrande en dollars américains',
-    customPlaceholder: 'Montant libre',
-    continue: 'Continuer',
-    opening: 'Ouverture du paiement sécurisé…',
-    status: 'Les montants proposés ouvrent aussitôt le paiement sécurisé.',
-    invalidAmount: (min, max) =>
-      `Saisissez un montant entre ${min}\u00A0$ et ${max}\u00A0$.`,
-    stripe:
-      'Le paiement est traité en toute sécurité par Stripe. Rien n’est débité avant votre confirmation.',
-    thanks: 'Votre offrande aide à garder le Temple ouvert. Merci.',
-    supportAmount: (amount) => `Soutenir le Temple avec ${amount}\u00A0$`,
-    supportAmountTitle: (amount) => `Poursuivre vers le paiement sécurisé de ${amount}\u00A0$`,
-    checkoutError: 'Le paiement sécurisé n’a pas pu être ouvert. Réessayez.',
-  },
   absolution: {
     metaTitle: 'Absolution — Temple numérique | Merkurov Love',
     metaDescription:
@@ -375,18 +345,23 @@ export const TEMPLE_COPY_FR = {
     metaDescription:
       'Soutenez le Temple numérique par une offrande. Paiement sécurisé assuré par Stripe.',
     backToTemple: 'Retour au Temple',
-    eyebrow: 'Heart & Angel · Temple numérique',
+    eyebrow: 'LE SANCTUAIRE',
     title: 'Offrande',
     subtitle:
-      'Soutenez le Temple numérique. Choisissez un montant et poursuivez vers le paiement sécurisé.',
+      'Choisissez un montant. Le paiement sécurisé s’ouvre aussitôt\u00A0; rien n’est débité avant votre confirmation.',
     amountTitle: 'Choisir un montant',
+    chooseAmount: 'Choisir un montant',
     customAmount: 'Montant libre',
     customPlaceholder: 'Montant libre',
+    continue: 'Continuer',
     offer: 'Offrir',
     opening: 'Ouverture…',
     total: 'Total des offrandes',
     lastDonor: 'Dernière offrande',
     anonymous: 'Anonyme',
+    status: 'Les montants proposés ouvrent aussitôt le paiement sécurisé.',
+    invalidAmount: (min, max) =>
+      `Saisissez un montant entre ${min}\u00A0$ et ${max}\u00A0$.`,
     return: {
       successTitle: 'Confirmation de votre offrande',
       cancelTitle: 'Paiement annulé',

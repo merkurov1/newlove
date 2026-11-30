@@ -75,10 +75,10 @@ describe('route-scoped Telegram chrome', () => {
 
   it('keeps the daylight Temple palette on child and Flow routes', () => {
     for (const path of [
-      '/temple/support',
+      '/tribute',
       '/vigil',
       '/fr/vigil',
-      '/es/temple/support',
+      '/es/tribute',
       '/heartandangel/world',
       '/flow',
       '/flow/a-post',

@@ -61,10 +61,11 @@ English keeps the existing unprefixed URL; RU and DE reuse the same real slugs.
 | Cast | `/cast` | `/ru/cast` | `/de/cast` |
 | Vigil | `/vigil` | `/ru/vigil` | `/de/vigil` |
 | Tribute | `/tribute` | `/ru/tribute` | `/de/tribute` |
-| Support | `/temple/support` | `/ru/temple/support` | `/de/temple/support` |
+| Support (legacy) | `/temple/support` → `/tribute` | `/ru/temple/support` → `/ru/tribute` | `/de/temple/support` → `/de/tribute` |
 
-The tests also assert that each of these 24 URLs has a real `page.tsx` behind
-it, so the switcher cannot emit a 404 target.
+The tests also assert that each canonical ritual URL has a real `page.tsx`
+behind it, so the switcher cannot emit a 404 target. Legacy support aliases are
+route handlers that answer with a permanent redirect.
 
 ## Automated evidence
 
@@ -105,7 +106,7 @@ expected first-byte `<html lang>` for all 24 routes:
 /absolution               200 lang=en     /ru/absolution               200 lang=ru     /de/absolution               200 lang=de
 /tribute                  200 lang=en     /ru/tribute                  200 lang=ru     /de/tribute                  200 lang=de
 /cast                     200 lang=en     /ru/cast                     200 lang=ru     /de/cast                     200 lang=de
-/temple/support           200 lang=en     /ru/temple/support           200 lang=ru     /de/temple/support           200 lang=de
+/temple/support           308 → /tribute  /ru/temple/support           308 → /ru/tribute  /de/temple/support           308 → /de/tribute
 ```
 
 The server-rendered `/ru/temple` header contains exactly three same-origin

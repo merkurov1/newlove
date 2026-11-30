@@ -1,21 +1,18 @@
 'use client';
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
+import { Heart, LockKeyhole } from 'lucide-react';
 import { createClient } from '@/lib/supabase-browser';
-import { motion, AnimatePresence } from 'framer-motion';
-
-import TempleTopBar from '@/components/TempleTopBar';
-import { readPierrotTributeAttribution } from '@/lib/pierrot/orderAttribution';
+import { TempleLocaleProvider, useTempleLocale } from '@/components/temple/TempleLocaleProvider';
+import TempleLanguageSwitcher from '@/components/i18n/TempleLanguageSwitcher';
 import {
   MAX_TRIBUTE_AMOUNT,
   MIN_TRIBUTE_AMOUNT,
   isPartialTributeAmount,
   parseTributeAmountInput,
 } from '@/lib/tributes/amount';
-import {
-  isTributeTempleLogEvent,
-  tributeSignalDonorName,
-} from '@/lib/tributes/realtime';
+import { isTributeTempleLogEvent, tributeSignalDonorName } from '@/lib/tributes/realtime';
 import {
   markTributeConfirmedOnce,
   trackTributeAmountSelected,
@@ -26,27 +23,21 @@ import {
   trackTributePaymentFailed,
   trackTributeSupportView,
 } from '@/lib/tributes/analytics';
+import { createTributeCheckout } from '@/lib/tributes/checkoutClient';
 import { parseTributeReturn } from '@/lib/tributes/returnFlow';
-import { useTempleLocale } from '@/components/temple/TempleLocaleProvider';
+import { readPublicIdentityPreference } from '@/lib/temple/publicIdentity';
 import type { TempleCopy } from '@/lib/i18n/temple';
 import type { TempleLanguage } from '@/lib/i18n/config';
+import styles from '@/app/temple/temple.module.css';
 
-const HEART_VIDEO =
-  'https://txvkqcitalfbjytmnawq.supabase.co/storage/v1/object/public/media/-5300087847065473569.mp4';
-
-const PRESETS = [5, 20, 100];
+const PRESETS = [5, 20, 100] as const;
 const PENDING_SESSION_KEY = 'tribute_pending_session_v1';
 const OPEN_TIMEOUT_MS = 20_000;
 const FOCUS_VERIFY_THROTTLE_MS = 5_000;
 
-const supabase = createClient();
+type LiveChannel = ReturnType<ReturnType<typeof createClient>['channel']>;
 
-type PaymentState =
-  | 'verifying'
-  | 'confirmed'
-  | 'processing'
-  | 'cancelled'
-  | 'failed';
+type PaymentState = 'verifying' | 'confirmed' | 'processing' | 'cancelled' | 'failed';
 
 type PaymentResult = {
   state: PaymentState;
@@ -61,48 +52,13 @@ type VerificationPayload = {
   message?: string;
 };
 
-/**
- * The checkout route answers in technical English. Every non-English locale
- * gets one of the translated messages so the Tribute screen never mixes
- * languages.
- */
-function localizeCheckoutError(
-  message: string,
-  language: TempleLanguage,
-  errors: TempleCopy['tribute']['errors']
-): string {
-  if (language === 'en') {
-    return message || errors.generic;
-  }
-
-  if (/amount|choose another|not valid/i.test(message)) {
-    return errors.amount;
-  }
-
-  if (/payment|checkout|stripe|gateway|card/i.test(message)) {
-    return errors.checkout;
-  }
-
-  return errors.generic;
-}
-
-type CheckoutResponse = {
-  url?: string;
-  sessionId?: string;
-  error?: string;
-  message?: string;
-};
-
 type TelegramWebApp = {
-  openLink?: (
-    url: string,
-    options?: { try_instant_view?: boolean }
-  ) => void;
+  initData?: string;
+  initDataUnsafe?: { user?: unknown };
+  openLink?: (url: string, options?: { try_instant_view?: boolean }) => void;
   HapticFeedback?: {
     impactOccurred?: (style: 'light' | 'medium' | 'heavy') => void;
-    notificationOccurred?: (
-      type: 'success' | 'error' | 'warning'
-    ) => void;
+    notificationOccurred?: (type: 'success' | 'error' | 'warning') => void;
   };
 };
 
@@ -116,6 +72,15 @@ function getTelegramWebApp(): TelegramWebApp | null {
   ).Telegram?.WebApp;
 
   return webApp && typeof webApp === 'object' ? webApp : null;
+}
+
+/**
+ * Telegram's SDK can exist on the normal web page too. Only the Mini App
+ * bridge (real init data) may receive `openLink`; a plain browser must perform
+ * a normal same-tab navigation.
+ */
+function isTelegramMiniApp(tg: TelegramWebApp | null): tg is TelegramWebApp {
+  return Boolean(tg?.initData || tg?.initDataUnsafe?.user);
 }
 
 function readPendingSession(): string | null {
@@ -149,7 +114,67 @@ function formatAmount(amount: number): string {
 function presetAmount(value: unknown): number | null {
   const amount = Number(value);
 
-  return PRESETS.includes(amount) ? amount : null;
+  return PRESETS.includes(amount as (typeof PRESETS)[number]) ? amount : null;
+}
+
+/**
+ * The checkout route answers in technical English. Every non-English locale
+ * gets a translated message so the Tribute screen never mixes languages.
+ */
+function localizeCheckoutError(
+  message: string,
+  language: TempleLanguage,
+  errors: TempleCopy['tribute']['errors']
+): string {
+  if (language === 'en') {
+    return message || errors.generic;
+  }
+
+  if (/amount|choose another|not valid/i.test(message)) {
+    return errors.amount;
+  }
+
+  if (/payment|checkout|stripe|gateway|card/i.test(message)) {
+    return errors.checkout;
+  }
+
+  return errors.generic;
+}
+
+/**
+ * Hands the checkout URL to the Telegram Mini App bridge or the browser.
+ *
+ * Telegram returns control to the same Mini App, so the pending session stays
+ * in sessionStorage and is verified when the document becomes visible again.
+ * An embedded webview that cannot open the link explicitly receives the
+ * fallback card instead of silently losing the payment.
+ */
+function openCheckout(
+  url: string,
+  onFallback: (url: string) => void
+): 'telegram' | 'fallback' | 'browser' {
+  const tg = getTelegramWebApp();
+
+  if (isTelegramMiniApp(tg)) {
+    if (typeof tg.openLink === 'function') {
+      try {
+        tg.openLink(url, { try_instant_view: false });
+        return 'telegram';
+      } catch {
+        onFallback(url);
+        return 'fallback';
+      }
+    }
+
+    onFallback(url);
+    return 'fallback';
+  }
+
+  if (typeof window !== 'undefined') {
+    window.location.assign(url);
+  }
+
+  return 'browser';
 }
 
 export default function TributeExperience({
@@ -160,30 +185,49 @@ export default function TributeExperience({
   initialAmount?: number;
 } = {}) {
   const { copy, language } = useTempleLocale();
+
+  return (
+    <TempleLocaleProvider language={language}>
+      <TributeSurface
+        copy={copy}
+        language={language}
+        embedded={embedded}
+        initialAmount={initialAmount}
+      />
+    </TempleLocaleProvider>
+  );
+}
+
+function TributeSurface({
+  copy,
+  language,
+  embedded,
+  initialAmount,
+}: {
+  copy: TempleCopy;
+  language: TempleLanguage;
+  embedded: boolean;
+  initialAmount?: number;
+}) {
+  const { path } = useTempleLocale();
   const t = copy.tribute;
-  const selectedPreset = presetAmount(initialAmount);
-  const [amount, setAmount] = useState<number>(selectedPreset ?? 20);
-  const [isCustom, setIsCustom] = useState(false);
   const [customText, setCustomText] = useState('');
-  const [loading, setLoading] = useState(false);
+  const [pending, setPending] = useState<number | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [suggestedAmount, setSuggestedAmount] = useState<number | null>(
+    presetAmount(initialAmount)
+  );
 
   const [total24h, setTotal24h] = useState(0);
   const [pulse, setPulse] = useState(false);
   const [lastDonor, setLastDonor] = useState<string | null>(null);
 
   const [result, setResult] = useState<PaymentResult | null>(null);
-  const [pendingSessionId, setPendingSessionId] = useState<string | null>(
-    null
-  );
-  const [checkoutFallbackUrl, setCheckoutFallbackUrl] = useState<string | null>(
-    null
-  );
+  const [pendingSessionId, setPendingSessionId] = useState<string | null>(null);
+  const [checkoutFallbackUrl, setCheckoutFallbackUrl] = useState<string | null>(null);
 
-  const channelNameRef = useRef(
-    `tribute-live-${Math.random().toString(36).slice(2, 10)}`
-  );
-
+  const channelNameRef = useRef(`tribute-live-${Math.random().toString(36).slice(2, 10)}`);
+  const pendingRef = useRef(false);
   const pulseTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const donorTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const openTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -191,24 +235,14 @@ export default function TributeExperience({
   const lastFocusVerifyRef = useRef(0);
 
   useEffect(() => {
-    trackTributeSupportView('tribute_ritual');
+    trackTributeSupportView('tribute');
 
-    if (embedded) {
-      if (selectedPreset !== null) {
-        trackTributeAmountSelected(selectedPreset, true);
-      }
+    if (embedded) return;
 
-      return;
-    }
+    const requested = presetAmount(new URLSearchParams(window.location.search).get('amount'));
 
-    const preset = Number(new URLSearchParams(window.location.search).get('amount'));
-
-    if (PRESETS.includes(preset)) {
-      setAmount(preset);
-      setIsCustom(false);
-      trackTributeAmountSelected(preset, true);
-    }
-  }, [embedded, selectedPreset]);
+    if (requested !== null) setSuggestedAmount(requested);
+  }, [embedded]);
 
   const fetchTotal = useCallback(async () => {
     const requestId = summaryRequestRef.current + 1;
@@ -237,35 +271,29 @@ export default function TributeExperience({
     }
   }, []);
 
-  const triggerHaptic = useCallback(
-    (style: 'light' | 'medium' | 'heavy') => {
-      try {
-        const tg = getTelegramWebApp();
+  const triggerHaptic = useCallback((style: 'light' | 'medium' | 'heavy') => {
+    try {
+      const tg = getTelegramWebApp();
 
-        if (tg?.HapticFeedback?.impactOccurred) {
-          tg.HapticFeedback.impactOccurred(style);
-        }
-      } catch {
-        // Telegram haptics are optional.
+      if (tg?.HapticFeedback?.impactOccurred) {
+        tg.HapticFeedback.impactOccurred(style);
       }
-    },
-    []
-  );
+    } catch {
+      // Telegram haptics are optional.
+    }
+  }, []);
 
-  const triggerNotification = useCallback(
-    (type: 'success' | 'error' | 'warning') => {
-      try {
-        const tg = getTelegramWebApp();
+  const triggerNotification = useCallback((type: 'success' | 'error' | 'warning') => {
+    try {
+      const tg = getTelegramWebApp();
 
-        if (tg?.HapticFeedback?.notificationOccurred) {
-          tg.HapticFeedback.notificationOccurred(type);
-        }
-      } catch {
-        // Telegram haptics are optional.
+      if (tg?.HapticFeedback?.notificationOccurred) {
+        tg.HapticFeedback.notificationOccurred(type);
       }
-    },
-    []
-  );
+    } catch {
+      // Telegram haptics are optional.
+    }
+  }, []);
 
   const triggerPulse = useCallback(
     (donorName: string | null) => {
@@ -274,25 +302,20 @@ export default function TributeExperience({
 
       triggerHaptic('heavy');
 
-      if (pulseTimeoutRef.current) {
-        clearTimeout(pulseTimeoutRef.current);
-      }
-
-      if (donorTimeoutRef.current) {
-        clearTimeout(donorTimeoutRef.current);
-      }
+      if (pulseTimeoutRef.current) clearTimeout(pulseTimeoutRef.current);
+      if (donorTimeoutRef.current) clearTimeout(donorTimeoutRef.current);
 
       pulseTimeoutRef.current = setTimeout(() => {
         setPulse(false);
         pulseTimeoutRef.current = null;
-      }, 800);
+      }, 900);
 
       donorTimeoutRef.current = setTimeout(() => {
         setLastDonor(null);
         donorTimeoutRef.current = null;
       }, 4000);
     },
-    [triggerHaptic]
+    [t.anonymous, triggerHaptic]
   );
 
   const verifySession = useCallback(
@@ -320,9 +343,7 @@ export default function TributeExperience({
           }
         );
 
-        const payload: VerificationPayload = await response
-          .json()
-          .catch(() => ({}));
+        const payload: VerificationPayload = await response.json().catch(() => ({}));
 
         if (payload.status === 'confirmed') {
           const received =
@@ -347,7 +368,6 @@ export default function TributeExperience({
           }
 
           void fetchTotal();
-
           return;
         }
 
@@ -361,7 +381,6 @@ export default function TributeExperience({
           setPendingSessionId(null);
           writePendingSession(null);
           trackTributePaymentAbandoned('checkout_cancelled');
-
           return;
         }
 
@@ -376,7 +395,6 @@ export default function TributeExperience({
           writePendingSession(null);
           triggerNotification('error');
           trackTributePaymentFailed('verification_failed');
-
           return;
         }
 
@@ -402,45 +420,53 @@ export default function TributeExperience({
         trackTributePaymentFailed('verification_unreachable');
       }
     },
-    [fetchTotal, triggerNotification]
+    [fetchTotal, t.return, triggerNotification]
   );
 
   useEffect(() => {
     void fetchTotal();
 
-    const channel = supabase
-      .channel(channelNameRef.current)
-      .on(
-        'postgres_changes',
-        {
-          event: 'INSERT',
-          schema: 'public',
-          table: 'temple_chronicle_signals',
-          filter: 'event_type=eq.TRIBUTE',
-        },
-        (payload) => {
-          const newRow = payload.new as
-            | {
-                event_type?: unknown;
-                public_name?: unknown;
-                author?: unknown;
-              }
-            | null;
+    let client: ReturnType<typeof createClient> | null = null;
+    let channel: LiveChannel | null = null;
 
-          if (!isTributeTempleLogEvent(newRow)) return;
+    try {
+      client = createClient();
+      channel = client
+        .channel(channelNameRef.current)
+        .on(
+          'postgres_changes',
+          {
+            event: 'INSERT',
+            schema: 'public',
+            table: 'temple_chronicle_signals',
+            filter: 'event_type=eq.TRIBUTE',
+          },
+          (payload) => {
+            const newRow = payload.new as {
+              event_type?: unknown;
+              public_name?: unknown;
+              author?: unknown;
+            } | null;
 
-          triggerPulse(tributeSignalDonorName(newRow));
-          void fetchTotal();
-        }
-      )
-      .subscribe((status) => {
-        if (status === 'CHANNEL_ERROR') {
-          console.error('Tribute realtime channel error');
-        }
-      });
+            if (!isTributeTempleLogEvent(newRow)) return;
+
+            triggerPulse(tributeSignalDonorName(newRow));
+            void fetchTotal();
+          }
+        )
+        .subscribe((status) => {
+          if (status === 'CHANNEL_ERROR') {
+            console.error('Tribute realtime channel error');
+          }
+        });
+    } catch (error) {
+      // A missing browser key must not break the payment page. The total still
+      // loads from /api/tribute/summary and checkout stays available.
+      console.error('Tribute realtime unavailable:', error);
+    }
 
     return () => {
-      supabase.removeChannel(channel);
+      if (client && channel) client.removeChannel(channel);
 
       if (pulseTimeoutRef.current) {
         clearTimeout(pulseTimeoutRef.current);
@@ -477,7 +503,6 @@ export default function TributeExperience({
 
       setPendingSessionId(null);
       writePendingSession(null);
-
       return;
     }
 
@@ -490,42 +515,40 @@ export default function TributeExperience({
           title: t.return.missingRefTitle,
           detail: t.return.missingRefBody,
         });
-
         return;
       }
 
       void verifySession(parsedReturn.sessionId);
-
       return;
     }
 
-    const pending = readPendingSession();
+    const pendingSession = readPendingSession();
 
-    if (pending) {
+    if (pendingSession) {
       trackTributeCheckoutReturned('pending');
-      void verifySession(pending);
+      void verifySession(pendingSession);
     }
-  }, [verifySession]);
+  }, [t.return, verifySession]);
 
   // Telegram openLink leaves the Mini App alive in the background. On return,
-  // release the loading state and verify a pending checkout without a polling
-  // loop. This also covers browser bfcache restores.
+  // release the loading state and verify a pending checkout without polling.
   useEffect(() => {
     if (typeof window === 'undefined') return;
 
     const handleReturn = () => {
       if (document.visibilityState === 'hidden') return;
 
-      setLoading(false);
+      setPending(null);
+      pendingRef.current = false;
 
       if (openTimeoutRef.current) {
         clearTimeout(openTimeoutRef.current);
         openTimeoutRef.current = null;
       }
 
-      const pending = readPendingSession();
+      const pendingSession = readPendingSession();
 
-      if (!pending) return;
+      if (!pendingSession) return;
 
       const now = Date.now();
 
@@ -534,7 +557,7 @@ export default function TributeExperience({
       }
 
       lastFocusVerifyRef.current = now;
-      void verifySession(pending);
+      void verifySession(pendingSession);
     };
 
     window.addEventListener('focus', handleReturn);
@@ -548,425 +571,239 @@ export default function TributeExperience({
     };
   }, [verifySession]);
 
-  const selectedAmount = amount;
-  const canSubmit =
-    Number.isFinite(selectedAmount) &&
-    selectedAmount >= MIN_TRIBUTE_AMOUNT &&
-    selectedAmount <= MAX_TRIBUTE_AMOUNT;
-  const busy = loading || result?.state === 'verifying';
+  const startCheckout = useCallback(
+    async (amount: number, preset: boolean) => {
+      if (pendingRef.current) return;
 
-  const handleTribute = async () => {
-    const submitAmount = isCustom
-      ? parseTributeAmountInput(customText)
-      : amount;
+      if (!Number.isFinite(amount) || amount < MIN_TRIBUTE_AMOUNT || amount > MAX_TRIBUTE_AMOUNT) {
+        setErrorMsg(t.invalidAmount(String(MIN_TRIBUTE_AMOUNT), formatAmount(MAX_TRIBUTE_AMOUNT)));
+        return;
+      }
 
-    if (busy) return;
+      pendingRef.current = true;
+      setPending(amount);
+      setErrorMsg(null);
+      setResult(null);
+      setCheckoutFallbackUrl(null);
+      triggerHaptic('medium');
+      trackTributeAmountSelected(amount, preset);
 
-    if (submitAmount === null || !Number.isFinite(submitAmount)) {
-      setErrorMsg(
-        t.errors.amount
-      );
+      try {
+        const donorName =
+          typeof window !== 'undefined'
+            ? localStorage.getItem('temple_user') || t.anonymous
+            : t.anonymous;
+
+        const { url, sessionId } = await createTributeCheckout({
+          amount,
+          donorName,
+          message: t.subtitle,
+          locale: language,
+          publicIdentity: readPublicIdentityPreference(),
+          search: typeof window !== 'undefined' ? window.location.search : null,
+        });
+
+        if (sessionId) {
+          setPendingSessionId(sessionId);
+          writePendingSession(sessionId);
+        }
+
+        trackTributeCheckoutCreated(amount);
+
+        const handoff = openCheckout(url, (fallbackUrl) => {
+          setCheckoutFallbackUrl(fallbackUrl);
+          pendingRef.current = false;
+          setPending(null);
+        });
+
+        if (handoff === 'fallback') return;
+
+        // If openLink/navigation fails silently, do not leave the interface
+        // frozen. The visitor can retry; the server has already created the
+        // session and double-click protection stays on while pending.
+        openTimeoutRef.current = setTimeout(() => {
+          pendingRef.current = false;
+          setPending(null);
+          openTimeoutRef.current = null;
+        }, OPEN_TIMEOUT_MS);
+      } catch (error) {
+        console.error('Tribute checkout error:', error);
+
+        pendingRef.current = false;
+        setPending(null);
+        setErrorMsg(
+          localizeCheckoutError(error instanceof Error ? error.message : '', language, t.errors)
+        );
+        triggerNotification('error');
+        trackTributePaymentFailed('checkout_create_failed');
+      }
+    },
+    [language, t, triggerHaptic, triggerNotification]
+  );
+
+  const startCustomCheckout = () => {
+    const amount = parseTributeAmountInput(customText);
+
+    if (amount === null) {
+      setErrorMsg(t.invalidAmount(String(MIN_TRIBUTE_AMOUNT), formatAmount(MAX_TRIBUTE_AMOUNT)));
       return;
     }
 
-    triggerHaptic('medium');
-    setLoading(true);
-    setErrorMsg(null);
-    setResult(null);
-    setCheckoutFallbackUrl(null);
-
-    if (isCustom) {
-      trackTributeAmountSelected(submitAmount, false);
-    }
-
-    try {
-      const donorName =
-        typeof window !== 'undefined'
-          ? localStorage.getItem('temple_user') || t.anonymous
-          : t.anonymous;
-
-      const pierrotAttribution = readPierrotTributeAttribution(
-        typeof window !== 'undefined' ? window.location.search : null
-      );
-
-      const res = await fetch('/api/tribute/checkout', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          amount: Math.round(submitAmount * 100) / 100,
-          currency: 'usd',
-          donor_name: donorName,
-          message: t.subtitle,
-          locale: language,
-          ...(pierrotAttribution ? { pierrotAttribution } : {}),
-        }),
-      });
-
-      let data: CheckoutResponse = {};
-      const contentType = res.headers.get('content-type');
-
-      if (contentType && contentType.includes('application/json')) {
-        data = (await res.json().catch(() => ({}))) as CheckoutResponse;
-      } else {
-        const text = await res.text().catch(() => '');
-        data = {
-          error: text || t.errors.checkout,
-        };
-      }
-
-      if (!res.ok) {
-        throw new Error(
-          data.error ||
-            data.message ||
-            t.errors.generic
-        );
-      }
-
-      if (!data.url) {
-        throw new Error(
-          t.errors.generic
-        );
-      }
-
-      if (typeof data.sessionId === 'string' && data.sessionId) {
-        setPendingSessionId(data.sessionId);
-        writePendingSession(data.sessionId);
-      }
-
-      trackTributeCheckoutCreated(submitAmount);
-
-      try {
-        const tg = getTelegramWebApp();
-
-        if (tg && typeof tg.openLink === 'function') {
-          tg.openLink(data.url, { try_instant_view: false });
-        } else if (tg) {
-          // Embedded Telegram webviews can block wallet redirects. Keep the
-          // session alive and offer an explicit external-browser hand-off
-          // instead of losing the payment.
-          setCheckoutFallbackUrl(data.url);
-          setLoading(false);
-          return;
-        } else {
-          window.location.assign(data.url);
-        }
-      } catch {
-        if (getTelegramWebApp()) {
-          setCheckoutFallbackUrl(data.url);
-          setLoading(false);
-          return;
-        }
-
-        window.location.assign(data.url);
-      }
-
-      // If openLink fails silently, do not leave the interface frozen.
-      openTimeoutRef.current = setTimeout(() => {
-        setLoading(false);
-        openTimeoutRef.current = null;
-      }, OPEN_TIMEOUT_MS);
-    } catch (error) {
-      console.error('Tribute checkout error:', error);
-
-      setErrorMsg(
-        localizeCheckoutError(
-          error instanceof Error ? error.message : '',
-          language,
-          t.errors
-        )
-      );
-      setLoading(false);
-      triggerNotification('error');
-      trackTributePaymentFailed('checkout_create_failed');
-    }
+    void startCheckout(amount, false);
   };
 
-  const getHeartStyle = () => {
-    let filter =
-      'grayscale(80%) sepia(60%) brightness(0.8) contrast(1.1)';
-    let scale = 1;
-    let opacity = 0.9;
+  const busy = pending !== null || result?.state === 'verifying';
 
-    if (total24h > 50) {
-      filter =
-        'grayscale(20%) sepia(30%) brightness(1.1) contrast(1.05) saturate(1.3)';
-      opacity = 1;
-    }
+  const resultClass =
+    result?.state === 'confirmed'
+      ? `${styles.supportResult} ${styles.supportResultConfirmed}`
+      : result?.state === 'failed'
+        ? `${styles.supportResult} ${styles.supportResultFailed}`
+        : result?.state === 'cancelled'
+          ? `${styles.supportResult} ${styles.supportResultQuiet}`
+          : styles.supportResult;
 
-    if (total24h > 200) {
-      filter =
-        'grayscale(0%) sepia(0%) brightness(1.2) contrast(1.0) saturate(1.6)';
-      scale = 1.06;
-    }
-
-    if (pulse) {
-      scale = 1.25;
-      filter = 'brightness(1.5) saturate(2.2)';
-      opacity = 1;
-    }
-
-    return {
-      filter,
-      scale,
-      opacity,
-    };
-  };
-
-  const style = getHeartStyle();
-
-  const resultStyles: Record<PaymentState, string> = {
-    verifying: 'border-stone-600/60 bg-stone-900/80 text-stone-200',
-    confirmed: 'border-amber-300/50 bg-amber-950/30 text-amber-100',
-    processing: 'border-amber-300/30 bg-stone-900/80 text-stone-200',
-    cancelled: 'border-stone-700/70 bg-stone-900/80 text-stone-300',
-    failed: 'border-rose-500/40 bg-rose-950/25 text-rose-100',
-  };
+  const liveLine = t.tributes24h(total24h.toFixed(0));
 
   return (
-    <div
-      className={
-        embedded
-          ? 'relative flex w-full flex-col overflow-x-hidden bg-[#141210] font-sans text-stone-200'
-          : 'tribute-page relative flex w-full flex-col overflow-x-hidden bg-[#141210] font-sans text-stone-200'
-      }
-      style={{
-        backgroundImage:
-          'radial-gradient(circle at 50% 40%, rgba(55, 40, 32, 0.75) 0%, rgba(20, 18, 16, 1) 90%)',
-      }}
-    >
-      {!embedded && <div className="noise-overlay" />}
-
-      <div className="pointer-events-none absolute left-1/2 top-1/2 z-0 h-[600px] w-[600px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-gradient-to-tr from-amber-900/40 via-orange-950/20 to-transparent blur-[120px]" />
-
-      {!embedded && <TempleTopBar backTo="temple" />}
-
-      <section
-        className={
-          embedded
-            ? 'relative z-10 mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center px-4 pb-6 pt-3'
-            : 'tribute-main relative z-10 mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center px-5 sm:px-8'
-        }
-      >
-        <header className={embedded ? 'mb-3 text-center' : 'mb-5 text-center sm:mb-6'}>
-          {!embedded && (
-            <h1 className="text-2xl font-semibold tracking-[0.3em] text-stone-100 sm:text-3xl">
-              {t.title.toUpperCase()}
-            </h1>
-          )}
-
-          <div
-            className="mt-2 font-mono text-[10px] font-medium uppercase tracking-[0.22em] text-stone-400"
-            aria-live="polite"
-          >
-            {t.tributes24h(total24h.toFixed(0))}
-          </div>
-        </header>
-
-        {result && (
-          <div
-            className={`mb-5 w-full rounded-2xl border px-4 py-3 text-center shadow-lg backdrop-blur-md ${resultStyles[result.state]}`}
-            role={result.state === 'failed' ? 'alert' : 'status'}
-            aria-live={result.state === 'failed' ? 'assertive' : 'polite'}
-          >
-            <p className="font-serif text-sm tracking-wide">{result.title}</p>
-
-            <p className="mt-1 font-mono text-[10px] uppercase leading-relaxed tracking-[0.12em] opacity-80">
-              {result.detail}
-            </p>
-
-            {result.state === 'processing' && pendingSessionId && (
-              <button
-                type="button"
-                onClick={() => void verifySession(pendingSessionId)}
-                className="mt-3 min-h-[44px] rounded-full border border-amber-300/30 bg-white/5 px-4 font-mono text-[10px] uppercase tracking-[0.14em] text-amber-100 transition-colors hover:bg-white/10"
-              >
-                {t.checkStatus}
-              </button>
-            )}
-
-            {result.state === 'cancelled' && (
-              <button
-                type="button"
-                onClick={() => setResult(null)}
-                className="mt-3 min-h-[44px] rounded-full border border-white/15 bg-white/5 px-4 font-mono text-[10px] uppercase tracking-[0.14em] text-stone-200 transition-colors hover:bg-white/10"
-              >
-                {t.offerAgain}
-              </button>
-            )}
-          </div>
+    <div className={styles.supportStage} data-temple-theme="light" data-testid="tribute-page">
+      <div className={styles.supportShell}>
+        {!embedded && (
+          <header className={styles.supportHeader}>
+            <Link href={path('sanctuary')} className={styles.navLink}>
+              <span aria-hidden="true">←</span>
+              <span>{t.backToTemple}</span>
+            </Link>
+            <div className="flex items-center gap-3">
+              <TempleLanguageSwitcher />
+              <span className={styles.navMark}>Heart &amp; Angel</span>
+            </div>
+          </header>
         )}
 
-        <div className="tribute-heart relative mb-6 flex h-44 w-44 items-center justify-center sm:mb-7 sm:h-56 sm:w-56">
-          <div
-            className="absolute inset-0 rounded-full bg-amber-700/10 blur-3xl transition-opacity duration-700"
-            style={{
-              opacity: pulse ? 1 : Math.max(total24h / 250, 0.35),
-            }}
-          />
-
-          <video
-            src={HEART_VIDEO}
-            autoPlay
-            loop
-            muted
-            playsInline
-            preload="metadata"
-            aria-label={t.heartAria}
-            className="relative h-full w-full rounded-full border border-white/10 object-cover"
-            style={{
-              filter: style.filter,
-              transform: `scale(${style.scale})`,
-              opacity: style.opacity,
-              transition:
-                'all 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275)',
-              boxShadow: pulse
-                ? '0 0 80px rgba(245,158,11,0.45)'
-                : '0 0 55px rgba(120,75,20,0.25)',
-            }}
-          />
-
-          <AnimatePresence>
-            {lastDonor && (
-              <motion.div
-                initial={{
-                  opacity: 0,
-                  y: 20,
-                  scale: 0.9,
-                }}
-                animate={{
-                  opacity: 1,
-                  y: 0,
-                  scale: 1,
-                }}
-                exit={{
-                  opacity: 0,
-                  y: -15,
-                  scale: 0.9,
-                }}
-                role="status"
-                className="absolute -bottom-9 w-full rounded-full border border-amber-300/25 bg-stone-950/75 px-3 py-1.5 text-center font-mono text-[10px] uppercase tracking-[0.14em] text-stone-200 shadow-lg backdrop-blur-md"
-              >
-                <span className="text-amber-400">♥</span>{' '}
-                {t.offeredTribute(lastDonor)}
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </div>
-
-        <div className="w-full rounded-3xl border border-stone-800/80 bg-stone-900/90 p-5 shadow-2xl backdrop-blur-xl sm:p-8">
-          <div className="flex gap-2.5">
-            {PRESETS.map((value) => {
-              const active = amount === value && !isCustom;
-
-              return (
-                <button
-                  key={value}
-                  type="button"
-                  onClick={() => {
-                    setAmount(value);
-                    setCustomText('');
-                    setIsCustom(false);
-                    setErrorMsg(null);
-                    triggerHaptic('light');
-                    trackTributeAmountSelected(value, true);
-                  }}
-                  className={`h-11 min-h-[44px] flex-1 rounded-full border px-3 font-mono text-xs tracking-wider transition-all active:scale-95 ${
-                    active
-                      ? 'border-amber-300/60 bg-white/15 text-amber-200 shadow-[0_0_20px_rgba(245,158,11,0.12)]'
-                      : 'border-white/15 bg-white/5 text-stone-400 hover:border-amber-300/40 hover:bg-white/10 hover:text-stone-200'
-                  }`}
-                >
-                  ${value}
-                </button>
-              );
-            })}
-
-            <button
-              type="button"
-              onClick={() => {
-                setIsCustom(true);
-                setAmount(0);
-                setCustomText('');
-                setErrorMsg(null);
-                triggerHaptic('light');
-              }}
-              className={`h-11 min-h-[44px] w-12 rounded-full border font-mono text-xs transition-all active:scale-95 ${
-                isCustom
-                  ? 'border-amber-300/60 bg-white/15 text-amber-200'
-                  : 'border-white/15 bg-white/5 text-stone-400 hover:border-amber-300/40 hover:bg-white/10 hover:text-stone-200'
-              }`}
-              aria-label={t.customAria}
-              aria-pressed={isCustom}
-            >
-              …
-            </button>
+        <main>
+          <div className={styles.supportHero}>
+            <p className={styles.supportEyebrow}>{t.eyebrow}</p>
+            <h1 className={styles.supportHeading}>{t.title}</h1>
+            <p className={styles.supportLead}>{t.subtitle}</p>
           </div>
 
-          <AnimatePresence>
-            {isCustom && (
-              <motion.input
-                initial={{
-                  height: 0,
-                  opacity: 0,
-                }}
-                animate={{
-                  height: 'auto',
-                  opacity: 1,
-                }}
-                exit={{
-                  height: 0,
-                  opacity: 0,
-                }}
+          {result && (
+            <div
+              className={resultClass}
+              role={result.state === 'failed' ? 'alert' : 'status'}
+              aria-live={result.state === 'failed' ? 'assertive' : 'polite'}
+            >
+              <p className={styles.supportResultTitle}>{result.title}</p>
+              <p className={styles.supportResultBody}>{result.detail}</p>
+
+              {result.state === 'processing' && pendingSessionId && (
+                <button
+                  type="button"
+                  onClick={() => void verifySession(pendingSessionId)}
+                  className={styles.supportResultAction}
+                >
+                  {t.checkStatus}
+                </button>
+              )}
+
+              {result.state === 'cancelled' && (
+                <button
+                  type="button"
+                  onClick={() => setResult(null)}
+                  className={styles.supportResultAction}
+                >
+                  {t.offerAgain}
+                </button>
+              )}
+            </div>
+          )}
+
+          <section className={styles.supportForm} aria-labelledby="tribute-amount-title">
+            <p id="tribute-amount-title" className={styles.supportFormLabel}>
+              {t.chooseAmount}
+            </p>
+
+            <div className={styles.supportPresets}>
+              {PRESETS.map((amount) => {
+                const active = suggestedAmount === amount;
+
+                return (
+                  <button
+                    key={amount}
+                    type="button"
+                    onClick={() => {
+                      setSuggestedAmount(amount);
+                      void startCheckout(amount, true);
+                    }}
+                    disabled={busy}
+                    className={`${styles.supportPreset} ${
+                      active ? styles.supportPresetActive : ''
+                    }`}
+                    aria-label={t.offerCta(String(amount))}
+                    title={t.offerCta(String(amount))}
+                  >
+                    {pending === amount ? t.opening : `$${amount}`}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className={styles.customRow}>
+              <input
                 type="text"
                 inputMode="decimal"
                 autoComplete="off"
                 pattern="[0-9]*[.,]?[0-9]{0,2}"
                 aria-label={t.customAria}
-                className="mt-4 min-h-[48px] w-full rounded-xl border border-white/15 bg-white/5 p-3.5 text-center font-mono text-lg text-amber-200 outline-none transition-colors placeholder:text-stone-600 focus:border-amber-400/60 focus:bg-white/10"
-                placeholder={t.enterAmount}
+                placeholder={t.customPlaceholder}
+                className={styles.customInput}
                 value={customText}
-                onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                  const next = e.target.value;
+                onChange={(event) => {
+                  const next = event.target.value;
 
                   if (!isPartialTributeAmount(next)) return;
 
                   setCustomText(next);
-                  setAmount(
-                    parseTributeAmountInput(next) ?? 0
-                  );
                   setErrorMsg(null);
                 }}
-                autoFocus
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault();
+                    startCustomCheckout();
+                  }
+                }}
               />
-            )}
-          </AnimatePresence>
-
-          {errorMsg && (
-            <div
-              className="mt-4 text-center font-mono text-[10px] uppercase tracking-widest text-rose-400"
-              role="alert"
-            >
-              {errorMsg}
+              <button
+                type="button"
+                onClick={startCustomCheckout}
+                disabled={busy || !customText.trim()}
+                className={styles.supportSubmit}
+              >
+                {pending !== null ? t.opening : t.continue}
+              </button>
             </div>
-          )}
+
+            {errorMsg && (
+              <p className={styles.supportError} role="alert">
+                {errorMsg}
+              </p>
+            )}
+
+            <p className={styles.supportStatus} aria-live="polite">
+              {pending !== null ? t.opening : t.status}
+            </p>
+          </section>
 
           {checkoutFallbackUrl && (
-            <div
-              className="mt-4 rounded-2xl border border-amber-300/25 bg-amber-950/20 p-4 text-center"
-              role="status"
-            >
-              <p className="font-mono text-[10px] uppercase leading-relaxed tracking-[0.14em] text-amber-100/90">
-                {t.telegramFallback}
-              </p>
+            <div className={styles.supportFallback} role="status">
+              <p className={styles.supportFallbackText}>{t.telegramFallback}</p>
 
               <a
                 href={checkoutFallbackUrl}
                 target="_blank"
                 rel="noreferrer noopener"
-                className="mt-3 inline-flex min-h-[44px] items-center justify-center rounded-full border border-amber-300/40 bg-white/10 px-5 font-serif text-[10px] uppercase tracking-[0.16em] text-amber-50"
+                className={styles.supportFallbackLink}
               >
                 {t.openInBrowser}
               </a>
@@ -975,7 +812,7 @@ export default function TributeExperience({
                 <button
                   type="button"
                   onClick={() => void verifySession(pendingSessionId)}
-                  className="mt-2 block w-full min-h-[44px] rounded-full border border-white/15 bg-white/5 px-4 font-mono text-[10px] uppercase tracking-[0.14em] text-stone-200"
+                  className={styles.supportResultAction}
                 >
                   {t.checkStatus}
                 </button>
@@ -983,40 +820,37 @@ export default function TributeExperience({
             </div>
           )}
 
-          <button
-            type="button"
-            onClick={handleTribute}
-            disabled={busy || !canSubmit}
-            className="mt-5 flex h-12 min-h-[48px] w-full items-center justify-center rounded-full border border-amber-300/30 bg-white/10 px-5 font-serif text-xs uppercase tracking-[0.18em] text-stone-100 shadow-md backdrop-blur-md transition-all hover:border-amber-300/60 hover:bg-white/15 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            {busy
-              ? result?.state === 'verifying'
-                ? t.verifying
-                : t.openingCheckout
-              : canSubmit
-                ? t.offerCta(formatAmount(selectedAmount))
-                : t.enterAmount}
-          </button>
+          <p className={styles.secureNote}>
+            <LockKeyhole
+              size={12}
+              aria-hidden="true"
+              style={{ display: 'inline', verticalAlign: '-2px' }}
+            />{' '}
+            {t.secureNote}
+          </p>
 
-          <p className="mt-5 text-center font-mono text-[9px] uppercase leading-relaxed tracking-[0.12em] text-stone-500">
-            {t.keepsOpen}
-            <br />
+          <p className={styles.secureNote}>
+            <Heart
+              size={12}
+              aria-hidden="true"
+              style={{ display: 'inline', verticalAlign: '-2px' }}
+            />{' '}
             {t.thankLight}
           </p>
-        </div>
-      </section>
 
-      { }
-      <style jsx global>{`
-        .noise-overlay {
-          position: fixed;
-          inset: 0;
-          pointer-events: none;
-          opacity: 0.04;
-          background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.65' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' fill='white'/%3E%3C/svg%3E");
-          z-index: 1;
-        }
-      `}</style>
+          <div
+            className={`${styles.supportLive} ${pulse ? styles.supportLiveActive : ''}`}
+            aria-live="polite"
+          >
+            <span className={styles.supportLiveCount}>{liveLine}</span>
+            {lastDonor && (
+              <span className={styles.supportLiveDonor}>
+                <span aria-hidden="true">♥</span> {t.offeredTribute(lastDonor)}
+              </span>
+            )}
+          </div>
+        </main>
+      </div>
     </div>
   );
 }

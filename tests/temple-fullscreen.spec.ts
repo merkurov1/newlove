@@ -348,7 +348,7 @@ test('navigation and resize never repeat the fullscreen request', async ({ page 
   await expect.poll(async () => (await calls(page)).includes('requestFullscreen')).toBe(true);
 
   await page.getByRole('link', { name: /support the temple/i }).click();
-  await page.waitForURL('**/temple/support');
+  await page.waitForURL('**/tribute');
 
   expect((await calls(page)).filter((call) => call === 'requestFullscreen')).toHaveLength(1);
 

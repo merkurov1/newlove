@@ -28,6 +28,14 @@ const PRIVATE_PATHS = [
   '/roles-demo',
   '/roles-demo/',
   '/roles-demo/*',
+  // /tribute is the only canonical support page. Legacy aliases redirect and
+  // must never be treated as separate indexable Tribute URLs.
+  '/temple/support',
+  '/temple/support/',
+  '/temple/support/*',
+  '/*/temple/support',
+  '/*/temple/support/',
+  '/*/temple/support/*',
 ];
 
 export default function robots(): MetadataRoute.Robots {

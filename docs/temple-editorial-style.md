@@ -64,10 +64,10 @@ translate this text rather than rewrite it.
 
 | Copy | Actual behavior |
 | --- | --- |
-| `Support the Temple →` | Opens `/temple/support` (the non-modal amount step). |
+| `Support the Temple →` | Opens the canonical `/tribute` page (localized `/ru|de|fr|es/tribute`). |
 | `Support the Temple with $5/20/100` | Creates a Stripe Checkout session for that amount and opens it. |
-| `Choose an amount` / `Continue` | Validates the custom amount locally, then opens Stripe Checkout. |
-| `Offer $20 for the Temple` | Creates the Tribute Stripe Checkout session. |
+| `$5` / `$20` / `$100` on `/tribute` | Creates the Stripe Checkout session immediately; one amount choice is the whole instruction. |
+| `Choose an amount` / `Continue` | Validates the optional custom amount locally, then opens Stripe Checkout. |
 | `Open checkout in browser` | Opens the same saved checkout URL outside Telegram. |
 | `Check payment status` | Re-verifies the pending session; it does not charge again. |
 | `Send Spark` / `SEND SPARK` | Authenticates a guest if needed, then claims a spark for the signed-in identity. |
@@ -79,6 +79,24 @@ translate this text rather than rewrite it.
 | `Start a new absolution` | Resets the ceremony to the confession step. |
 | `Analyze` | Sends the ten answers to the reading endpoint. |
 | `Save` (Cast email form) | Links the reading to the email; it does not create an account. |
+
+## Tribute conversion path
+
+The canonical `/tribute` page keeps the amount and the checkout action above
+the first mobile viewport. Live totals and the donor signal sit below the
+payment form.
+
+| Surface | Actions before Stripe Checkout | Required fields on site |
+| --- | --- | --- |
+| Desktop browser | 1 click on a preset amount | 0 |
+| Mobile Safari | 1 tap on a preset amount | 0 |
+| Android Chrome | 1 tap on a preset amount | 0 |
+| Telegram Mini App | 1 tap on a preset amount; the wallet opens through `openLink` when supported, otherwise the saved checkout offers `Open checkout in browser` | 0 |
+| Any surface, custom amount | 1 field entry + 1 button | 0 required (one optional amount field) |
+
+No login, registration, name, email or message is requested before Stripe
+Checkout. The hosted Stripe page collects whatever payment details it needs
+and shows only the wallet methods the account actually supports.
 
 ## Russian Cast terminology (current)
 
@@ -107,9 +125,10 @@ pass. User-generated content is listed separately and was not edited.
 - `app/temple/layout.tsx` — layout metadata, Open Graph, Twitter, image alt.
 - `app/temple/TempleClient.tsx` — hero, Vigil states, ritual menu, Tribute,
   Traces, Chambers, footer, Spark statuses, aria labels.
-- `app/temple/support/page.tsx` — support metadata.
-- `app/temple/support/TempleSupportClient.tsx` — amount step, validation,
-  Stripe note, status, aria labels.
+- `app/tribute/page.tsx` — canonical Tribute page entry and English locale.
+- `app/tribute/TributeExperience.tsx` — amount selection, immediate Stripe
+  checkout, payment return states, live signal, fallback, validation, aria.
+- `app/tribute/layout.tsx` — Tribute metadata and canonical URL.
 - `components/TempleTopBar.tsx` — back labels.
 - `components/temple/AddToHomePrompt.tsx` — Home Screen offer.
 - `components/temple/RitualModal.tsx` — shared ritual dialog chrome.
@@ -132,8 +151,8 @@ pass. User-generated content is listed separately and was not edited.
 - `app/cast/CastClient.tsx` — English and Russian copy, questions, processing,
   result labels, email form, errors.
 - `app/cast/layout.tsx` — metadata.
-- `app/tribute/TributeExperience.tsx` — amount selection, payment states,
-  fallback, errors, labels.
+- `app/tribute/TributeExperience.tsx` — canonical amount selection, payment
+  states, fallback, errors, labels.
 - `app/tribute/layout.tsx` — metadata.
 - `app/vigil/VigilExperience.tsx` — scene copy, identity, status, share.
 - `app/vigil/useVigilController.ts` — authentication, claim, cooldown, and error

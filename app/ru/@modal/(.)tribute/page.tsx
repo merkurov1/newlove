@@ -7,7 +7,7 @@ export default function TributeModal() {
   return (
     <TempleLocaleProvider language="ru">
       <RitualModal title={TEMPLE_COPY.ru.tribute.title} canonicalPath="/ru/tribute">
-        <TributeExperience />
+        <TributeExperience embedded />
       </RitualModal>
     </TempleLocaleProvider>
   );

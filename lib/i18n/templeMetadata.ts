@@ -19,7 +19,6 @@ const ROUTE_IMAGES: Record<TempleRouteKey, string> = {
   cast: `${MEDIA}/media/Heart1.png`,
   vigil: `${MEDIA}/media/IMG_0966.gif`,
   tribute: `${MEDIA}/media/Heart1.png`,
-  support: `${MEDIA}/media/Heart1.png`,
 };
 
 const KEYWORDS: Record<TempleRouteKey, string[]> = {
@@ -44,7 +43,6 @@ const KEYWORDS: Record<TempleRouteKey, string[]> = {
   cast: ['The Cast', 'Digital Temple', 'Heart & Angel', 'archetype', 'Anton Merkurov'],
   vigil: ['Vigil', 'Digital Temple', 'Heart & Angel', 'digital ritual', 'Anton Merkurov'],
   tribute: ['Tribute', 'Digital Temple', 'Heart & Angel', 'support', 'Anton Merkurov'],
-  support: ['Support the Temple', 'Digital Temple', 'Heart & Angel', 'Stripe'],
 };
 
 /** Locale-specific discovery terms. EN/RU/DE keep their existing list. */
@@ -77,7 +75,6 @@ const LOCALIZED_KEYWORDS: Partial<Record<TempleLanguage, Record<TempleRouteKey, 
     cast: ['Le Tirage', 'Temple numérique', 'Heart & Angel', 'archétype', 'Anton Merkurov'],
     vigil: ['Veille', 'Temple numérique', 'Heart & Angel', 'rituel numérique', 'Anton Merkurov'],
     tribute: ['Offrande', 'Temple numérique', 'Heart & Angel', 'soutien', 'Anton Merkurov'],
-    support: ['Soutenir le Temple', 'Temple numérique', 'Heart & Angel', 'Stripe'],
   },
   es: {
     sanctuary: [
@@ -101,7 +98,6 @@ const LOCALIZED_KEYWORDS: Partial<Record<TempleLanguage, Record<TempleRouteKey, 
     cast: ['La Tirada', 'Templo digital', 'Heart & Angel', 'arquetipo', 'Anton Merkurov'],
     vigil: ['Vigilia', 'Templo digital', 'Heart & Angel', 'ritual digital', 'Anton Merkurov'],
     tribute: ['Ofrenda', 'Templo digital', 'Heart & Angel', 'apoyo', 'Anton Merkurov'],
-    support: ['Apoyar el Templo', 'Templo digital', 'Heart & Angel', 'Stripe'],
   },
 };
 
@@ -127,6 +123,5 @@ export function templeMetadata(
     imageAlt: meta.ogTitle,
     keywords: LOCALIZED_KEYWORDS[language]?.[route] ?? KEYWORDS[route],
     authors: ['Anton Merkurov'],
-    noindex: route === 'support',
   });
 }

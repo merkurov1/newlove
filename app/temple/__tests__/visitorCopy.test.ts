@@ -6,8 +6,8 @@ const ROOT = process.cwd();
 const VISITOR_FILES = [
   'app/temple/TempleClient.tsx',
   'app/temple/TempleLogs.client.tsx',
-  'app/temple/support/TempleSupportClient.tsx',
-  'app/temple/support/page.tsx',
+  'app/tribute/TributeExperience.tsx',
+  'app/tribute/page.tsx',
   'app/vigil/VigilExperience.tsx',
   'app/vigil/useVigilController.ts',
   'app/absolution/AbsolutionClient.tsx',

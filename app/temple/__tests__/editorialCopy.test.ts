@@ -8,8 +8,6 @@ const AUTHORED_FILES = [
   'app/temple/page.tsx',
   'app/temple/layout.tsx',
   'app/temple/TempleClient.tsx',
-  'app/temple/support/page.tsx',
-  'app/temple/support/TempleSupportClient.tsx',
   'components/TempleTopBar.tsx',
   'components/temple/AddToHomePrompt.tsx',
   'components/temple/RitualModal.tsx',
@@ -24,6 +22,7 @@ const AUTHORED_FILES = [
   'app/absolution/layout.tsx',
   'app/cast/CastClient.tsx',
   'app/cast/layout.tsx',
+  'app/tribute/page.tsx',
   'app/tribute/TributeExperience.tsx',
   'app/tribute/layout.tsx',
   'app/vigil/VigilExperience.tsx',
@@ -53,7 +52,6 @@ const RITUAL_FILES = [
   'components/LetItGoAngel.tsx',
   'components/temple/TempleChronicles.tsx',
   'components/temple/AddToHomePrompt.tsx',
-  'app/temple/support/TempleSupportClient.tsx',
 ] as const;
 
 /**

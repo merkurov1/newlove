@@ -2,7 +2,7 @@ import TempleAnalyticsBeacon from '@/components/temple/TempleAnalyticsBeacon';
 
 /*
  * Route metadata belongs to each page. A layout-level Sanctuary object would
- * be inherited by /temple/support and other child routes and could force
+ * be inherited by legacy support redirects and other child routes and could force
  * their URL back to /temple.
  */
 

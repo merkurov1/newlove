@@ -72,13 +72,6 @@ export const TEMPLE_COPY_ES = {
       ogTitle: 'Ofrenda — Templo digital',
       ogDescription: 'Apoyar el Templo digital. Pago seguro gestionado por Stripe.',
     },
-    support: {
-      title: 'Apoyar el Templo — El Santuario | Merkurov Love',
-      description:
-        'Elige un importe y continúa al pago seguro. El pago lo gestiona Stripe.',
-      ogTitle: 'Apoyar el Templo — El Santuario',
-      ogDescription: 'Elige un importe y continúa al pago seguro.',
-    },
   },
   nav: {
     world: 'Mundo',
@@ -234,28 +227,6 @@ export const TEMPLE_COPY_ES = {
       'Las entradas más recientes siguen en camino. Las anteriores permanecen aquí.',
     days: { today: 'Hoy', yesterday: 'Ayer' },
   },
-  support: {
-    metaTitle: 'Apoyar el Templo — El Santuario | Merkurov Love',
-    metaDescription:
-      'Elige un importe y continúa al pago seguro. El pago lo gestiona Stripe.',
-    backToTemple: 'Templo',
-    eyebrow: 'EL SANTUARIO',
-    heading: 'Apoyar el Templo',
-    lead: 'Elige un importe. El pago seguro se abre al momento; no se cobra nada hasta que lo confirmes allí.',
-    chooseAmount: 'Elige un importe',
-    customAria: 'Importe libre de la ofrenda en dólares estadounidenses',
-    customPlaceholder: 'Importe libre',
-    continue: 'Continuar',
-    opening: 'Abriendo el pago seguro…',
-    status: 'Los importes propuestos abren el pago seguro al momento.',
-    invalidAmount: (min, max) => `Introduce un importe entre ${min} $ y ${max} $.`,
-    stripe:
-      'El pago lo gestiona Stripe de forma segura. No se cobra nada hasta que lo confirmes allí.',
-    thanks: 'Tu ofrenda ayuda a mantener abierto el Templo. Gracias.',
-    supportAmount: (amount) => `Apoyar el Templo con ${amount} $`,
-    supportAmountTitle: (amount) => `Continuar al pago seguro de ${amount} $`,
-    checkoutError: 'No se pudo abrir el pago seguro. Vuelve a intentarlo.',
-  },
   absolution: {
     metaTitle: 'Absolución — Templo digital | Merkurov Love',
     metaDescription:
@@ -375,18 +346,22 @@ export const TEMPLE_COPY_ES = {
     metaDescription:
       'Apoya el Templo digital con una ofrenda. Pago seguro gestionado por Stripe.',
     backToTemple: 'Volver al Templo',
-    eyebrow: 'Heart & Angel · Templo digital',
+    eyebrow: 'EL SANTUARIO',
     title: 'Ofrenda',
     subtitle:
-      'Apoya el Templo digital. Elige un importe y continúa al pago seguro.',
+      'Elige un importe. El pago seguro se abre al momento; no se cobra nada hasta que lo confirmes allí.',
     amountTitle: 'Elige un importe',
+    chooseAmount: 'Elige un importe',
     customAmount: 'Importe libre',
     customPlaceholder: 'Importe libre',
+    continue: 'Continuar',
     offer: 'Ofrecer',
     opening: 'Abriendo…',
     total: 'Total de ofrendas',
     lastDonor: 'Última ofrenda',
     anonymous: 'Anónimo',
+    status: 'Los importes propuestos abren el pago seguro al momento.',
+    invalidAmount: (min, max) => `Introduce un importe entre ${min} $ y ${max} $.`,
     return: {
       successTitle: 'Confirmando tu ofrenda',
       cancelTitle: 'Pago cancelado',
