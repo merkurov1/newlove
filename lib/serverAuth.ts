@@ -74,9 +74,15 @@ export function getServerSupabaseClient(
     );
   }
 
-  const requestTimeoutMs =
-    options.requestTimeoutMs ??
-    (Number(process.env.SUPABASE_REQUEST_TIMEOUT_MS) || 20_000);
+  const dbOptions: { timeout?: number; retry?: boolean } = {};
+
+  if (options.requestTimeoutMs && options.requestTimeoutMs > 0) {
+    dbOptions.timeout = options.requestTimeoutMs;
+  }
+
+  if (options.retry !== undefined) {
+    dbOptions.retry = options.retry;
+  }
 
   return createSupabaseClient(supabaseUrl, supabaseKey, {
     auth: {
@@ -84,10 +90,7 @@ export function getServerSupabaseClient(
       persistSession: false,
       detectSessionInUrl: false,
     },
-    db: {
-      timeout: requestTimeoutMs,
-      ...(options.retry === undefined ? {} : { retry: options.retry }),
-    },
+    ...(Object.keys(dbOptions).length > 0 ? { db: dbOptions } : {}),
   });
 }
 

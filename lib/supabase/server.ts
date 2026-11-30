@@ -11,7 +11,27 @@ import { cookies } from 'next/headers';
 
 type CookieToSet = { name: string; value: string; options?: CookieOptions };
 
-export async function createClient(options: { useServiceRole?: boolean } = {}) {
+type ServerClientOptions = {
+  useServiceRole?: boolean;
+  /** Abort a single PostgREST request instead of letting a slow DB pin it. */
+  requestTimeoutMs?: number;
+  /** Disable PostgREST retries for latency-sensitive reads. */
+  retry?: boolean;
+};
+
+function dbOptions(options: ServerClientOptions) {
+  const db: { timeout?: number; retry?: boolean } = {};
+
+  if (options.requestTimeoutMs && options.requestTimeoutMs > 0) {
+    db.timeout = options.requestTimeoutMs;
+  }
+
+  if (options.retry !== undefined) db.retry = options.retry;
+
+  return Object.keys(db).length > 0 ? { db } : {};
+}
+
+export async function createClient(options: ServerClientOptions = {}) {
   const supabaseUrl =
     process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL || '';
   if (!supabaseUrl) {
@@ -38,6 +58,7 @@ export async function createClient(options: { useServiceRole?: boolean } = {}) {
         autoRefreshToken: false,
         detectSessionInUrl: false,
       },
+      ...dbOptions(options),
     });
   }
 
@@ -64,5 +85,6 @@ export async function createClient(options: { useServiceRole?: boolean } = {}) {
         }
       },
     },
+    ...dbOptions(options),
   });
 }

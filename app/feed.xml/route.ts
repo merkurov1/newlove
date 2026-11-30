@@ -34,7 +34,11 @@ export async function GET() {
   }> = [];
 
   try {
-    const supabase = await createClient({ useServiceRole: true });
+    const supabase = await createClient({
+      useServiceRole: true,
+      requestTimeoutMs: 8_000,
+      retry: false,
+    });
     const { data } = await supabase
       .from('letters')
       .select('title,slug,publishedAt,createdAt,content,kind,status,published')
