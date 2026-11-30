@@ -1101,7 +1101,7 @@ describe('Temple home composition', () => {
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Temple numérique');
     expect(screen.getByRole('region', { name: 'Rituels' })).toBeInTheDocument();
     expect(
-      screen.getByText('Quatre gestes pour ce que les mots ne peuvent retenir')
+      screen.getByText('Quatre gestes pour ce que les mots ne peuvent contenir')
     ).toBeInTheDocument();
     expect(screen.getByText('Le Sanctuaire · Temple numérique')).toBeInTheDocument();
     expect(screen.getByTestId('temple-pierrot-cta')).toHaveTextContent('Parler à Pierrot');
@@ -1117,7 +1117,7 @@ describe('Temple home composition', () => {
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Templo digital');
     expect(screen.getByRole('region', { name: 'Rituales' })).toBeInTheDocument();
     expect(
-      screen.getByText('Cuatro gestos para lo que las palabras no pueden sostener')
+      screen.getByText('Cuatro gestos para lo que las palabras no pueden contener')
     ).toBeInTheDocument();
     expect(screen.getByText('El Santuario · Templo digital')).toBeInTheDocument();
     expect(screen.getByTestId('temple-pierrot-cta')).toHaveTextContent('Hablar con Pierrot');
@@ -1201,19 +1201,19 @@ describe('Sanctuary header language control', () => {
       'href',
       '/temple'
     );
-    expect(within(switcher).getByRole('link', { name: 'Russian (RU)' })).toHaveAttribute(
+    expect(within(switcher).getByRole('link', { name: 'Русский (RU)' })).toHaveAttribute(
       'href',
       '/ru/temple'
     );
-    expect(within(switcher).getByRole('link', { name: 'German (DE)' })).toHaveAttribute(
+    expect(within(switcher).getByRole('link', { name: 'Deutsch (DE)' })).toHaveAttribute(
       'href',
       '/de/temple'
     );
-    expect(within(switcher).getByRole('link', { name: 'French (FR)' })).toHaveAttribute(
+    expect(within(switcher).getByRole('link', { name: 'Français (FR)' })).toHaveAttribute(
       'href',
       '/fr/temple'
     );
-    expect(within(switcher).getByRole('link', { name: 'Spanish (ES)' })).toHaveAttribute(
+    expect(within(switcher).getByRole('link', { name: 'Español (ES)' })).toHaveAttribute(
       'href',
       '/es/temple'
     );
@@ -1232,19 +1232,19 @@ describe('Sanctuary header language control', () => {
       'href',
       '/temple'
     );
-    expect(within(switcher).getByRole('link', { name: 'Russian (RU)' })).toHaveAttribute(
+    expect(within(switcher).getByRole('link', { name: 'Русский (RU)' })).toHaveAttribute(
       'href',
       '/ru/temple'
     );
-    expect(within(switcher).getByRole('link', { name: 'German (DE)' })).toHaveAttribute(
+    expect(within(switcher).getByRole('link', { name: 'Deutsch (DE)' })).toHaveAttribute(
       'href',
       '/de/temple'
     );
-    expect(within(switcher).getByRole('link', { name: 'French (FR)' })).toHaveAttribute(
+    expect(within(switcher).getByRole('link', { name: 'Français (FR)' })).toHaveAttribute(
       'href',
       '/fr/temple'
     );
-    expect(within(switcher).getByRole('link', { name: 'Spanish (ES)' })).toHaveAttribute(
+    expect(within(switcher).getByRole('link', { name: 'Español (ES)' })).toHaveAttribute(
       'href',
       '/es/temple'
     );
@@ -1269,7 +1269,7 @@ describe('Sanctuary header language control', () => {
     expect(await screen.findByText('@Pilgrim')).toBeInTheDocument();
 
     const { switcher } = headerSwitcher();
-    expect(within(switcher).getByRole('link', { name: 'German (DE)' })).toHaveAttribute(
+    expect(within(switcher).getByRole('link', { name: 'Deutsch (DE)' })).toHaveAttribute(
       'aria-current',
       'page'
     );

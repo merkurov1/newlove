@@ -52,10 +52,10 @@ export const TEMPLE_COPY_FR = {
       ogDescription: 'Déposer un fardeau numérique et recevoir l’absolution.',
     },
     cast: {
-      title: 'Le Tirage — Une lecture de soi | Merkurov Love',
+      title: 'Le Tirage — une lecture de soi | Merkurov Love',
       description:
-        'Le Tirage est un rituel d’interprétation de soi au sein du Temple numérique : dix questions, un archétype et une lecture privée.',
-      ogTitle: 'Le Tirage — Une lecture de soi',
+        'Le Tirage est un rituel d’interprétation de soi au sein du Temple numérique\u00A0: dix questions, un archétype et une lecture privée.',
+      ogTitle: 'Le Tirage — une lecture de soi',
       ogDescription: 'Dix questions. Un archétype. Une lecture de soi.',
     },
     vigil: {
@@ -87,7 +87,7 @@ export const TEMPLE_COPY_FR = {
     backToTemple: 'Retour au Temple',
     soundOn: 'Son activé',
     soundOff: 'Son coupé',
-    playAudio: 'Lire l’ambiance sonore',
+    playAudio: 'Écouter l’ambiance sonore',
     pauseAudio: 'Mettre l’ambiance sonore en pause',
     language: 'Choix de la langue',
     switchLanguage: 'Choisir la langue du Temple',
@@ -107,7 +107,7 @@ export const TEMPLE_COPY_FR = {
     title: 'Temple numérique',
     lede: 'Un espace de recueillement. Prenez un instant, faites un geste discret, laissez une trace.',
     ritualsTitle: 'Rituels',
-    ritualsNote: 'Quatre gestes pour ce que les mots ne peuvent retenir',
+    ritualsNote: 'Quatre gestes pour ce que les mots ne peuvent contenir',
     ritualNames: {
       calm: 'Calme',
       letitgo: 'Lâcher prise',
@@ -124,7 +124,7 @@ export const TEMPLE_COPY_FR = {
       waking: 'La Veille s’éveille…',
       resting: 'La Veille se repose',
       extinguished: 'Flamme éteinte',
-      supporters: (count) => `${count} ${count === 1 ? 'gardien' : 'gardiens'}`,
+      supporters: (count) => `${count} ${count > 1 ? 'gardiens' : 'gardien'}`,
       supportersLabel: 'Gardiens de la Veille',
       catchingUp: 'Le décompte se met à jour',
       sparkReturns: (label) => `Prochaine étincelle dans ${label}`,
@@ -141,7 +141,7 @@ export const TEMPLE_COPY_FR = {
       didNotReach: 'L’étincelle n’a pas atteint le cœur. Réessayez.',
       couldNotSend: 'L’étincelle n’a pas pu être envoyée. Réessayez.',
       lifetimeOffered: (count) =>
-        `${count} ${count === 1 ? 'étincelle offerte' : 'étincelles offertes'}`,
+        `${count} ${count > 1 ? 'étincelles offertes' : 'étincelle offerte'}`,
       duration: (remainingMs) => formatFrDuration(remainingMs),
     },
     tributeTitle: 'Offrande',
@@ -149,8 +149,8 @@ export const TEMPLE_COPY_FR = {
     tributeCopy: 'La Veille garde la flamme. L’offrande garde le Temple ouvert.',
     supportTemple: 'Soutenir le Temple',
     supportAmountGroup: 'Soutenir le Temple par un montant précis',
-    supportAmount: (amount) => `Soutenir le Temple avec ${amount} $`,
-    supportAmountTitle: (amount) => `Poursuivre vers le paiement sécurisé de ${amount} $`,
+    supportAmount: (amount) => `Soutenir le Temple avec ${amount}\u00A0$`,
+    supportAmountTitle: (amount) => `Poursuivre vers le paiement sécurisé de ${amount}\u00A0$`,
     opening: 'Ouverture…',
     openingCheckout: 'Ouverture du paiement sécurisé…',
     checkoutNote: 'Chaque montant ouvre le paiement sécurisé. Vous y confirmez le paiement.',
@@ -248,12 +248,13 @@ export const TEMPLE_COPY_FR = {
     continue: 'Continuer',
     opening: 'Ouverture du paiement sécurisé…',
     status: 'Les montants proposés ouvrent aussitôt le paiement sécurisé.',
-    invalidAmount: (min, max) => `Saisissez un montant entre ${min} $ et ${max} $.`,
+    invalidAmount: (min, max) =>
+      `Saisissez un montant entre ${min}\u00A0$ et ${max}\u00A0$.`,
     stripe:
       'Le paiement est traité en toute sécurité par Stripe. Rien n’est débité avant votre confirmation.',
     thanks: 'Votre offrande aide à garder le Temple ouvert. Merci.',
-    supportAmount: (amount) => `Soutenir le Temple avec ${amount} $`,
-    supportAmountTitle: (amount) => `Poursuivre vers le paiement sécurisé de ${amount} $`,
+    supportAmount: (amount) => `Soutenir le Temple avec ${amount}\u00A0$`,
+    supportAmountTitle: (amount) => `Poursuivre vers le paiement sécurisé de ${amount}\u00A0$`,
     checkoutError: 'Le paiement sécurisé n’a pas pu être ouvert. Réessayez.',
   },
   absolution: {
@@ -278,7 +279,7 @@ export const TEMPLE_COPY_FR = {
     privacy:
       'Privé par conception\u00A0: votre nom et votre fardeau restent sur ce certificat. Seule la cérémonie elle-même rejoint la chronique publique.',
     button: 'RECEVOIR L’ABSOLUTION',
-    processing: 'Dépose du fardeau…',
+    processing: 'Dépôt du fardeau…',
     receiptHeader: 'SANCTUAIRE DE LUMIÈRE',
     receiptFooter: 'Ce que vous portiez est déposé.',
     signature: 'Pierrot, aumônier IA',
@@ -327,7 +328,7 @@ export const TEMPLE_COPY_FR = {
     readingFlame: 'Lecture de la flamme…',
     flameLit: 'Le cœur est allumé',
     flameWaiting: 'Le cœur attend',
-    keepers: (count) => `${count} ${count === 1 ? 'gardien' : 'gardiens'} · 24 h`,
+    keepers: (count) => `${count} ${count > 1 ? 'gardiens' : 'gardien'} · 24 h`,
     sparksAllTime: 'étincelles · depuis toujours',
     sharedFlame: 'Flamme partagée',
     candleKept: 'Bougie gardée',
@@ -388,7 +389,7 @@ export const TEMPLE_COPY_FR = {
     anonymous: 'Anonyme',
     return: {
       successTitle: 'Confirmation de votre offrande',
-      cancelTitle: 'Paiement fermé',
+      cancelTitle: 'Paiement annulé',
       cancelBody:
         'Rien n’a été débité. Vous pouvez refaire une offrande quand vous le souhaitez.',
       failedTitle: 'Paiement non confirmé',
@@ -417,7 +418,8 @@ export const TEMPLE_COPY_FR = {
     secureNote:
       'Le paiement est traité en toute sécurité par Stripe. Rien n’est débité avant votre confirmation.',
     publicIdentity: 'Afficher mon nom à côté de cette offrande.',
-    tributes24h: (total) => `Offrandes des dernières 24 heures\u00A0: ${total} $`,
+    tributes24h: (total) =>
+      `Offrandes des dernières 24 heures\u00A0: ${total}\u00A0$`,
     checkStatus: 'Vérifier le statut du paiement',
     offerAgain: 'Refaire une offrande',
     offeredTribute: (name) => `${name} a fait une offrande`,
@@ -425,7 +427,7 @@ export const TEMPLE_COPY_FR = {
     enterAmount: 'SAISIR UN MONTANT',
     verifying: 'Vérification…',
     openingCheckout: 'Ouverture du paiement…',
-    offerCta: (amount) => `Offrir ${amount} $ au Temple`,
+    offerCta: (amount) => `Offrir ${amount}\u00A0$ au Temple`,
     keepsOpen: 'Votre offrande aide à garder le Temple ouvert.',
     thankLight: 'Merci de veiller sur la lumière.',
     telegramFallback:
@@ -459,10 +461,10 @@ export const TEMPLE_COPY_FR = {
     title: 'Lâcher prise — rituel Heart & Angel',
     intro: 'Confiez un fardeau au ciel et faites place à la légèreté.',
     released: (count) =>
-      `${count} ${count === 1 ? 'fardeau confié' : 'fardeaux confiés'} au ciel.`,
+      `${count} ${count > 1 ? 'fardeaux confiés' : 'fardeau confié'} au ciel.`,
     releasedOne: '1 cœur libéré',
     heartsReleased: (count) =>
-      `${count} ${count === 1 ? 'cœur libéré' : 'cœurs libérés'}`,
+      `${count} ${count > 1 ? 'cœurs libérés' : 'cœur libéré'}`,
     tapToRelease: 'Touchez l’ange pour déposer un fardeau',
     waitForAngel: 'Attendez l’ange…',
     releaseHint: 'Touchez pour lâcher prise',

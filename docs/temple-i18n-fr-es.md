@@ -101,6 +101,31 @@ function against FR and ES, so a missing or renamed key fails CI.
   grammatically around the unchanged value rather than translated word for
   word. No demonstration number is hardcoded.
 
+## Second editorial pass
+
+The first pass built the complete dictionaries and route tree. This pass
+re-read the French and Spanish against the English source and the Temple voice,
+without changing any approved Sanctuary/Vigil line:
+
+- French now keeps the singular with zero (`0 gardien`, `0 étincelle offerte`,
+  `0 fardeau confié`, `0 cœur libéré`) instead of copying the English/Spanish
+  plural rule.
+- French typography uses non-breaking spaces before `$` and before two-part
+  punctuation consistently, including dynamic amount strings (`25\u00A0$`).
+- “Play ambient audio” became `Écouter l’ambiance sonore`; the literal
+  `Lire` was not natural for sound.
+- “what words cannot hold” became `ce que les mots ne peuvent contenir` /
+  `lo que las palabras no pueden contener`, which is the idiomatic verb in both
+  languages.
+- Spanish `doomscroll` is now `scroll compulsivo` rather than the literal
+  `desplazamiento compulsivo`.
+- Cast titles after the em dash use sentence case (`Le Tirage — une lecture de
+  soi`, `La Tirada — una lectura de ti`), and the Spanish agency label is
+  `ÍNDICE DE AGENCIA`.
+- Language-switcher accessible names use each language’s own name
+  (`Français (FR)`, `Español (ES)`, `Русский (RU)`, `Deutsch (DE)`), so the
+  control is not read with English-only names on FR/ES pages.
+
 ## Dynamic values preserved
 
 `TempleCopy` functions keep the original interpolation values and are covered
@@ -110,7 +135,8 @@ by tests: `supporters(count)`, `sparkReturns(label)`, `heartAria({…})`,
 `invalidAmount(min, max)`, `tributes24h(total)`, `offeredTribute(name)`,
 `offerCta(amount)`, `stayWithHeart(seconds)`, `released(count)`,
 `heartsReleased(count)` and the Cast `continueIn(label)` /
-`questionCounter(step)`.
+`questionCounter(step)`. Plural tests cover `0`, `1` and `3`; amount tests
+assert that the interpolated number survives unchanged.
 
 Amounts keep the existing USD symbol convention (`amount $`) and never embed a
 fixed price. Dates use a per-locale frozen `Intl` locale through
@@ -136,13 +162,20 @@ fixed price. Dates use a per-locale frozen `Intl` locale through
 
 ## QA report
 
-The following checks were run in the task workspace:
+The following checks were run in this task workspace after the second editorial
+pass:
 
 | Command | Result |
 | --- | --- |
 | `pnpm typecheck` | passed (`tsc --noEmit`, exit 0) |
-| `pnpm test --runInBand app/temple app/vigil app/tribute app/absolution app/cast components/temple components/i18n components/telegram lib/i18n lib/temple lib/telegram/__tests__ …` | passed: 76 suites, 697 tests |
-| `npx eslint` on every changed TS/TSX file | passed with 0 errors (30 pre-existing warnings, no new errors) |
+| `pnpm test --runInBand lib/i18n/__tests__/temple.test.ts components/i18n/__tests__/TempleLanguageSwitcher.test.tsx app/temple app/vigil app/tribute app/absolution app/cast components/temple components/telegram lib/__tests__/sitemapTemple.test.ts` | passed: 24 suites, 285 tests |
+| `pnpm test --runInBand lib/telegram/__tests__/navigation.test.ts lib/telegram/__tests__/chromeHomeScreen.test.ts lib/temple/__tests__/routes.test.ts lib/__tests__/sitemap.test.ts lib/__tests__/sitemapTemple.test.ts` | passed: 5 suites, 47 tests |
+| `pnpm exec eslint` on every changed TS/TSX file | passed with 0 errors (7 pre-existing warnings in `TempleClient` / `TempleChronicles`, no new errors) |
+
+No production build, deploy, merge or PR automation was run as part of this
+task. The runner owns commit, push and release. Browser and Telegram WebView
+navigation were not manually exercised in this attempt; route, locale, switcher,
+sitemap and dictionary behaviour is covered by the automated checks above.
 
 Automated coverage added:
 
@@ -150,14 +183,13 @@ Automated coverage added:
   `page.tsx`;
 - dictionary key/function shapes are identical across languages;
 - no long EN string is silently reused as FR or ES;
-- plural, duration, amount, count and ARIA functions keep their dynamic values;
+- plural, duration, amount, count and ARIA functions keep their dynamic values,
+  including French singular with zero and unchanged interpolated amounts;
 - canonical and hreflang include FR/ES and never `ar`;
 - sitemap lists FR/ES ritual URLs and clusters;
 - Sanctuary, Absolution and Cast render localized FR/ES copy;
-- the switcher exposes five locales in browser and Telegram headers;
+- the switcher exposes five locales in browser and Telegram headers, with
+  native language names in its accessible labels;
 - the Telegram Temple sheet is localized and its links stay inside FR/ES;
 - localized routes receive the same immersive / audio / Telegram chrome;
 - the checkout return URL accepts FR and ES.
-
-No production build, deploy, merge or PR automation was run as part of this
-task. The runner owns commit, push and release.

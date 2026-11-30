@@ -257,7 +257,7 @@ export const CAST_COPY: Record<CastLanguage, CastCopy> = {
     },
   },
   fr: {
-    pageTitle: 'Le Tirage — Une lecture de soi',
+    pageTitle: 'Le Tirage — une lecture de soi',
     sanctuaryLabel: 'Le Sanctuaire',
     pageLede: 'Une lecture de soi',
     languageTitle: 'Choisissez votre langue',
@@ -306,7 +306,7 @@ export const CAST_COPY: Record<CastLanguage, CastCopy> = {
     },
   },
   es: {
-    pageTitle: 'La Tirada — Una lectura de ti',
+    pageTitle: 'La Tirada — una lectura de ti',
     sanctuaryLabel: 'El Santuario',
     pageLede: 'Una lectura de ti',
     languageTitle: 'Elige tu idioma',
@@ -346,7 +346,7 @@ export const CAST_COPY: Record<CastLanguage, CastCopy> = {
     emailError: 'No se pudo vincular esta lectura a ese correo.',
     labels: {
       archetype: 'ARQUETIPO',
-      agency: 'ÍNDICE DE AGENTIVIDAD',
+      agency: 'ÍNDICE DE AGENCIA',
       scores: 'PUNTUACIONES DE ARQUETIPO',
       summary: 'RESUMEN',
       weaknesses: 'DONDE DUDAS',

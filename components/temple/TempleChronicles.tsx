@@ -79,8 +79,8 @@ function EventRow({ event }: { event: TempleChronicleEvent }) {
   const visuals = visualsFor(event);
   const Icon = visuals.icon;
   // The public projection is deliberately English. English keeps its
-  // canonical wording; RU and DE translate the ritual label and allowlisted
-  // description. The visitor's own name is never translated.
+  // canonical wording; RU, DE, FR and ES translate the ritual label and
+  // allowlisted description. The visitor's own name is never translated.
   const ritualLabel =
     language === 'en'
       ? event.ritualLabel
