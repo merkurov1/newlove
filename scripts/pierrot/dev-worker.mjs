@@ -78,6 +78,9 @@ const REPO_DIR = process.env.PIERROT_DEV_REPO_DIR || process.cwd();
 const PIERROT_REPO_DIR = process.env.PIERROT_DEV_PIERROT_DIR || '';
 const POLL_MS = clamp(Number(process.env.PIERROT_DEV_POLL_MS || 20000), 15000, 30000);
 const MAX_BACKOFF_MS = 120000;
+// Health reaches Supabase through the worker API. A cold start or a busy
+// deployment can exceed the old 15s budget without the API being down.
+const API_HEALTH_TIMEOUT_MS = 60000;
 const TASK_TIMEOUT_MS = Math.max(
   60000,
   Number(process.env.PIERROT_DEV_TASK_TIMEOUT_MS || 45 * 60 * 1000)
@@ -1839,7 +1842,7 @@ async function runActionsOnce() {
 
   try {
     await bootPhase('connecting_api', `Connecting to ${API_BASE}.`);
-    await api('health', {}, 15000);
+    await api('health', {}, API_HEALTH_TIMEOUT_MS);
     applyReadiness(capabilities, { configOk: true, apiOk: true, supabaseOk: true });
     await bootPhase('registering', 'Registering the ephemeral Actions worker.');
     await api('register', {
@@ -2061,7 +2064,7 @@ async function main() {
         // the worker is in fact able to reach both.
         let apiProven = false;
         try {
-          await api('health', {}, 15000);
+          await api('health', {}, API_HEALTH_TIMEOUT_MS);
           apiProven = true;
           capabilities = applyReadiness(capabilities, {
             configOk: true,

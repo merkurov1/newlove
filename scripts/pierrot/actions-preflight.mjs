@@ -46,6 +46,10 @@ const PROVIDER_KEY = (process.env[PROVIDER_ENV_NAME] || '').trim();
 const ALLOW_PROVIDER_ENV = process.env.PIERROT_DEV_ALLOW_PROVIDER_ENV === 'true';
 const PREFLIGHT_MARKER = SELECTION.preflightMarker;
 const RUN_MODEL_CALL = process.env.PIERROT_DEV_MODEL_SMOKE_TEST !== 'false';
+// The worker API health action touches Supabase and can take tens of seconds
+// during a cold start or a busy deployment. A 20s client timeout produced
+// false WORKER_API_UNREACHABLE failures while the API was actually healthy.
+const WORKER_API_HEALTH_TIMEOUT_MS = 60000;
 // Non-secret machine-readable evidence for the workflow summary. The workflow
 // points this at ${{ runner.temp }}, outside the checkout, so the executor can
 // never commit it. Only provider/model/auth-source/result booleans are written.
@@ -253,7 +257,7 @@ async function main() {
         'User-Agent': 'pierrot-actions-preflight/1.0',
       },
       body: JSON.stringify({ action: 'health', workerId: 'actions:preflight' }),
-      signal: AbortSignal.timeout(20000),
+      signal: AbortSignal.timeout(WORKER_API_HEALTH_TIMEOUT_MS),
     });
     health = await response.json().catch(() => ({}));
     if (!response.ok || health?.ok !== true) {

@@ -542,6 +542,22 @@ test('preflight fails closed when DeepSeek auth is missing', () => {
   }
 });
 
+test('preflight and worker allow a slow worker API health response', () => {
+  const preflight = fs.readFileSync(
+    path.join(repoRoot, 'scripts/pierrot/actions-preflight.mjs'),
+    'utf8'
+  );
+  const worker = fs.readFileSync(path.join(repoRoot, 'scripts/pierrot/dev-worker.mjs'), 'utf8');
+  assert.match(preflight, /WORKER_API_HEALTH_TIMEOUT_MS\s*=\s*60000/);
+  assert.match(preflight, /AbortSignal\.timeout\(WORKER_API_HEALTH_TIMEOUT_MS\)/);
+  assert.match(worker, /API_HEALTH_TIMEOUT_MS\s*=\s*60000/);
+  assert.match(worker, /api\('health', \{\}, API_HEALTH_TIMEOUT_MS\)/);
+  // The old 20s/15s budgets produced false unreachable failures while the
+  // API was healthy but slow after a cold start or deployment.
+  assert.doesNotMatch(preflight, /AbortSignal\.timeout\(20000\)/);
+  assert.doesNotMatch(worker, /api\('health', \{\}, 15000\)/);
+});
+
 test('Actions worker refuses a non-DeepSeek selection before claiming', () => {
   const worker = fs.readFileSync(path.join(repoRoot, 'scripts/pierrot/dev-worker.mjs'), 'utf8');
   assert.match(worker, /resolveDevProviderSelection/);
