@@ -317,12 +317,12 @@ export function copy(lang: EditorialLang) {
     saving: ru ? 'сохраняем…' : 'saving…',
     saved: ru ? 'Сохранено.' : 'Saved.',
     saveFailed: ru ? 'Не удалось сохранить настройку.' : 'The setting could not be saved.',
-    lastRunTitle: ru ? 'Последний запуск' : 'Last run',
-    lastRunNever: ru ? 'Запусков ещё не было.' : 'No runs yet.',
+    lastRunTitle: ru ? 'Последняя генерация' : 'Last generation',
+    lastRunNever: ru ? 'Генераций ещё не было.' : 'No generations yet.',
     lastRunHint: ru
-      ? 'История решений остаётся в append-only журнале. Здесь показан последний запуск.'
-      : 'Decisions remain in the append-only journal. This card shows the latest run.',
-    runningNow: ru ? 'Запуск выполняется' : 'A run is in progress',
+      ? 'Результат последней генерации черновиков. Обновление источников — отдельная операция.'
+      : 'Result of the latest draft generation. Source refresh is a separate operation.',
+    runningNow: ru ? 'Генерация выполняется' : 'A generation is in progress',
     started: ru ? 'начат' : 'started',
     finished: ru ? 'завершён' : 'finished',
     completed: ru ? 'завершён' : 'completed',
@@ -343,7 +343,27 @@ export function copy(lang: EditorialLang) {
     sourceLastRunFound: ru ? 'последний запуск нашёл события' : 'last run found events',
     sourceLastRunEmpty: ru ? 'последний запуск не нашёл событий' : 'last run found no events',
     sourceHasEvents: ru ? 'есть сохранённые события' : 'stored events are available',
-    sourceNotRun: ru ? 'запусков ещё не было' : 'not run yet',
+    sourceNotRun: ru ? 'ещё не обновлялся' : 'not refreshed yet',
+    sourceStatusSuccess: ru ? 'успешно' : 'success',
+    sourceStatusEmpty: ru ? 'успешно · 0 событий' : 'success · 0 events',
+    sourceStatusError: ru ? 'ошибка' : 'error',
+    sourceFetchedAt: ru ? 'обновлено' : 'fetched',
+    sourceLastSuccessAt: ru ? 'последняя успешная загрузка' : 'last successful fetch',
+    sourceError: ru ? 'ошибка источника' : 'source error',
+    refreshTitle: ru ? 'Обновить статус' : 'Refresh status',
+    refreshHint: ru
+      ? 'Одна операция: читает Flow, Journal и Temple, сохраняет новые события и пересчитывает комнату. Черновики не создаются, сообщения не отправляются.'
+      : 'One operation: reads Flow, Journal and Temple, stores new events and recalculates the room. No drafts are created and no messages are sent.',
+    refreshSuccess: ru ? 'Статус обновлён.' : 'Status refreshed.',
+    refreshPartial: ru
+      ? 'Статус обновлён частично: один или несколько источников недоступны, сохранённые события не удалены.'
+      : 'Status refreshed partially: one or more sources are unavailable; stored events were kept.',
+    refreshFailedStatus: ru
+      ? 'Статус не обновлён: все источники вернули ошибку. Сохранённые события не изменены.'
+      : 'Status was not refreshed: every source failed. Stored events were not changed.',
+    refreshResultTitle: ru ? 'Результат обновления' : 'Refresh result',
+    refreshedAt: ru ? 'время обновления' : 'refreshed at',
+    storedEvents: ru ? 'сохранено событий' : 'stored events',
     events: ru ? 'событий' : 'events',
     formatsTitle: ru ? 'Форматы и причины пропуска' : 'Formats and skip reasons',
     formatsHint: ru
@@ -353,12 +373,12 @@ export function copy(lang: EditorialLang) {
     formatSkipped: ru ? 'пропущен' : 'skipped',
     formatBlocked: ru ? 'заблокирован проверкой' : 'blocked by validation',
     gate: ru ? 'условие' : 'gate',
-    runTitle: ru ? 'Собрать выпуск' : 'Compose an issue',
+    runTitle: ru ? 'Создать черновик' : 'Create a draft',
     runHint: ru
-      ? 'POST собирает публичные события, создаёт черновики и отправляет их только в личный Telegram владельца. Повторный клик и параллельный запуск блокируются.'
-      : 'POST ingests public events, creates drafts and sends them only to the owner’s private Telegram. Double clicks and parallel runs are blocked.',
-    runButton: ru ? 'Собрать редакционный выпуск' : 'Compose editorial issue',
-    runningButton: ru ? 'Собираем…' : 'Composing…',
+      ? 'Создаёт материалы только из уже сохранённых событий. Источники не обновляются, сообщения в Telegram не отправляются.'
+      : 'Creates materials only from already stored events. Sources are not refreshed and no Telegram messages are sent.',
+    runButton: ru ? 'Создать черновик' : 'Create draft',
+    runningButton: ru ? 'Создаём…' : 'Creating…',
     previewButton: ru ? 'Предпросмотр (GET)' : 'Preview (GET)',
     previewingButton: ru ? 'Предпросматриваем…' : 'Previewing…',
     previewHint: ru
@@ -367,11 +387,11 @@ export function copy(lang: EditorialLang) {
     runDisabled: ru
       ? 'Сначала включите цикл и выключите ручной режим дня.'
       : 'Enable the cycle and turn off manual day first.',
-    runSuccess: ru ? 'Запуск завершён.' : 'Run completed.',
+    runSuccess: ru ? 'Генерация черновиков завершена.' : 'Draft generation completed.',
     runConflict: ru
       ? 'Запуск уже выполняется. Дождитесь завершения и повторите.'
       : 'A run is already in progress. Wait for it to finish and try again.',
-    runFailed: ru ? 'Запуск не выполнен.' : 'The run failed.',
+    runFailed: ru ? 'Генерация не выполнена.' : 'Generation failed.',
     previewDone: ru
       ? 'Предпросмотр готов. Это не запуск: черновики не сохранены.'
       : 'Preview ready. This is not a run: no drafts were saved.',
@@ -380,7 +400,7 @@ export function copy(lang: EditorialLang) {
     previewNote: ru
       ? 'Только чтение. Ничего не создано, не отправлено и не опубликовано.'
       : 'Read-only. Nothing was created, sent or published.',
-    runResultTitle: ru ? 'Результат запуска' : 'Run result',
+    runResultTitle: ru ? 'Результат генерации' : 'Generation result',
     draftsTitle: ru ? 'Черновики' : 'Drafts',
     draftsHint: ru
       ? 'Одобрение отправляет точный финальный предпросмотр в личный Telegram. Публикация — только отдельной кнопкой «Опубликовать в канал» в боте.'
@@ -388,10 +408,10 @@ export function copy(lang: EditorialLang) {
     destination: ru
       ? 'Куда: личный Telegram владельца → канал только по отдельному подтверждению'
       : 'Destination: owner’s private Telegram → channel only after separate confirmation',
-    noDrafts: ru ? 'Нет новых значимых событий.' : 'No new significant events.',
+    noDrafts: ru ? 'Черновиков пока нет.' : 'No drafts yet.',
     noDraftsHint: ru
-      ? 'Соберите выпуск или откройте предпросмотр, чтобы увидеть причины пропуска.'
-      : 'Run a composition or open the preview to see skip reasons.',
+      ? 'Нажмите «Создать черновик», чтобы собрать материалы из сохранённых событий.'
+      : 'Use “Create draft” to compose materials from stored events.',
     noPreviewDrafts: ru
       ? 'Предпросмотр не нашёл новых значимых событий.'
       : 'The preview found no new significant events.',

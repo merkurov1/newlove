@@ -72,6 +72,22 @@ function eventsForKeys(
   return selected;
 }
 
+/**
+ * The format gate names the editorial headline explicitly. Put it first even if
+ * a legacy or future gate returns its keys in a different order; Daily Summary
+ * composition treats `events[0]` as the issue headline.
+ */
+function eventsForSelection(
+  format: { eventKeys: readonly string[]; headlineKey: string | null },
+  map: Map<string, EditorialEvent>
+): EditorialEvent[] {
+  const keys = format.headlineKey
+    ? [format.headlineKey, ...format.eventKeys.filter((key) => key !== format.headlineKey)]
+    : format.eventKeys;
+
+  return eventsForKeys(keys, map);
+}
+
 function emptyResult(input: {
   skipped: EditorialSelectionSkip[];
   duplicateEvents: EditorialPipelineResult['duplicateEvents'];
@@ -258,7 +274,7 @@ export function runEditorialPipeline(input: EditorialPipelineInput): EditorialPi
       continue;
     }
 
-    const selectedEvents = eventsForKeys(format.eventKeys, map);
+    const selectedEvents = eventsForSelection(format, map);
 
     if (selectedEvents.length === 0) {
       blocked.push({

@@ -555,6 +555,64 @@ describe('review-only editorial pipeline', () => {
     expect((await repository.getDraft(draft.id))?.status).toBe('draft');
   });
 
+  it('makes the editorial headline the first Daily Summary event even when its key sorts later', () => {
+    const low = {
+      ...FLOW_ONE,
+      id: 'evt-a-secondary',
+      sourceId: 'a-secondary',
+      occurredAt: '2026-11-27T10:00:00.000Z',
+      topicKey: 'topic:shared-cluster',
+      payload: {
+        ...FLOW_ONE.payload,
+        title: 'Алфавитно первый материал',
+        summary:
+          'Этот связанный материал объясняет контекст кластера: почему тема важна и как она связана с остальной работой.',
+        own: false,
+        standalone: false,
+        milestone: false,
+      },
+    };
+    const high = {
+      ...FLOW_ONE,
+      id: 'evt-z-headline',
+      sourceId: 'z-headline',
+      occurredAt: '2026-11-27T11:00:00.000Z',
+      topicKey: 'topic:shared-cluster',
+      payload: {
+        ...FLOW_ONE.payload,
+        title: 'Главный материал кластера',
+        summary:
+          'Главное событие дня: в Flow появился новый редактор заметок с проверкой ссылок перед публикацией, и это меняет ежедневную работу с текстом.',
+        own: false,
+        standalone: false,
+        milestone: true,
+        project: 'Flow',
+        change: 'В Flow появился новый редактор заметок.',
+        why: 'Редактор уменьшает число пустых публикаций.',
+      },
+    };
+
+    const result = runEditorialPipeline({
+      events: [low, high],
+      now: NOW,
+      settings: ENABLED,
+      createDraftId: ids(),
+    });
+    const daily = result.drafts.find((draft) => draft.format === 'daily_summary');
+
+    if (!daily) throw new Error('daily summary missing');
+
+    const headlineLine = daily.body.split('\n').find((line) => line.startsWith('# '));
+    const highIdentity = normalized(high).identityKey;
+
+    expect(headlineLine).toContain('Главный материал кластера');
+    expect(headlineLine).not.toContain('Алфавитно первый материал');
+    expect(daily.sourceKeys[0]).toBe(highIdentity);
+    expect(daily.sourceEventIds[0]).toBe('evt-z-headline');
+    expect(daily.sourceKeys).toContain(normalized(low).identityKey);
+    expect(daily.sourceEventIds).toContain('evt-a-secondary');
+  });
+
   it('uses a source-grounded project event and not a generic theme', () => {
     const result = runEditorialPipeline({
       events: [

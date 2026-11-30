@@ -10,6 +10,7 @@ import {
   type EditorialFormat,
   type EditorialJournalEntry,
   type EditorialPublication,
+  type EditorialRefreshRecord,
   type EditorialRunRecord,
   type EditorialValidationViolation,
 } from '@/lib/telegram/ecosystem/editorial/types';
@@ -52,9 +53,15 @@ type RunResponse = {
   drafts?: RunDraftSummary[];
   blocked?: RunBlocked[];
   skipped?: RunSkipped[];
-  sources?: Record<string, boolean>;
-  delivery?: { ownerDrafts?: number; failures?: number };
   run?: EditorialRunRecord;
+  error?: string;
+};
+
+type RefreshResponse = {
+  ok?: boolean;
+  refresh?: EditorialRefreshRecord;
+  sources?: EditorialRefreshRecord['sources'];
+  snapshot?: EditorialDashboardSnapshot;
   error?: string;
 };
 
@@ -218,7 +225,9 @@ function ResultDetails({
         <ul className="pw-editorial-result-list">
           {drafts.map((draft) => (
             <li key={draft.id}>
-              <strong>{formatLabel(draft.format as EditorialFormat, lang)}</strong>
+              <a href={`#editorial-draft-${draft.id}`}>
+                <strong>{formatLabel(draft.format as EditorialFormat, lang)}</strong>
+              </a>
               <span>{statusLabel(draft.status, lang)}</span>
               {draft.sourceKeys.length > 0 && <code>{draft.sourceKeys.join(' · ')}</code>}
             </li>
@@ -300,7 +309,12 @@ function DraftCard({
   const canTestSend = isEditorialTestSendEligible(draft);
 
   return (
-    <article className="pw-editorial-draft" data-draft-id={draft.id} data-status={draft.status}>
+    <article
+      className="pw-editorial-draft"
+      id={`editorial-draft-${draft.id}`}
+      data-draft-id={draft.id}
+      data-status={draft.status}
+    >
       <header className="pw-editorial-draft-head">
         <div>
           <h3>{formatLabel(draft.format, lang)}</h3>
@@ -479,11 +493,10 @@ export default function TelegramEditorialWorkspace({
 
   const [snapshot, setSnapshot] = useState<EditorialDashboardSnapshot>(initialSnapshot);
   const [running, setRunning] = useState(false);
-  const [previewing, setPreviewing] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [refreshResult, setRefreshResult] = useState<RefreshResponse | null>(null);
   const [savingKey, setSavingKey] = useState<'editorial_enabled' | 'manual_day' | null>(null);
   const [runResult, setRunResult] = useState<RunResponse | null>(null);
-  const [previewResult, setPreviewResult] = useState<RunResponse | null>(null);
   const [message, setMessage] = useState<{
     tone: 'info' | 'success' | 'error';
     text: string;
@@ -497,6 +510,8 @@ export default function TelegramEditorialWorkspace({
     snapshot.settings.editorialEnabled &&
     !snapshot.settings.manualDay &&
     !snapshot.activeRun;
+
+  const refreshEnabled = snapshot.storage === 'available' && !snapshot.activeRun;
 
   const journalByDraft = useMemo(() => {
     const map = new Map<string, EditorialJournalEntry[]>();
@@ -521,17 +536,56 @@ export default function TelegramEditorialWorkspace({
     return map;
   }, [snapshot.publications]);
 
-  async function refreshStatus() {
+  async function loadSnapshot() {
+    const data = await requestJson<StatusResponse>('/api/telegram/ecosystem/editorial/status');
+    if (data.snapshot) setSnapshot(data.snapshot);
+  }
+
+  async function refreshSources() {
+    if (refreshing) return;
+
     setRefreshing(true);
+    setRefreshResult(null);
+    setMessage({ tone: 'info', text: c.refreshing });
 
     try {
-      const data = await requestJson<StatusResponse>('/api/telegram/ecosystem/editorial/status');
-      if (data.snapshot) setSnapshot(data.snapshot);
-    } catch (error) {
-      setMessage({
-        tone: 'error',
-        text: friendlyError(error instanceof ApiError ? error.payload : null, c.refreshFailed),
+      const data = await requestJson<RefreshResponse>('/api/telegram/ecosystem/editorial/refresh', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
       });
+
+      setRefreshResult(data);
+      if (data.snapshot) setSnapshot(data.snapshot);
+
+      const status = data.refresh?.status;
+
+      setMessage({
+        tone: status === 'failed' ? 'error' : status === 'partial' ? 'info' : 'success',
+        text:
+          status === 'failed'
+            ? c.refreshFailedStatus
+            : status === 'partial'
+              ? c.refreshPartial
+              : c.refreshSuccess,
+      });
+    } catch (error) {
+      const payload = error instanceof ApiError ? error.payload : null;
+      const refreshPayload = recordOf(payload) as RefreshResponse;
+
+      if (refreshPayload.refresh) {
+        setRefreshResult(refreshPayload);
+        if (refreshPayload.snapshot) setSnapshot(refreshPayload.snapshot);
+        setMessage({
+          tone: 'error',
+          text:
+            refreshPayload.refresh.status === 'partial' ? c.refreshPartial : c.refreshFailedStatus,
+        });
+      } else {
+        setMessage({
+          tone: 'error',
+          text: friendlyError(payload, c.refreshFailed),
+        });
+      }
     } finally {
       setRefreshing(false);
     }
@@ -558,7 +612,7 @@ export default function TelegramEditorialWorkspace({
             : { ...current.settings, manualDay: value },
       }));
       setMessage({ tone: 'success', text: c.saved });
-      await refreshStatus();
+      await loadSnapshot();
     } catch (error) {
       setMessage({
         tone: 'error',
@@ -574,7 +628,6 @@ export default function TelegramEditorialWorkspace({
 
     setRunning(true);
     setRunResult(null);
-    setPreviewResult(null);
     setMessage({ tone: 'info', text: c.runningNow });
 
     try {
@@ -583,8 +636,11 @@ export default function TelegramEditorialWorkspace({
         headers: { 'Content-Type': 'application/json' },
       });
       setRunResult(data);
-      setMessage({ tone: 'success', text: c.runSuccess });
-      await refreshStatus();
+      setMessage({
+        tone: data.ok === false ? 'error' : 'success',
+        text: data.ok === false ? c.runFailed : c.runSuccess,
+      });
+      await loadSnapshot();
     } catch (error) {
       const status = error instanceof ApiError ? error.status : 0;
       setMessage({
@@ -596,27 +652,6 @@ export default function TelegramEditorialWorkspace({
       });
     } finally {
       setRunning(false);
-    }
-  }
-
-  async function previewEditorial() {
-    if (previewing) return;
-
-    setPreviewing(true);
-    setPreviewResult(null);
-    setMessage({ tone: 'info', text: c.previewNote });
-
-    try {
-      const data = await requestJson<RunResponse>('/api/telegram/ecosystem/editorial');
-      setPreviewResult(data);
-      setMessage({ tone: 'info', text: c.previewDone });
-    } catch (error) {
-      setMessage({
-        tone: 'error',
-        text: friendlyError(error instanceof ApiError ? error.payload : null, c.previewFailed),
-      });
-    } finally {
-      setPreviewing(false);
     }
   }
 
@@ -659,7 +694,7 @@ export default function TelegramEditorialWorkspace({
       }));
       setDraftNotices((current) => ({ ...current, [draft.id]: c.actionDone }));
       setEditing(null);
-      await refreshStatus();
+      await loadSnapshot();
     } catch (error) {
       const violations = payloadViolations(error instanceof ApiError ? error.payload : null);
       const detail = violations.length
@@ -736,7 +771,12 @@ export default function TelegramEditorialWorkspace({
         <div className="pw-editorial-badges">
           <span>{c.reviewBadge}</span>
           <span>{c.ownerBadge}</span>
-          <button type="button" onClick={refreshStatus} disabled={refreshing}>
+          <button
+            type="button"
+            onClick={refreshSources}
+            disabled={refreshing || !refreshEnabled}
+            data-testid="editorial-refresh"
+          >
             {refreshing ? c.refreshing : c.refresh}
           </button>
         </div>
@@ -860,18 +900,7 @@ export default function TelegramEditorialWorkspace({
                     <dt>{c.skippedCount}</dt>
                     <dd>{snapshot.lastRun.skippedCount}</dd>
                   </div>
-                  <div>
-                    <dt>{c.deliveredCount}</dt>
-                    <dd>{snapshot.lastRun.delivered}</dd>
-                  </div>
                 </dl>
-                <p className="pw-editorial-last-run-sources">
-                  {(['flow', 'journal', 'temple'] as const).map((source) => (
-                    <span key={source}>
-                      {sourceLabel(source, lang)}: {snapshot.lastRun?.sources[source] ? '✓' : '—'}
-                    </span>
-                  ))}
-                </p>
                 {snapshot.lastRun.error && (
                   <p className="pw-editorial-error-code">{snapshot.lastRun.error}</p>
                 )}
@@ -885,10 +914,26 @@ export default function TelegramEditorialWorkspace({
             <header>
               <h2>{c.sourcesTitle}</h2>
               <p>{c.sourcesHint}</p>
+              {snapshot.lastRefresh && (
+                <p className="pw-editorial-note" data-testid="editorial-refresh-time">
+                  {c.refreshedAt}: {formatDate(snapshot.lastRefresh.finishedAt, lang)}
+                  {' · '}
+                  {snapshot.lastRefresh.status === 'completed'
+                    ? c.completed
+                    : snapshot.lastRefresh.status === 'partial'
+                      ? c.refreshPartial
+                      : c.statusFailed}
+                </p>
+              )}
             </header>
             <div className="pw-editorial-rows">
               {snapshot.sources.map((source) => (
-                <div className="pw-editorial-row" key={source.key}>
+                <div
+                  className="pw-editorial-row"
+                  key={source.key}
+                  data-testid={`editorial-source-${source.key}`}
+                  data-status={source.status}
+                >
                   <div>
                     <strong>{sourceLabel(source.key, lang)}</strong>
                     <p>
@@ -897,21 +942,55 @@ export default function TelegramEditorialWorkspace({
                         ? ` · ${c.sourceLast} ${formatDate(source.lastEventAt, lang)}`
                         : ''}
                     </p>
+                    {source.lastSuccessAt && (
+                      <p className="pw-editorial-note">
+                        {c.sourceLastSuccessAt}: {formatDate(source.lastSuccessAt, lang)}
+                      </p>
+                    )}
+                    {source.error && (
+                      <p className="pw-editorial-error-code" role="alert">
+                        {c.sourceError}: {source.error}
+                      </p>
+                    )}
                   </div>
                   <span
-                    className={`pw-editorial-source-state ${source.eventCount > 0 ? 'is-ok' : ''}`}
+                    className={`pw-editorial-source-state ${
+                      source.status === 'success' || source.status === 'empty'
+                        ? 'is-ok'
+                        : source.status === 'error'
+                          ? 'is-error'
+                          : ''
+                    }`}
                   >
-                    {source.lastRunFoundEvents === null
-                      ? source.eventCount > 0
-                        ? c.sourceHasEvents
-                        : c.sourceNotRun
-                      : source.lastRunFoundEvents
-                        ? c.sourceLastRunFound
-                        : c.sourceLastRunEmpty}
+                    {source.status === 'not_run'
+                      ? c.sourceNotRun
+                      : source.status === 'success'
+                        ? c.sourceStatusSuccess
+                        : source.status === 'empty'
+                          ? c.sourceStatusEmpty
+                          : c.sourceStatusError}
                   </span>
                 </div>
               ))}
             </div>
+            {refreshResult?.refresh && (
+              <div className="pw-editorial-result" data-testid="editorial-refresh-result">
+                <header>
+                  <h3>{c.refreshResultTitle}</h3>
+                  <span>
+                    {refreshResult.refresh.status === 'completed'
+                      ? c.completed
+                      : refreshResult.refresh.status === 'partial'
+                        ? c.refreshPartial
+                        : c.statusFailed}
+                  </span>
+                </header>
+                <p className="pw-editorial-note">
+                  {c.events}: {refreshResult.refresh.eventCount} · {c.storedEvents}:{' '}
+                  {refreshResult.refresh.storedEventCount}
+                </p>
+              </div>
+            )}
           </section>
 
           <section className="pw-editorial-panel" aria-label={c.formatsTitle}>
@@ -967,15 +1046,6 @@ export default function TelegramEditorialWorkspace({
             >
               {running ? c.runningButton : c.runButton}
             </button>
-            <button
-              type="button"
-              className="pw-editorial-button is-large"
-              disabled={previewing}
-              onClick={previewEditorial}
-              data-testid="editorial-preview"
-            >
-              {previewing ? c.previewingButton : c.previewButton}
-            </button>
           </div>
 
           {!runEnabled && !running && (
@@ -987,42 +1057,23 @@ export default function TelegramEditorialWorkspace({
                   : c.runDisabled}
             </p>
           )}
-          <p className="pw-editorial-note">{c.previewHint}</p>
+          <p className="pw-editorial-note">{c.runHint}</p>
 
           {runResult && (
-            <div className="pw-editorial-result" data-testid="editorial-run-result">
+            <div
+              className="pw-editorial-result"
+              data-testid="editorial-run-result"
+              data-ok={runResult.ok === false ? 'false' : 'true'}
+            >
               <header>
                 <h3>{c.runResultTitle}</h3>
-                <span>{c.persisted}</span>
+                <span>{runResult.ok === false ? c.runFailed : c.persisted}</span>
               </header>
-              {runResult.delivery && (
-                <p className="pw-editorial-delivery">
-                  {c.deliveredCount}: {runResult.delivery.ownerDrafts ?? 0} · {c.deliveryFailed}:{' '}
-                  {runResult.delivery.failures ?? 0}
-                </p>
-              )}
               <ResultDetails
                 drafts={runResult.drafts ?? []}
                 blocked={runResult.blocked ?? []}
                 skipped={runResult.skipped ?? []}
                 persisted
-                lang={lang}
-              />
-            </div>
-          )}
-
-          {previewResult && (
-            <div className="pw-editorial-result is-preview" data-testid="editorial-preview-result">
-              <header>
-                <h3>{c.previewTitle}</h3>
-                <span>{c.notPersisted}</span>
-              </header>
-              <p className="pw-editorial-note">{c.previewNote}</p>
-              <ResultDetails
-                drafts={previewResult.drafts ?? []}
-                blocked={previewResult.blocked ?? []}
-                skipped={previewResult.skipped ?? []}
-                persisted={false}
                 lang={lang}
               />
             </div>

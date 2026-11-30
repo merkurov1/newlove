@@ -81,17 +81,26 @@ dedupe rules.
 1. Apply the Stage 2 migration manually after review. It is not applied by the
    application.
 2. Set `editorial_enabled=true` (DB/owner route) when the owner is ready.
-3. POST `/api/telegram/ecosystem/editorial` — the route ingests public events,
-   persists normalized rows, generates drafts and sends each valid draft to the
-   owner DM.
-4. Owner presses `Одобрить` / `Изменить` / `Пропустить` / `Отложить`.
+3. POST `/api/telegram/ecosystem/editorial/refresh` — one owner-only operation
+   reads Flow, Journal and Temple independently, diagnoses each source
+   (`success` / `empty` / `error`), persists only successful normalized events
+   and recalculates the room snapshot. A failed source keeps its previously
+   stored events. This route never creates drafts or sends Telegram messages.
+4. POST `/api/telegram/ecosystem/editorial` — generates drafts only from the
+   events already stored in `telegram_editorial_events`. It does not re-ingest
+   sources, does not send review messages and does not publish. The response
+   returns created drafts, blocked formats with violations and skipped formats
+   with reasons.
+5. Owner presses `Одобрить` / `Изменить` / `Пропустить` / `Отложить`.
    - Callback data is exactly `ed:<action>:<draft-uuid>`; it contains no user,
      chat or owner id.
    - The handler compares `ctx.from.id` with the server-configured owner id.
    - Edit opens `/editorial_edit <uuid> <new text>`; the edited body is validated
      again before it is saved.
 5. Approve records `status=approved`, `approved_by`, `approved_at` and a journal
-   row. It does **not** call Telegram, write an outbox row or publish.
+   row. It does **not** publish or enqueue a public channel post. Approval may
+   deliver the exact final preview to the owner DM, but that is an explicit
+   owner action, not an automatic side effect of draft generation.
 6. The admin draft card has an explicit `🧪 Тест в личный чат` action. It calls
    `POST /api/telegram/ecosystem/editorial/drafts/<uuid>/test-send`, renders the
    current stored body through the same Telegram renderer, adds a clear test

@@ -222,6 +222,32 @@ describe('typed editorial content', () => {
     expect(serializeEditorialContent(parsed)).toBe(composed.body);
   });
 
+  it('uses «Вечерний Пьеро» as the Daily Summary issue headline', () => {
+    const composed = composeDraft({
+      format: 'daily_summary',
+      events: FORMAT_EVENTS.daily_summary.map(normalized),
+      now: NOW,
+    });
+
+    expect(FORMAT_LABELS.daily_summary).toBe('Вечерний Пьеро');
+    expect(composed.body.split('\n')[0]).toBe('Вечерний Пьеро');
+    expect(composed.body).not.toContain('Пьеро · сводка дня');
+    expect(composed.body).not.toContain('сводка дня');
+  });
+
+  it('keeps a legacy Daily Summary readable without dropping its content', () => {
+    const parsed = parseEditorialContent(LEGACY_BODIES.daily_summary, 'daily_summary');
+    const html = renderEditorialBlocksHtml(parsed.blocks);
+
+    expect(parsed.kicker).toBe('Пьеро · сводка дня');
+    expect(parsed.blocks.some((block) => block.kind === 'heading')).toBe(true);
+    expect(parsed.blocks.some((block) => block.kind === 'signature')).toBe(true);
+    expect(html).toContain('День в экосистеме');
+    expect(html).toContain('Контекст: короткий контекст.');
+    expect(html).toContain(PIERROT_SIGNATURE);
+    expect(html).not.toContain('Пьеро · сводка дня');
+  });
+
   it.each(EDITORIAL_FORMATS)('renders %s without raw markdown or raw URLs', (format) => {
     const composed = composeDraft({
       format,

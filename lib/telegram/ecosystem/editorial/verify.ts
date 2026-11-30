@@ -30,7 +30,7 @@ import {
   hashFingerprint,
 } from './fingerprint';
 import { FORMAT_LABELS, PIERROT_SIGNATURE } from './compose';
-import { FLOW_SELECTION_MAX_LENGTH } from './constants';
+import { FLOW_SELECTION_MAX_LENGTH, acceptedFormatLabels } from './constants';
 import { EDITORIAL_CHANNEL_KEY, draftConsumesSource } from './types';
 import type {
   EditorialEvent,
@@ -289,7 +289,7 @@ function findFormatLabelViolation(
 ): EditorialValidationViolation | null {
   const firstLine = body.split(/\r?\n/, 1)[0]?.trim() ?? '';
 
-  if (firstLine !== FORMAT_LABELS[format]) {
+  if (!acceptedFormatLabels(format).includes(firstLine)) {
     return {
       code: 'format_label_missing',
       message: `First line must be the ${format} label.`,

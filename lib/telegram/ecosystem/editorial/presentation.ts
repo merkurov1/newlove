@@ -8,7 +8,7 @@
  * else is parsed deterministically from a deliberately small Markdown subset.
  */
 
-import { FORMAT_LABELS, PIERROT_SIGNATURE } from './constants';
+import { FORMAT_LABELS, PIERROT_SIGNATURE, acceptedFormatLabels } from './constants';
 import type { EditorialFormat } from './types';
 
 export const TELEGRAM_MESSAGE_LIMIT = 4096;
@@ -604,13 +604,19 @@ function parseListEntry(value: string): ListEntry {
 
 export function parseEditorialContent(body: string, format: EditorialFormat): EditorialContent {
   const label = FORMAT_LABELS[format];
+  const labels = acceptedFormatLabels(format);
   const normalized = (body ?? '').replace(/\r\n?/g, '\n');
   const lines = normalized.split('\n');
   let start = 0;
 
   while (start < lines.length && !lines[start].trim()) start += 1;
 
-  if (lines[start]?.trim() === label) start += 1;
+  let kicker = label;
+
+  if (labels.includes(lines[start]?.trim() ?? '')) {
+    kicker = lines[start].trim();
+    start += 1;
+  }
 
   let end = lines.length - 1;
 
@@ -730,7 +736,7 @@ export function parseEditorialContent(body: string, format: EditorialFormat): Ed
     blocks.push({ kind: 'signature', text: signature });
   }
 
-  return { format, kicker: label, blocks, signature };
+  return { format, kicker, blocks, signature };
 }
 
 /**

@@ -5,6 +5,7 @@ import TelegramEditorialWorkspace from '../TelegramEditorialWorkspace';
 import type {
   EditorialDashboardSnapshot,
   EditorialDraft,
+  EditorialRefreshRecord,
 } from '@/lib/telegram/ecosystem/editorial/types';
 
 function response(body: unknown, ok = true, status = 200): Response {
@@ -20,7 +21,7 @@ const DRAFT: EditorialDraft = {
   channelKey: 'main',
   format: 'daily_summary',
   status: 'draft',
-  body: 'Пьеро · сводка дня\n\nТекст.\n\n— Пьеро',
+  body: 'Вечерний Пьеро\n\nТекст.\n\n— Пьеро',
   bodyHash: 'hash',
   fingerprint: 'fingerprint',
   sourceKeys: ['main:flow:1'],
@@ -44,28 +45,84 @@ const DRAFT: EditorialDraft = {
   updatedAt: '2026-11-29T09:00:00.000Z',
 };
 
+const REFRESH: EditorialRefreshRecord = {
+  id: 'refresh-1',
+  status: 'partial',
+  startedAt: '2026-11-29T10:00:00.000Z',
+  finishedAt: '2026-11-29T10:00:10.000Z',
+  actorTelegramId: 42,
+  sources: {
+    flow: {
+      key: 'flow',
+      status: 'success',
+      eventCount: 2,
+      fetchedAt: '2026-11-29T10:00:10.000Z',
+      lastSuccessAt: '2026-11-29T10:00:10.000Z',
+      error: null,
+    },
+    journal: {
+      key: 'journal',
+      status: 'empty',
+      eventCount: 0,
+      fetchedAt: '2026-11-29T10:00:10.000Z',
+      lastSuccessAt: '2026-11-29T10:00:10.000Z',
+      error: null,
+    },
+    temple: {
+      key: 'temple',
+      status: 'error',
+      eventCount: 0,
+      fetchedAt: '2026-11-29T10:00:10.000Z',
+      lastSuccessAt: '2026-11-29T08:00:00.000Z',
+      error: 'Temple request failed: timeout',
+    },
+  },
+  eventCount: 2,
+  storedEventCount: 2,
+  error: 'Source refresh partial: temple',
+  mode: 'review',
+  publicSend: false,
+  published: false,
+};
+
 function snapshot(overrides: Partial<EditorialDashboardSnapshot> = {}): EditorialDashboardSnapshot {
   return {
     generatedAt: '2026-11-29T10:00:00.000Z',
     storage: 'available',
     settings: { editorialEnabled: true, manualDay: false },
     lastRun: null,
+    lastRefresh: null,
     activeRun: null,
     drafts: [DRAFT],
+    publications: [],
     journal: [],
     sources: [
       {
         key: 'flow',
         eventCount: 2,
         lastEventAt: '2026-11-29T08:00:00.000Z',
-        lastRunFoundEvents: true,
+        status: 'success',
+        lastFetchAt: '2026-11-29T09:00:10.000Z',
+        lastSuccessAt: '2026-11-29T09:00:10.000Z',
+        error: null,
       },
-      { key: 'journal', eventCount: 0, lastEventAt: null, lastRunFoundEvents: false },
+      {
+        key: 'journal',
+        eventCount: 0,
+        lastEventAt: null,
+        status: 'empty',
+        lastFetchAt: '2026-11-29T09:00:10.000Z',
+        lastSuccessAt: '2026-11-29T09:00:10.000Z',
+        error: null,
+      },
       {
         key: 'temple',
         eventCount: 1,
         lastEventAt: '2026-11-28T00:00:00.000Z',
-        lastRunFoundEvents: true,
+        status: 'success',
+        lastFetchAt: '2026-11-29T09:00:10.000Z',
+        lastSuccessAt: '2026-11-29T09:00:10.000Z',
+        error: null,
       },
     ],
     formats: [
@@ -107,18 +164,16 @@ const RUN_RESULT = {
       eventKeys: [],
     },
   ],
-  delivery: { ownerDrafts: 1, failures: 0 },
   run: {
     id: 'run-1',
     status: 'completed',
     startedAt: '2026-11-29T09:00:00.000Z',
     finishedAt: '2026-11-29T09:01:00.000Z',
     actorTelegramId: 42,
-    sources: { flow: true, journal: false, temple: true },
     draftCount: 1,
     blockedCount: 1,
     skippedCount: 1,
-    delivered: 1,
+    delivered: 0,
     failures: 0,
     error: null,
     mode: 'review',
@@ -127,12 +182,57 @@ const RUN_RESULT = {
   },
 };
 
+function refreshSnapshot(): EditorialDashboardSnapshot {
+  return snapshot({
+    lastRefresh: REFRESH,
+    sources: [
+      {
+        key: 'flow',
+        eventCount: 2,
+        lastEventAt: '2026-11-29T08:00:00.000Z',
+        status: 'success',
+        lastFetchAt: REFRESH.sources.flow.fetchedAt,
+        lastSuccessAt: REFRESH.sources.flow.lastSuccessAt,
+        error: null,
+      },
+      {
+        key: 'journal',
+        eventCount: 0,
+        lastEventAt: null,
+        status: 'empty',
+        lastFetchAt: REFRESH.sources.journal.fetchedAt,
+        lastSuccessAt: REFRESH.sources.journal.lastSuccessAt,
+        error: null,
+      },
+      {
+        key: 'temple',
+        eventCount: 1,
+        lastEventAt: '2026-11-28T00:00:00.000Z',
+        status: 'error',
+        lastFetchAt: REFRESH.sources.temple.fetchedAt,
+        lastSuccessAt: REFRESH.sources.temple.lastSuccessAt,
+        error: REFRESH.sources.temple.error,
+      },
+    ],
+  });
+}
+
 function fetchMock() {
   let currentDraft = DRAFT;
 
   const mock = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     const method = (init?.method ?? 'GET').toUpperCase();
+
+    if (url === '/api/telegram/ecosystem/editorial/refresh' && method === 'POST') {
+      return response({
+        ok: true,
+        refresh: REFRESH,
+        sources: REFRESH.sources,
+        ingest: { eventCount: 2, storedEventCount: 2, duplicates: [], rejected: [] },
+        snapshot: refreshSnapshot(),
+      });
+    }
 
     if (url === '/api/telegram/ecosystem/editorial' && method === 'POST') {
       return response(RUN_RESULT);
@@ -201,7 +301,7 @@ describe('TelegramEditorialWorkspace', () => {
     jest.restoreAllMocks();
   });
 
-  it('sends the run as POST and shows drafts, delivered count and skip reasons', async () => {
+  it('creates drafts through the generation endpoint only and shows the result', async () => {
     const fetch = fetchMock();
     render(<TelegramEditorialWorkspace initialSnapshot={snapshot()} lang="ru" />);
 
@@ -211,35 +311,108 @@ describe('TelegramEditorialWorkspace', () => {
     expect(result).toHaveTextContent('Создано черновиков: 1');
     expect(result).toHaveTextContent('меньше двух подходящих публикаций Flow');
     expect(result).toHaveTextContent('число не подтверждается источником');
-    expect(result).toHaveTextContent('доставлено в личный Telegram: 1');
+    expect(result).toHaveTextContent('сохранено');
 
     expect(fetch).toHaveBeenCalledWith(
       '/api/telegram/ecosystem/editorial',
       expect.objectContaining({ method: 'POST', credentials: 'same-origin' })
     );
+    expect(fetch).not.toHaveBeenCalledWith(
+      '/api/telegram/ecosystem/editorial/refresh',
+      expect.anything()
+    );
   });
 
-  it('labels preview as GET, read-only and explicitly not a run', async () => {
+  it('refreshes statuses only through the refresh endpoint', async () => {
     const fetch = fetchMock();
     render(<TelegramEditorialWorkspace initialSnapshot={snapshot()} lang="ru" />);
 
-    fireEvent.click(screen.getByTestId('editorial-preview'));
+    fireEvent.click(screen.getByTestId('editorial-refresh'));
 
-    const result = await screen.findByTestId('editorial-preview-result');
-    expect(result).toHaveTextContent('Предпросмотр (GET)');
-    expect(result).toHaveTextContent('не сохранено');
-    expect(result).toHaveTextContent('Ничего не создано, не отправлено и не опубликовано.');
-
-    const call = fetch.mock.calls.find(
-      ([input, init]) =>
-        String(input) === '/api/telegram/ecosystem/editorial' &&
-        ((init as RequestInit | undefined)?.method ?? 'GET') === 'GET'
+    const result = await screen.findByTestId('editorial-refresh-result');
+    expect(result).toHaveTextContent('событий: 2');
+    expect(screen.getByTestId('editorial-refresh-time')).toHaveTextContent('время обновления');
+    expect(screen.getByTestId('editorial-source-flow')).toHaveTextContent('успешно');
+    expect(screen.getByTestId('editorial-source-journal')).toHaveTextContent('0 событий');
+    expect(screen.getByTestId('editorial-source-temple')).toHaveTextContent(
+      'Temple request failed: timeout'
     );
-    expect(call).toBeTruthy();
+
+    expect(fetch).toHaveBeenCalledWith(
+      '/api/telegram/ecosystem/editorial/refresh',
+      expect.objectContaining({ method: 'POST', credentials: 'same-origin' })
+    );
     expect(fetch).not.toHaveBeenCalledWith(
       '/api/telegram/ecosystem/editorial',
       expect.objectContaining({ method: 'POST' })
     );
+  });
+
+  it('shows per-source errors when every source failed', async () => {
+    const failed: EditorialRefreshRecord = {
+      ...REFRESH,
+      status: 'failed',
+      sources: {
+        flow: {
+          ...REFRESH.sources.flow,
+          status: 'error',
+          eventCount: 0,
+          error: 'Flow query failed: timeout',
+        },
+        journal: {
+          ...REFRESH.sources.journal,
+          status: 'error',
+          eventCount: 0,
+          error: 'Journal query failed: timeout',
+        },
+        temple: { ...REFRESH.sources.temple, status: 'error', eventCount: 0 },
+      },
+      eventCount: 0,
+      storedEventCount: 0,
+      error: 'Source refresh failed: flow, journal, temple',
+    };
+    const failedSources = (['flow', 'journal', 'temple'] as const).map((key) => ({
+      key,
+      eventCount: 0,
+      lastEventAt: null,
+      status: 'error' as const,
+      lastFetchAt: failed.finishedAt,
+      lastSuccessAt: null,
+      error: failed.sources[key].error,
+    }));
+
+    global.fetch = jest.fn(async () =>
+      response(
+        {
+          ok: false,
+          error: 'source_refresh_failed',
+          refresh: failed,
+          snapshot: snapshot({ lastRefresh: failed, sources: failedSources }),
+        },
+        false,
+        502
+      )
+    ) as unknown as typeof fetch;
+
+    render(<TelegramEditorialWorkspace initialSnapshot={snapshot()} lang="ru" />);
+
+    fireEvent.click(screen.getByTestId('editorial-refresh'));
+
+    await screen.findByTestId('editorial-refresh-result');
+    expect(screen.getByTestId('editorial-source-flow')).toHaveTextContent(
+      'Flow query failed: timeout'
+    );
+    expect(screen.getByTestId('editorial-source-journal')).toHaveTextContent('ошибка');
+    expect(await screen.findByText(/все источники вернули ошибку/)).toBeInTheDocument();
+  });
+
+  it('does not expose the removed preview action', () => {
+    fetchMock();
+    render(<TelegramEditorialWorkspace initialSnapshot={snapshot()} lang="ru" />);
+
+    expect(screen.queryByTestId('editorial-preview')).toBeNull();
+    expect(screen.getByTestId('editorial-refresh')).toBeInTheDocument();
+    expect(screen.getByTestId('editorial-run')).toBeInTheDocument();
   });
 
   it('persists a setting and shows the saved state', async () => {
@@ -267,7 +440,7 @@ describe('TelegramEditorialWorkspace', () => {
     );
   });
 
-  it('prevents a double click while the run is pending', async () => {
+  it('prevents a double click while the generation is pending', async () => {
     let resolveRun: ((value: Response) => void) | undefined;
     const fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
@@ -292,7 +465,7 @@ describe('TelegramEditorialWorkspace', () => {
     fireEvent.click(run);
     fireEvent.click(run);
 
-    const loading = await screen.findByRole('button', { name: 'Собираем…' });
+    const loading = await screen.findByRole('button', { name: 'Создаём…' });
     expect(loading).toBeDisabled();
     expect(
       fetch.mock.calls.filter(

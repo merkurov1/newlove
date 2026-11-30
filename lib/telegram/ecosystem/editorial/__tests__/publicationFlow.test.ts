@@ -111,7 +111,7 @@ describe('editorial preview and publication flow', () => {
 
     expect(preview.contentHash).toBe(editorialContentHash(draft));
     expect(preview.draft.previewHash).toBe(preview.contentHash);
-    expect(preview.draft.previewParts?.join('\n')).toContain('Пьеро · сводка дня');
+    expect(preview.draft.previewParts?.join('\n')).toContain('Вечерний Пьеро');
     expect(preview.draft.previewParts?.join('\n')).not.toContain('Черновик на проверку');
     expect(calls).toHaveLength(1);
     expect(calls[0].target).toBe(OWNER);

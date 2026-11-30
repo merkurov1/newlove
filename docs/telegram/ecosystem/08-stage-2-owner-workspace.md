@@ -47,8 +47,14 @@ role alone is not treated as owner identity when a Telegram id is present.
    full final text, private-Telegram destination and the last audit entries.
    Actions are `approve`, `edit`, `skip` and `delay`; edit text is validated
    again by the existing server-side deterministic validator.
-7. **Empty states** — "Нет новых значимых событий" and "Запусков ещё не
-   было" instead of an unexplained blank panel.
+7. **Empty states** — "Черновиков пока нет" and "Генераций ещё не было"
+   instead of an unexplained blank panel.
+
+The workspace exposes two clearly separate operations: **Обновить статус**
+(`POST /api/telegram/ecosystem/editorial/refresh`) and **Создать черновик**
+(`POST /api/telegram/ecosystem/editorial`). The first refreshes sources and the
+snapshot; the second only composes from stored events. There is no duplicate
+preview/recalculate button.
 
 The `RU | EN` toggle is a `?lang=ru|en` query on the same page. Russian is the
 default to match the rest of the admin.
@@ -61,14 +67,16 @@ default to match the rest of the admin.
 - The server takes a durable lock in the existing settings table
   (`run_lock`). Acquisition is an atomic conditional update plus an insert
   conflict tie-break; a crashed run releases the UI after the 300-second TTL.
-- A second concurrent POST receives `409 run_in_progress` before ingest,
-  persistence or Telegram delivery.
+- A second concurrent POST receives `409 run_in_progress` before source
+  refresh, generation, persistence or Telegram delivery.
 - Sequential runs keep the Stage 2 protections: stable event identity,
   manual-covered exclusion, 14-day source dedupe, format cadence, text
   fingerprint and validation.
-- The only Telegram recipient is `getNotificationOwnerId()` from server
-  configuration. The route never reads a chat/owner id from the request.
-  Draft messages go to the owner DM only.
+- Refresh and generation are separate records: `last_refresh` stores per-source
+  diagnostics and `last_run` stores generation counts. One failed source does
+  not stop the other two and never empties its previously stored events.
+- The generation route has no Telegram recipient at all. Review delivery is an
+  explicit owner action; draft generation cannot send or publish.
 - `approve` records an approval and journal row. It does not publish, enqueue
   an outbox row or call a channel API.
 
@@ -110,9 +118,13 @@ pnpm build   # with dummy Supabase env values; no production calls
 
 Relevant tests:
 
-- owner and non-owner access for page, settings, status, run and draft actions;
+- owner and non-owner access for page, settings, status, refresh and draft actions;
+- refresh reports success/empty/error per source, partial success, and keeps
+  stored events when a source fails;
+- refresh never creates drafts, journals or Telegram messages;
+- POST generation uses stored events only, never re-ingests and never sends;
 - GET preview never persists or sends; POST returns drafts/blocked/skipped;
-- concurrent POST returns 409 without ingest, persist or send;
+- concurrent POST returns 409 without refresh, ingest, persist or send;
 - lock release on success and failure; expired lock is ignored by the UI;
 - settings read/write through the persisted service, no fake controls;
 - edit validation failures return 422 and violations;

@@ -29,6 +29,7 @@ jest.mock('@/lib/telegram/ecosystem/editorial/dashboard.server', () => ({
     storage: 'unavailable',
     settings: { editorialEnabled: false, manualDay: false },
     lastRun: null,
+    lastRefresh: null,
     activeRun: null,
     drafts: [],
     journal: [],
@@ -95,8 +96,47 @@ const SNAPSHOT = {
     draftCount: 1,
     blockedCount: 0,
     skippedCount: 2,
-    delivered: 1,
+    delivered: 0,
     failures: 0,
+    error: null,
+    mode: 'review' as const,
+    publicSend: false as const,
+    published: false as const,
+  },
+  lastRefresh: {
+    id: 'refresh-1',
+    status: 'completed' as const,
+    startedAt: '2026-11-29T09:00:00.000Z',
+    finishedAt: '2026-11-29T09:00:10.000Z',
+    actorTelegramId: 42,
+    sources: {
+      flow: {
+        key: 'flow' as const,
+        status: 'success' as const,
+        eventCount: 2,
+        fetchedAt: '2026-11-29T09:00:10.000Z',
+        lastSuccessAt: '2026-11-29T09:00:10.000Z',
+        error: null,
+      },
+      journal: {
+        key: 'journal' as const,
+        status: 'empty' as const,
+        eventCount: 0,
+        fetchedAt: '2026-11-29T09:00:10.000Z',
+        lastSuccessAt: '2026-11-29T09:00:10.000Z',
+        error: null,
+      },
+      temple: {
+        key: 'temple' as const,
+        status: 'success' as const,
+        eventCount: 1,
+        fetchedAt: '2026-11-29T09:00:10.000Z',
+        lastSuccessAt: '2026-11-29T09:00:10.000Z',
+        error: null,
+      },
+    },
+    eventCount: 3,
+    storedEventCount: 3,
     error: null,
     mode: 'review' as const,
     publicSend: false as const,
@@ -124,14 +164,28 @@ const SNAPSHOT = {
       key: 'flow',
       eventCount: 2,
       lastEventAt: '2026-11-29T08:00:00.000Z',
-      lastRunFoundEvents: true,
+      status: 'success' as const,
+      lastFetchAt: '2026-11-29T09:00:10.000Z',
+      lastSuccessAt: '2026-11-29T09:00:10.000Z',
+      error: null,
     },
-    { key: 'journal', eventCount: 0, lastEventAt: null, lastRunFoundEvents: false },
+    {
+      key: 'journal',
+      eventCount: 0,
+      lastEventAt: null,
+      status: 'empty' as const,
+      lastFetchAt: '2026-11-29T09:00:10.000Z',
+      lastSuccessAt: '2026-11-29T09:00:10.000Z',
+      error: null,
+    },
     {
       key: 'temple',
       eventCount: 1,
       lastEventAt: '2026-11-28T00:00:00.000Z',
-      lastRunFoundEvents: true,
+      status: 'success' as const,
+      lastFetchAt: '2026-11-29T09:00:10.000Z',
+      lastSuccessAt: '2026-11-29T09:00:10.000Z',
+      error: null,
     },
   ],
   formats: [
@@ -173,7 +227,8 @@ describe('Telegram Editorial owner page', () => {
     expect(html).toContain('меньше двух подходящих публикаций Flow');
     expect(html).toContain('Пьеро · сводка дня');
     expect(html).toContain('Одобрить');
-    expect(html).toContain('Предпросмотр (GET)');
+    expect(html).toContain('Создать черновик');
+    expect(html).toContain('Обновить статус');
     expect(html).toContain('ручная публикация');
   });
 
@@ -187,8 +242,8 @@ describe('Telegram Editorial owner page', () => {
 
     const html = await renderPage();
 
-    expect(html).toContain('Нет новых значимых событий.');
-    expect(html).toContain('Запусков ещё не было.');
+    expect(html).toContain('Черновиков пока нет.');
+    expect(html).toContain('Генераций ещё не было.');
     expect(html).toContain('Записей аудита пока нет.');
   });
 
@@ -197,7 +252,7 @@ describe('Telegram Editorial owner page', () => {
 
     expect(html).toContain('The editorial room.');
     expect(html).toContain('Cycle enabled');
-    expect(html).toContain('Preview (GET)');
+    expect(html).toContain('Create draft');
   });
 
   it('redirects a non-owner admin to 403 before reading editorial storage', async () => {

@@ -2,25 +2,15 @@ import { randomUUID } from 'crypto';
 import { NextResponse } from 'next/server';
 
 import { getServerSupabaseClient } from '@/lib/serverAuth';
-import { sendTelegramMessage } from '@/lib/telegram';
-import { getNotificationOwnerId } from '@/lib/telegram/notifications';
 import {
   authorizeEditorialRequest,
   NO_STORE,
 } from '@/lib/telegram/ecosystem/editorial/access.server';
-import { normalizeEvents } from '@/lib/telegram/ecosystem/editorial/events';
-import { loadEditorialSourceEvents } from '@/lib/telegram/ecosystem/editorial/ingest.server';
 import {
-  attachReviewMessage,
   generateEditorialDrafts,
   persistEditorialGeneration,
 } from '@/lib/telegram/ecosystem/editorial/service.server';
 import { createEditorialStore } from '@/lib/telegram/ecosystem/editorial/store.server';
-import {
-  buildEditorialReviewKeyboard,
-  buildEditorialReviewMessages,
-} from '@/lib/telegram/ecosystem/editorial/reviewMessage';
-import { resolveEditorialReviewHref } from '@/lib/telegram/ecosystem/editorial/reviewLinks.server';
 import {
   EDITORIAL_RUN_LOCK_TTL_SECONDS,
   type EditorialRunRecord,
@@ -29,10 +19,6 @@ import {
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
-
-function emptySources() {
-  return { flow: false, journal: false, temple: false };
-}
 
 function draftSummary(draft: { id: string; format: string; status: string; sourceKeys: string[] }) {
   return {
@@ -44,7 +30,8 @@ function draftSummary(draft: { id: string; format: string; status: string; sourc
 }
 
 /**
- * GET — owner-only preview of stored events. It never ingests, sends or writes.
+ * GET — owner-only, read-only preview of stored events. It never ingests,
+ * persists, sends or writes anything.
  */
 export async function GET(req: Request) {
   const auth = await authorizeEditorialRequest(req);
@@ -92,23 +79,15 @@ export async function GET(req: Request) {
 }
 
 /**
- * POST — owner-triggered ingest + draft generation + private owner DM review.
+ * POST — owner-triggered draft generation from already-stored events.
  *
- * No body field can select a recipient or an owner. A public channel send does
- * not exist in this route; approval only records an approval.
+ * It never refreshes Flow, Journal or Temple, never sends anything to Telegram
+ * and never publishes. Source refresh is the separate `/refresh` endpoint;
+ * owner review delivery is a separate explicit action.
  */
 export async function POST(req: Request) {
   const auth = await authorizeEditorialRequest(req);
   if (!auth.ok) return auth.response;
-
-  const ownerId = getNotificationOwnerId();
-
-  if (ownerId === null) {
-    return NextResponse.json(
-      { ok: false, error: 'Owner Telegram id is not configured' },
-      { status: 503, headers: NO_STORE }
-    );
-  }
 
   const runToken = randomUUID();
   const startedAt = new Date().toISOString();
@@ -164,62 +143,23 @@ export async function POST(req: Request) {
     );
   }
 
-  let sources = emptySources();
-
   try {
-    const supabase = getServerSupabaseClient({ useServiceRole: true });
     const now = new Date().toISOString();
-    const ingest = await loadEditorialSourceEvents(supabase, { now: new Date(now) });
-    sources = ingest.sources;
-    const normalized = normalizeEvents(ingest.events);
-
-    await store.upsertEvents(normalized.events);
-
     const generated = await generateEditorialDrafts(store, { now });
     const stored = await persistEditorialGeneration(store, generated);
-    let delivered = 0;
-
-    for (const draft of stored) {
-      const parts = buildEditorialReviewMessages(draft, {
-        resolveHref: resolveEditorialReviewHref,
-      });
-      let lastResult: Awaited<ReturnType<typeof sendTelegramMessage>> = null;
-
-      for (let index = 0; index < parts.length; index += 1) {
-        const isLast = index === parts.length - 1;
-        const result = await sendTelegramMessage(ownerId, parts[index], {
-          ...(isLast ? { replyMarkup: buildEditorialReviewKeyboard(draft.id) } : {}),
-          disableLinkPreview: true,
-          timeoutMs: 8_000,
-        });
-
-        if (result && isLast) lastResult = result;
-      }
-
-      if (lastResult) {
-        delivered += 1;
-        // The draft is already persisted and the callback carries its UUID. A
-        // failure to attach the message id must not fail the whole batch.
-        await attachReviewMessage(store, draft, {
-          chatId: lastResult.chatId,
-          messageId: lastResult.messageId,
-          now,
-        }).catch(() => undefined);
-      }
-    }
+    const actorTelegramId = Number(auth.user.profile?.telegram_id);
 
     const run: EditorialRunRecord = {
       id: runToken,
       status: 'completed',
       startedAt,
       finishedAt: new Date().toISOString(),
-      actorTelegramId: ownerId,
-      sources,
+      actorTelegramId: Number.isSafeInteger(actorTelegramId) ? actorTelegramId : null,
       draftCount: stored.length,
       blockedCount: generated.pipeline.blocked.length,
       skippedCount: generated.pipeline.skipped.length,
-      delivered,
-      failures: stored.length - delivered,
+      delivered: 0,
+      failures: 0,
       error: null,
       mode: 'review',
       publicSend: false,
@@ -236,8 +176,6 @@ export async function POST(req: Request) {
         sent: false,
         publicSend: false,
         published: false,
-        audience: 'owner_private',
-        delivery: { ownerDrafts: delivered, failures: stored.length - delivered },
         drafts: stored.map(draftSummary),
         blocked: generated.pipeline.blocked.map((entry) => ({
           format: entry.format,
@@ -245,7 +183,6 @@ export async function POST(req: Request) {
           violations: entry.violations,
         })),
         skipped: generated.pipeline.skipped,
-        sources,
         run,
       },
       { status: 200, headers: NO_STORE }
@@ -259,8 +196,7 @@ export async function POST(req: Request) {
       status: 'failed',
       startedAt,
       finishedAt: new Date().toISOString(),
-      actorTelegramId: ownerId,
-      sources,
+      actorTelegramId: null,
       draftCount: 0,
       blockedCount: 0,
       skippedCount: 0,

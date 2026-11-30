@@ -37,6 +37,17 @@ describe('deterministic draft validation', () => {
     expect(result.bodyHash).toBe(result.fingerprint);
   });
 
+  it('accepts the legacy Daily Summary label without losing compatibility', () => {
+    const input = baseline();
+    const result = validateDraft({
+      ...input,
+      body: input.body.replace('Вечерний Пьеро', 'Пьеро · сводка дня'),
+    });
+
+    expect(result.ok).toBe(true);
+    expect(codes(result)).not.toContain('format_label_missing');
+  });
+
   it('blocks a number absent from the source payload', () => {
     const input = baseline();
     const result = validateDraft({ ...input, body: input.body.replace('3 искры', '999 искр') });
@@ -135,10 +146,10 @@ describe('deterministic draft validation', () => {
 
   it('enforces length, label and signature', () => {
     const input = baseline();
-    const short = validateDraft({ ...input, body: 'Пьеро · сводка дня\n— Пьеро' });
+    const short = validateDraft({ ...input, body: 'Вечерний Пьеро\n— Пьеро' });
     const noLabel = validateDraft({
       ...input,
-      body: input.body.replace('Пьеро · сводка дня', 'Сводка'),
+      body: input.body.replace('Вечерний Пьеро', 'Сводка'),
     });
     const noSignature = validateDraft({
       ...input,

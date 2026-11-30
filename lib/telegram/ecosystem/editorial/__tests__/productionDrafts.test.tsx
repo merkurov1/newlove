@@ -430,7 +430,7 @@ describe('production Daily Summary draft a04b3d26…', () => {
   it('keeps the dedicated Daily Summary structure separate from Flow Selection', () => {
     const { composed } = composedDailySummary();
 
-    expect(composed.body.startsWith('Пьеро · сводка дня')).toBe(true);
+    expect(composed.body.startsWith('Вечерний Пьеро')).toBe(true);
     expect(composed.body).toContain('Контекст:');
     expect(composed.body).toContain('Наблюдение:');
     expect(composed.body).toContain('Источники:');

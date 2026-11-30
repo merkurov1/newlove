@@ -86,14 +86,13 @@ describe('editorial privacy and gated-publication guards', () => {
     expect(route).not.toMatch(/ed:publish:.*(?:owner|chat|user)/i);
   });
 
-  it('only sends review messages to the server-derived owner id in the route', () => {
+  it('keeps generation free of Telegram sends and recipient selection', () => {
     const route = readFileSync(join(ROUTES, 'route.ts'), 'utf8');
 
-    expect(route).toContain('sendTelegramMessage(ownerId,');
-    expect(route).not.toContain('sendTelegramMessage(body');
-    expect(route).not.toContain('sendTelegramMessage(ctx');
-    expect(route).not.toContain('sendTelegramMessage(chatId');
-    expect(route).not.toContain('sendTelegramMessage(userId');
+    expect(route).not.toContain('sendTelegramMessage');
+    expect(route).not.toContain('getNotificationOwnerId');
+    expect(route).not.toContain('loadEditorialSourceEvents');
+    expect(route).not.toContain('refreshEditorialSources');
     expect(route).toContain('publicSend: false');
     expect(route).toContain('published: false');
   });

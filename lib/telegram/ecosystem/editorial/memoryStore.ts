@@ -17,6 +17,7 @@ import {
   type EditorialJournalEntry,
   type EditorialPublication,
   type EditorialPublicationClaim,
+  type EditorialRefreshRecord,
   type EditorialRunLock,
   type EditorialRunRecord,
   type EditorialSettings,
@@ -41,6 +42,7 @@ export class InMemoryEditorialRepository implements EditorialRepository {
   private settings: EditorialSettings = { ...DEFAULT_EDITORIAL_SETTINGS };
   private runLock: EditorialRunLock | null = null;
   private lastRun: EditorialRunRecord | null = null;
+  private lastRefresh: EditorialRefreshRecord | null = null;
   private dailySummaryTemplate: DailySummaryTemplateResolution =
     fallbackDailySummaryTemplate('not_configured');
   private eventSequence = 0;
@@ -222,11 +224,27 @@ export class InMemoryEditorialRepository implements EditorialRepository {
   }
 
   async getLastRun(): Promise<EditorialRunRecord | null> {
-    return this.lastRun ? { ...this.lastRun, sources: { ...this.lastRun.sources } } : null;
+    if (!this.lastRun) return null;
+
+    return {
+      ...this.lastRun,
+      ...(this.lastRun.sources ? { sources: { ...this.lastRun.sources } } : {}),
+    };
   }
 
   async setLastRun(record: EditorialRunRecord): Promise<void> {
-    this.lastRun = { ...record, sources: { ...record.sources } };
+    this.lastRun = {
+      ...record,
+      ...(record.sources ? { sources: { ...record.sources } } : {}),
+    };
+  }
+
+  async getLastRefresh(): Promise<EditorialRefreshRecord | null> {
+    return this.lastRefresh ? cloneRefreshRecord(this.lastRefresh) : null;
+  }
+
+  async setLastRefresh(record: EditorialRefreshRecord): Promise<void> {
+    this.lastRefresh = cloneRefreshRecord(record);
   }
 
   async markDraftPreviewed(input: {
@@ -411,5 +429,16 @@ function clonePublication(publication: EditorialPublication): EditorialPublicati
   return {
     ...publication,
     telegramMessageIds: [...publication.telegramMessageIds],
+  };
+}
+
+function cloneRefreshRecord(record: EditorialRefreshRecord): EditorialRefreshRecord {
+  return {
+    ...record,
+    sources: {
+      flow: { ...record.sources.flow },
+      journal: { ...record.sources.journal },
+      temple: { ...record.sources.temple },
+    },
   };
 }

@@ -14,6 +14,7 @@ import { normalizeEvent } from './events';
 import { EditorialStorageError, type EditorialRepository } from './repository';
 import {
   DEFAULT_EDITORIAL_SETTINGS,
+  EDITORIAL_INGEST_SOURCES,
   isEditorialDraftStatus,
   isEditorialFormat,
   type EditorialDraft,
@@ -23,10 +24,15 @@ import {
   type EditorialPublication,
   type EditorialPublicationClaim,
   type EditorialPublicationStatus,
+  type EditorialRefreshRecord,
+  type EditorialRefreshSources,
   type EditorialRunLock,
   type EditorialRunRecord,
   type EditorialRunSources,
   type EditorialSettings,
+  type EditorialSourceFetchResult,
+  type EditorialSourceFetchStatus,
+  type EditorialSourceKey,
   type EditorialValidationSummary,
   type EditorialValidationViolation,
   type ManualCoveredEvent,
@@ -42,6 +48,7 @@ const SETTINGS_TABLE = 'telegram_editorial_settings';
 const PUBLICATIONS_TABLE = 'telegram_editorial_publications';
 const RUN_LOCK_KEY = 'run_lock';
 const LAST_RUN_KEY = 'last_run';
+const LAST_REFRESH_KEY = 'last_refresh';
 
 type Row = Record<string, unknown>;
 
@@ -343,6 +350,85 @@ function runSources(value: unknown): EditorialRunSources {
   };
 }
 
+function fetchStatus(value: unknown): EditorialSourceFetchStatus | null {
+  if (value === 'success' || value === 'empty' || value === 'error') return value;
+
+  return null;
+}
+
+function refreshSourceFromValue(
+  key: EditorialSourceKey,
+  value: unknown
+): EditorialSourceFetchResult | null {
+  if (!value || typeof value !== 'object') return null;
+
+  const row = value as Row;
+  const status = fetchStatus(row.status);
+
+  if (!status) return null;
+
+  return {
+    key,
+    status,
+    eventCount: safeNumber(row.eventCount) ?? 0,
+    fetchedAt: text(row.fetchedAt),
+    lastSuccessAt: nullableText(row.lastSuccessAt),
+    error: nullableText(row.error),
+  };
+}
+
+function refreshSourcesFromValue(value: unknown): EditorialRefreshSources {
+  const source = value && typeof value === 'object' ? (value as Row) : {};
+
+  return Object.fromEntries(
+    EDITORIAL_INGEST_SOURCES.map((key) => [
+      key,
+      refreshSourceFromValue(key, source[key]) ?? {
+        key,
+        status: 'error' as const,
+        eventCount: 0,
+        fetchedAt: '',
+        lastSuccessAt: null,
+        error: 'Refresh diagnostics are unavailable.',
+      },
+    ])
+  ) as EditorialRefreshSources;
+}
+
+function refreshRecordFromValue(value: unknown): EditorialRefreshRecord | null {
+  if (!value || typeof value !== 'object') return null;
+
+  const row = value as Row;
+  const id = text(row.id);
+  const status =
+    row.status === 'failed'
+      ? 'failed'
+      : row.status === 'partial'
+        ? 'partial'
+        : row.status === 'completed'
+          ? 'completed'
+          : null;
+  const startedAt = text(row.startedAt);
+  const finishedAt = text(row.finishedAt);
+
+  if (!id || !status || !startedAt || !finishedAt) return null;
+
+  return {
+    id,
+    status,
+    startedAt,
+    finishedAt,
+    actorTelegramId: safeNumber(row.actorTelegramId),
+    sources: refreshSourcesFromValue(row.sources),
+    eventCount: safeNumber(row.eventCount) ?? 0,
+    storedEventCount: safeNumber(row.storedEventCount) ?? 0,
+    error: nullableText(row.error),
+    mode: 'review',
+    publicSend: false,
+    published: false,
+  };
+}
+
 function runLockFromValue(value: unknown): EditorialRunLock | null {
   if (!value || typeof value !== 'object') return null;
 
@@ -367,13 +453,15 @@ function runRecordFromValue(value: unknown): EditorialRunRecord | null {
 
   if (!id || !status || !startedAt || !finishedAt) return null;
 
+  const hasLegacySources = Boolean(row.sources) && typeof row.sources === 'object';
+
   return {
     id,
     status,
     startedAt,
     finishedAt,
     actorTelegramId: safeNumber(row.actorTelegramId),
-    sources: runSources(row.sources),
+    ...(hasLegacySources ? { sources: runSources(row.sources) } : {}),
     draftCount: safeNumber(row.draftCount) ?? 0,
     blockedCount: safeNumber(row.blockedCount) ?? 0,
     skippedCount: safeNumber(row.skippedCount) ?? 0,
@@ -714,6 +802,36 @@ export function createEditorialStore(supabase: SupabaseClient): EditorialReposit
       );
 
       if (error) throw storageError('Could not write editorial last run', error);
+    },
+
+    async getLastRefresh() {
+      const { data, error } = await supabase
+        .from(SETTINGS_TABLE)
+        .select('value')
+        .eq('key', LAST_REFRESH_KEY)
+        .maybeSingle();
+
+      if (error) throw storageError('Could not read editorial last refresh', error);
+
+      return data ? refreshRecordFromValue((data as Row).value) : null;
+    },
+
+    async setLastRefresh(record) {
+      const { error } = await supabase.from(SETTINGS_TABLE).upsert(
+        {
+          key: LAST_REFRESH_KEY,
+          value: {
+            ...record,
+            mode: 'review',
+            publicSend: false,
+            published: false,
+          },
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'key' }
+      );
+
+      if (error) throw storageError('Could not write editorial last refresh', error);
     },
 
     async markDraftPreviewed(input) {

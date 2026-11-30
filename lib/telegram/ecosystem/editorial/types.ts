@@ -296,12 +296,21 @@ export type EditorialSourceKey = (typeof EDITORIAL_INGEST_SOURCES)[number];
 /** A run that crashes must not block the owner forever. */
 export const EDITORIAL_RUN_LOCK_TTL_SECONDS = 300;
 
+/**
+ * Legacy shape of the combined ingest + generation run. It is still accepted
+ * when reading historical `last_run` rows, but new generation runs no longer
+ * write it: source diagnostics live in `EditorialRefreshRecord` instead.
+ */
 export type EditorialRunSources = Record<EditorialSourceKey, boolean>;
 
 /**
  * Durable summary of one owner-triggered generation run. It is stored in the
  * existing settings table under `last_run`, so the UI can show what happened
  * without inventing a second source of truth. It never records secrets.
+ *
+ * `sources`, `delivered` and `failures` remain for compatibility with older
+ * combined runs. Generation now only creates drafts; it performs no ingest and
+ * no delivery, so new records set delivery counters to zero and omit sources.
  */
 export type EditorialRunRecord = {
   id: string;
@@ -309,12 +318,54 @@ export type EditorialRunRecord = {
   startedAt: string;
   finishedAt: string;
   actorTelegramId: number | null;
-  sources: EditorialRunSources;
+  /** Historical combined-run source flags. Absent for generation-only runs. */
+  sources?: EditorialRunSources;
   draftCount: number;
   blockedCount: number;
   skippedCount: number;
   delivered: number;
   failures: number;
+  error: string | null;
+  mode: 'review';
+  publicSend: false;
+  published: false;
+};
+
+export const EDITORIAL_SOURCE_FETCH_STATUSES = ['success', 'empty', 'error'] as const;
+
+export type EditorialSourceFetchStatus = (typeof EDITORIAL_SOURCE_FETCH_STATUSES)[number];
+
+/**
+ * Per-source ingest diagnostics. A successful query with zero rows is `empty`,
+ * never `error`; an error keeps the previous `lastSuccessAt` so stored events
+ * are not confused with a fresh empty result.
+ */
+export type EditorialSourceFetchResult = {
+  key: EditorialSourceKey;
+  status: EditorialSourceFetchStatus;
+  eventCount: number;
+  fetchedAt: string;
+  lastSuccessAt: string | null;
+  error: string | null;
+};
+
+export type EditorialRefreshSources = Record<EditorialSourceKey, EditorialSourceFetchResult>;
+
+export type EditorialRefreshStatus = 'completed' | 'partial' | 'failed';
+
+/**
+ * Durable summary of one owner-triggered source refresh. Stored under
+ * `last_refresh`, separate from the generation `last_run` record.
+ */
+export type EditorialRefreshRecord = {
+  id: string;
+  status: EditorialRefreshStatus;
+  startedAt: string;
+  finishedAt: string;
+  actorTelegramId: number | null;
+  sources: EditorialRefreshSources;
+  eventCount: number;
+  storedEventCount: number;
   error: string | null;
   mode: 'review';
   publicSend: false;
@@ -330,7 +381,10 @@ export type EditorialSourceState = {
   key: EditorialSourceKey;
   eventCount: number;
   lastEventAt: string | null;
-  lastRunFoundEvents: boolean | null;
+  status: EditorialSourceFetchStatus | 'not_run';
+  lastFetchAt: string | null;
+  lastSuccessAt: string | null;
+  error: string | null;
 };
 
 export type EditorialFormatState = {
@@ -349,6 +403,7 @@ export type EditorialDashboardSnapshot = {
   storage: 'available' | 'unavailable';
   settings: EditorialSettings;
   lastRun: EditorialRunRecord | null;
+  lastRefresh: EditorialRefreshRecord | null;
   activeRun: EditorialRunLock | null;
   drafts: EditorialDraft[];
   publications: EditorialPublication[];

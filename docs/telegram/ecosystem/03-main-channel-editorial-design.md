@@ -44,8 +44,10 @@ Rules:
 3. Every automated post ends with a stable signature line: `— Пьеро` (RU) or
    `— Pierrot` (EN). The bot display name alone is not considered sufficient
    because forwards can hide it.
-4. Format label is part of the first line, e.g. `Пьеро · сводка дня`,
-   `Пьеро · отчёт Храма`, `Пьеро · выбор из Flow`.
+4. Format label is part of the first line. The Daily Summary issue headline is
+   `Вечерний Пьеро`; other formats use labels such as `Пьеро · отчёт Храма`,
+   `Пьеро · выбор из Flow`. Historical `Пьеро · сводка дня` bodies remain
+   readable.
 5. Anton's manual posts are never edited, deleted, delayed, rate-limited or
    "corrected" by automation. Automation counts only its own output.
 
@@ -257,7 +259,7 @@ These are **examples of shape**, not real posts. Numbers are placeholders.
 ### F1 — Daily Summary (RU)
 
 ```text
-Пьеро · сводка дня
+Вечерний Пьеро
 
 День ушёл в Храм: новая комната World и тихая неделя Vigil.
 

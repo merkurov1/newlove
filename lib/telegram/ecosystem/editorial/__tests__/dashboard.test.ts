@@ -125,11 +125,10 @@ describe('editorial dashboard snapshot', () => {
       startedAt: NOW,
       finishedAt: NOW,
       actorTelegramId: 42,
-      sources: { flow: true, journal: false, temple: true },
       draftCount: 2,
       blockedCount: 0,
       skippedCount: 4,
-      delivered: 2,
+      delivered: 0,
       failures: 0,
       error: null,
       mode: 'review',
@@ -137,15 +136,62 @@ describe('editorial dashboard snapshot', () => {
       published: false,
     };
     await repository.setLastRun(record);
+    await repository.setLastRefresh({
+      id: 'refresh-token',
+      status: 'partial',
+      startedAt: NOW,
+      finishedAt: NOW,
+      actorTelegramId: 42,
+      sources: {
+        flow: {
+          key: 'flow',
+          status: 'success',
+          eventCount: 2,
+          fetchedAt: NOW,
+          lastSuccessAt: NOW,
+          error: null,
+        },
+        journal: {
+          key: 'journal',
+          status: 'empty',
+          eventCount: 0,
+          fetchedAt: NOW,
+          lastSuccessAt: NOW,
+          error: null,
+        },
+        temple: {
+          key: 'temple',
+          status: 'error',
+          eventCount: 0,
+          fetchedAt: NOW,
+          lastSuccessAt: null,
+          error: 'Temple request failed: timeout',
+        },
+      },
+      eventCount: 2,
+      storedEventCount: 2,
+      error: 'Source refresh partial: temple',
+      mode: 'review',
+      publicSend: false,
+      published: false,
+    });
 
     const snapshot = await loadEditorialDashboardSnapshot(repository, { now: NOW });
 
     expect(snapshot.activeRun).toEqual({ token: 'run-token', startedAt: NOW });
     expect(snapshot.lastRun).toMatchObject({ status: 'completed', draftCount: 2 });
-    expect(snapshot.sources.find((source) => source.key === 'flow')?.lastRunFoundEvents).toBe(true);
-    expect(snapshot.sources.find((source) => source.key === 'journal')?.lastRunFoundEvents).toBe(
-      false
-    );
+    expect(snapshot.lastRefresh).toMatchObject({ status: 'partial' });
+    expect(snapshot.sources.find((source) => source.key === 'flow')).toMatchObject({
+      status: 'success',
+      lastSuccessAt: NOW,
+    });
+    expect(snapshot.sources.find((source) => source.key === 'journal')).toMatchObject({
+      status: 'empty',
+    });
+    expect(snapshot.sources.find((source) => source.key === 'temple')).toMatchObject({
+      status: 'error',
+      error: 'Temple request failed: timeout',
+    });
   });
 
   it('ignores an expired run lock so a crashed run cannot disable the owner forever', async () => {

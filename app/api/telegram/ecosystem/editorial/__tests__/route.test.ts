@@ -22,7 +22,6 @@ jest.mock('@/lib/telegram/notifications', () => ({
 
 jest.mock('@/lib/telegram/ecosystem/editorial/store.server', () => {
   const store = {
-    upsertEvents: jest.fn(async () => []),
     tryAcquireRunLock: jest.fn(async () => true),
     releaseRunLock: jest.fn(async () => undefined),
     setLastRun: jest.fn(async () => undefined),
@@ -37,18 +36,13 @@ jest.mock('@/lib/telegram/ecosystem/editorial/store.server', () => {
 jest.mock('@/lib/telegram/ecosystem/editorial/ingest.server', () => ({
   loadEditorialSourceEvents: jest.fn(async () => ({
     events: [],
-    sources: { flow: false, journal: false, temple: false },
+    sources: {},
   })),
-}));
-
-jest.mock('@/lib/telegram/ecosystem/editorial/events', () => ({
-  normalizeEvents: jest.fn(() => ({ events: [], duplicates: [], rejected: [] })),
 }));
 
 jest.mock('@/lib/telegram/ecosystem/editorial/service.server', () => ({
   generateEditorialDrafts: jest.fn(),
   persistEditorialGeneration: jest.fn(),
-  attachReviewMessage: jest.fn(async (store, draft) => draft),
 }));
 
 const { GET, POST } = require('../route') as {
@@ -71,7 +65,6 @@ const ingestion = require('@/lib/telegram/ecosystem/editorial/ingest.server') as
 const service = require('@/lib/telegram/ecosystem/editorial/service.server') as {
   generateEditorialDrafts: jest.Mock;
   persistEditorialGeneration: jest.Mock;
-  attachReviewMessage: jest.Mock;
 };
 const editorialStore = require('@/lib/telegram/ecosystem/editorial/store.server') as {
   __store: {
@@ -86,7 +79,7 @@ const DRAFT = {
   channelKey: 'main',
   format: 'daily_summary',
   status: 'draft',
-  body: 'Пьеро · сводка дня\n\nТекст.\n\n— Пьеро',
+  body: 'Вечерний Пьеро\n\nТекст.\n\n— Пьеро',
   bodyHash: 'hash',
   fingerprint: 'fingerprint',
   sourceKeys: ['main:flow:1'],
@@ -138,10 +131,6 @@ describe('/api/telegram/ecosystem/editorial', () => {
     jest.clearAllMocks();
     serverAuth.requireAdminFromRequest.mockResolvedValue({ id: 'admin-1', role: 'ADMIN' });
     notifications.getNotificationOwnerId.mockReturnValue(42);
-    ingestion.loadEditorialSourceEvents.mockResolvedValue({
-      events: [],
-      sources: { flow: false, journal: false, temple: false },
-    });
     service.generateEditorialDrafts.mockResolvedValue(emptyPipeline());
     service.persistEditorialGeneration.mockResolvedValue([]);
     editorialStore.__store.tryAcquireRunLock.mockResolvedValue(true);
@@ -149,13 +138,14 @@ describe('/api/telegram/ecosystem/editorial', () => {
     editorialStore.__store.setLastRun.mockResolvedValue(undefined);
   });
 
-  it('rejects unauthenticated requests before reading or sending', async () => {
+  it('rejects unauthenticated requests before reading or generating', async () => {
     serverAuth.requireAdminFromRequest.mockRejectedValueOnce(new Error('Unauthorized'));
 
     const response = await POST(request('/api/telegram/ecosystem/editorial', {}));
 
     expect(response.status).toBe(401);
-    expect(ingestion.loadEditorialSourceEvents).not.toHaveBeenCalled();
+    expect(service.generateEditorialDrafts).not.toHaveBeenCalled();
+    expect(service.persistEditorialGeneration).not.toHaveBeenCalled();
     expect(telegram.sendTelegramMessage).not.toHaveBeenCalled();
   });
 
@@ -169,11 +159,11 @@ describe('/api/telegram/ecosystem/editorial', () => {
     const response = await POST(request('/api/telegram/ecosystem/editorial', { chatId: 999 }));
 
     expect(response.status).toBe(403);
-    expect(ingestion.loadEditorialSourceEvents).not.toHaveBeenCalled();
+    expect(service.generateEditorialDrafts).not.toHaveBeenCalled();
     expect(telegram.sendTelegramMessage).not.toHaveBeenCalled();
   });
 
-  it('GET returns a dry-run preview and never sends a Telegram message', async () => {
+  it('GET returns a dry-run preview from stored events and never sends or persists', async () => {
     service.generateEditorialDrafts.mockResolvedValue(emptyPipeline([DRAFT]));
 
     const response = await GET(request('/api/telegram/ecosystem/editorial'));
@@ -188,13 +178,16 @@ describe('/api/telegram/ecosystem/editorial', () => {
       publicSend: false,
       published: false,
     });
+    expect(service.generateEditorialDrafts).toHaveBeenCalledTimes(1);
+    expect(service.persistEditorialGeneration).not.toHaveBeenCalled();
     expect(telegram.sendTelegramMessage).not.toHaveBeenCalled();
     expect(editorialStore.__store.tryAcquireRunLock).not.toHaveBeenCalled();
     expect(editorialStore.__store.setLastRun).not.toHaveBeenCalled();
   });
 
-  it('POST ignores body identity and sends only to the server owner', async () => {
+  it('POST uses stored events only and never re-ingests or sends Telegram messages', async () => {
     service.persistEditorialGeneration.mockResolvedValue([DRAFT]);
+    notifications.getNotificationOwnerId.mockReturnValue(null);
 
     const response = await POST(
       request('/api/telegram/ecosystem/editorial', {
@@ -213,29 +206,22 @@ describe('/api/telegram/ecosystem/editorial', () => {
       sent: false,
       publicSend: false,
       published: false,
-      audience: 'owner_private',
-      delivery: { ownerDrafts: 1, failures: 0 },
+      run: {
+        status: 'completed',
+        draftCount: 1,
+        delivered: 0,
+        failures: 0,
+        publicSend: false,
+        published: false,
+      },
     });
-    expect(telegram.sendTelegramMessage).toHaveBeenCalledTimes(1);
-    expect(telegram.sendTelegramMessage).toHaveBeenCalledWith(
-      42,
-      expect.stringContaining('Черновик на проверку'),
-      expect.any(Object)
-    );
-    expect(telegram.sendTelegramMessage).not.toHaveBeenCalledWith(
-      -1009999999999,
+    expect(json.run).not.toHaveProperty('sources');
+    expect(service.generateEditorialDrafts).toHaveBeenCalledWith(
       expect.anything(),
-      expect.anything()
+      expect.objectContaining({ now: expect.any(String) })
     );
-    expect(service.attachReviewMessage).toHaveBeenCalledTimes(1);
-  });
-
-  it('does not send when the owner id is not configured', async () => {
-    notifications.getNotificationOwnerId.mockReturnValue(null);
-
-    const response = await POST(request('/api/telegram/ecosystem/editorial', { chatId: 999 }));
-
-    expect(response.status).toBe(503);
+    expect(service.persistEditorialGeneration).toHaveBeenCalledTimes(1);
+    expect(ingestion.loadEditorialSourceEvents).not.toHaveBeenCalled();
     expect(telegram.sendTelegramMessage).not.toHaveBeenCalled();
   });
 
@@ -257,7 +243,7 @@ describe('/api/telegram/ecosystem/editorial', () => {
     });
   });
 
-  it('rejects a concurrent run with 409 before ingest, persist or send', async () => {
+  it('rejects a concurrent run with 409 before generation or persistence', async () => {
     editorialStore.__store.tryAcquireRunLock.mockResolvedValue(false);
 
     const response = await POST(request('/api/telegram/ecosystem/editorial'));
@@ -270,13 +256,13 @@ describe('/api/telegram/ecosystem/editorial', () => {
       publicSend: false,
       published: false,
     });
-    expect(ingestion.loadEditorialSourceEvents).not.toHaveBeenCalled();
+    expect(service.generateEditorialDrafts).not.toHaveBeenCalled();
     expect(service.persistEditorialGeneration).not.toHaveBeenCalled();
     expect(telegram.sendTelegramMessage).not.toHaveBeenCalled();
     expect(editorialStore.__store.releaseRunLock).not.toHaveBeenCalled();
   });
 
-  it('releases the run lock after a completed run', async () => {
+  it('releases the run lock after a completed generation', async () => {
     await POST(request('/api/telegram/ecosystem/editorial'));
 
     expect(editorialStore.__store.tryAcquireRunLock).toHaveBeenCalledTimes(1);

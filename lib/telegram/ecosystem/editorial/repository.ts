@@ -11,6 +11,7 @@ import type {
   EditorialJournalEntry,
   EditorialPublication,
   EditorialPublicationClaim,
+  EditorialRefreshRecord,
   EditorialRunLock,
   EditorialRunRecord,
   EditorialSettings,
@@ -43,6 +44,8 @@ export type EditorialRepository = {
   getRunLock(): Promise<EditorialRunLock | null>;
   getLastRun(): Promise<EditorialRunRecord | null>;
   setLastRun(record: EditorialRunRecord): Promise<void>;
+  getLastRefresh(): Promise<EditorialRefreshRecord | null>;
+  setLastRefresh(record: EditorialRefreshRecord): Promise<void>;
   /**
    * Persist the exact rendered preview that the owner just received. Only a
    * complete, confirmed delivery calls this; the stored hash must equal the

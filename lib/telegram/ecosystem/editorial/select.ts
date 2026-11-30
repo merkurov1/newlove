@@ -195,6 +195,21 @@ export function clusterEventKeys(cluster: ScoredEventCluster): string[] {
   return cluster.identityKeys;
 }
 
+/**
+ * Selection-order keys for a cluster: the editorial primary first, then the
+ * related events in their deterministic cluster order. The Daily Summary
+ * composer treats `events[0]` as the issue headline, so the chosen primary must
+ * never be replaced by an alphabetically earlier related event.
+ */
+export function clusterEventKeysInSelectionOrder(cluster: ScoredEventCluster): string[] {
+  return [
+    ...new Set([
+      cluster.primary.identityKey,
+      ...cluster.events.map((event) => event.identityKey),
+    ]),
+  ];
+}
+
 function withinHours(iso: string, now: string, hours: number): boolean {
   const value = Date.parse(iso);
   const nowMs = Date.parse(now);
@@ -353,7 +368,7 @@ function eligible(
   window?: { start: string; end: string } | null,
   extraKeys: readonly string[] = []
 ): FormatEligibility {
-  const keys = [headline, ...secondary].flatMap(clusterEventKeys);
+  const keys = [headline, ...secondary].flatMap(clusterEventKeysInSelectionOrder);
   const allKeys = [...new Set([...keys, ...extraKeys])];
 
   return {
@@ -363,7 +378,7 @@ function eligible(
     eventKeys: allKeys,
     headlineKey: headline.primary.identityKey,
     secondaryKeys: [
-      ...new Set([...secondary.flatMap(clusterEventKeys), ...extraKeys]),
+      ...new Set([...secondary.flatMap(clusterEventKeysInSelectionOrder), ...extraKeys]),
     ],
     windowStart: window?.start ?? null,
     windowEnd: window?.end ?? null,

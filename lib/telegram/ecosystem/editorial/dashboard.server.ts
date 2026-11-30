@@ -1,9 +1,10 @@
 /**
  * Read-only owner dashboard snapshot.
  *
- * It reads persisted settings, drafts and journal rows through the repository
- * and runs the pure pipeline in memory only to explain current format
- * eligibility. It never ingests, persists, sends or publishes anything.
+ * It reads persisted settings, drafts, journal rows and the last source-refresh
+ * diagnostics through the repository and runs the pure pipeline in memory only
+ * to explain current format eligibility. It never ingests, persists, sends or
+ * publishes anything.
  */
 
 import { randomUUID } from 'crypto';
@@ -21,7 +22,7 @@ import {
   type EditorialDashboardSnapshot,
   type EditorialFormatState,
   type EditorialJournalEntry,
-  type EditorialRunRecord,
+  type EditorialRefreshRecord,
   type EditorialSourceState,
   type EditorialValidationViolation,
 } from './types';
@@ -47,6 +48,7 @@ export function unavailableEditorialSnapshot(error: unknown): EditorialDashboard
     storage: 'unavailable',
     settings: { ...DEFAULT_EDITORIAL_SETTINGS },
     lastRun: null,
+    lastRefresh: null,
     activeRun: null,
     drafts: [],
     publications: [],
@@ -55,7 +57,10 @@ export function unavailableEditorialSnapshot(error: unknown): EditorialDashboard
       key,
       eventCount: 0,
       lastEventAt: null,
-      lastRunFoundEvents: null,
+      status: 'not_run',
+      lastFetchAt: null,
+      lastSuccessAt: null,
+      error: null,
     })),
     formats: EDITORIAL_FORMATS.map((format) => ({
       format,
@@ -68,7 +73,7 @@ export function unavailableEditorialSnapshot(error: unknown): EditorialDashboard
 
 function sourceStates(
   events: Awaited<ReturnType<EditorialRepository['listEvents']>>,
-  lastRun: EditorialRunRecord | null
+  lastRefresh: EditorialRefreshRecord | null
 ): EditorialSourceState[] {
   return EDITORIAL_INGEST_SOURCES.map((key) => {
     const sourceEvents = events.filter((event) => event.source === key);
@@ -80,11 +85,16 @@ function sourceStates(
       }
     }
 
+    const refresh = lastRefresh?.sources[key] ?? null;
+
     return {
       key,
       eventCount: sourceEvents.length,
       lastEventAt,
-      lastRunFoundEvents: lastRun ? lastRun.sources[key] === true : null,
+      status: refresh?.status ?? 'not_run',
+      lastFetchAt: refresh?.fetchedAt || null,
+      lastSuccessAt: refresh?.lastSuccessAt ?? null,
+      error: refresh?.error ?? null,
     };
   });
 }
@@ -144,17 +154,27 @@ export async function loadEditorialDashboardSnapshot(
 
   try {
     const since = daysAgo(now, DASHBOARD_WINDOW_DAYS);
-    const [settings, lastRun, activeRun, drafts, journal, events, manualCovered, template] =
-      await Promise.all([
-        repository.getSettings(),
-        repository.getLastRun(),
-        repository.getRunLock(),
-        repository.listRecentDrafts({ since, channelKey }),
-        repository.listRecentJournal(JOURNAL_LIMIT),
-        repository.listEvents({ since, channelKey }),
-        repository.listManualCovered(channelKey),
-        repository.getActiveDailySummaryTemplate(),
-      ]);
+    const [
+      settings,
+      lastRun,
+      lastRefresh,
+      activeRun,
+      drafts,
+      journal,
+      events,
+      manualCovered,
+      template,
+    ] = await Promise.all([
+      repository.getSettings(),
+      repository.getLastRun(),
+      repository.getLastRefresh(),
+      repository.getRunLock(),
+      repository.listRecentDrafts({ since, channelKey }),
+      repository.listRecentJournal(JOURNAL_LIMIT),
+      repository.listEvents({ since, channelKey }),
+      repository.listManualCovered(channelKey),
+      repository.getActiveDailySummaryTemplate(),
+    ]);
 
     const lockStartedMs = activeRun ? Date.parse(activeRun.startedAt) : NaN;
     const activeRunIsFresh =
@@ -184,11 +204,12 @@ export async function loadEditorialDashboardSnapshot(
       storage: 'available',
       settings,
       lastRun,
+      lastRefresh,
       activeRun: activeRunIsFresh ? activeRun : null,
       drafts: displayedDrafts,
       publications,
       journal: newestJournal(journal),
-      sources: sourceStates(events, lastRun),
+      sources: sourceStates(events, lastRefresh),
       formats: formatStates({
         skipped: pipeline.skipped,
         blocked: pipeline.blocked.map((entry) => ({

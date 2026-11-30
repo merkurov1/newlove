@@ -38,7 +38,7 @@ function customTemplate(): DailySummaryTemplate {
   return validation.template;
 }
 
-const CURRENT_DAILY_BODY = `Пьеро · сводка дня
+const CURRENT_DAILY_BODY = `Вечерний Пьеро
 
 # [Дорога к храму](https://www.merkurov.love/flow/doroga-k-hramu)
 
