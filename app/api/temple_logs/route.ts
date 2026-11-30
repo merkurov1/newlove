@@ -46,11 +46,14 @@ function analyticsEventFor(eventType: string): 'ritual_open' | 'ritual_complete'
   return null
 }
 
-function feedHeaders(cache: string) {
+function feedHeaders(cache: string, cacheable = true) {
   return {
-    // The route owns a documented TTL and the browser hook owns its own cache.
-    // Do not let an intermediary keep a permanent copy.
-    'Cache-Control': 'no-store',
+    // The feed is public and the browser hook owns its own TTL. A short shared
+    // cache collapses repeated Sanctuary renders onto one server read without
+    // letting an intermediary keep a permanent copy.
+    'Cache-Control': cacheable
+      ? 'public, s-maxage=30, stale-while-revalidate=60'
+      : 'no-store',
     'X-Temple-Feed-Cache': cache,
   }
 }
@@ -70,7 +73,7 @@ export async function GET() {
           meta: null,
           error: result.error || 'Temple feed unavailable',
         },
-        { status: 503, headers: feedHeaders(result.cache) }
+        { status: 503, headers: feedHeaders(result.cache, false) }
       )
     }
 
@@ -88,7 +91,7 @@ export async function GET() {
         meta: null,
         error: e instanceof Error ? e.message : String(e),
       },
-      { status: 500, headers: feedHeaders('error') }
+      { status: 500, headers: feedHeaders('error', false) }
     )
   }
 }

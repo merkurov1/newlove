@@ -16,8 +16,16 @@ import {
   type TemplePublicAggregates,
 } from '@/lib/temple/feed';
 import { TtlCache } from '@/lib/temple/feedCache';
+import { withTimeout } from '@/lib/withTimeout';
 
 type QueryClient = Pick<SupabaseClient, 'from'>;
+
+/**
+ * The public Sanctuary must render even when Supabase is slow or unreachable.
+ * The client retries and keeps its last known good snapshot; the server must
+ * not hold the page open for the platform timeout.
+ */
+export const TEMPLE_FEED_QUERY_TIMEOUT_MS = 5_000;
 
 export type TempleFeedQueryClient = QueryClient;
 
@@ -232,7 +240,11 @@ export async function resolveTempleFeed(
   }
 
   try {
-    const payload = await loadTempleFeed(options.getClient(), { nowMs });
+    const payload = await withTimeout(
+      loadTempleFeed(options.getClient(), { nowMs }),
+      TEMPLE_FEED_QUERY_TIMEOUT_MS,
+      'Temple feed'
+    );
     cache.set(payload, nowMs);
 
     return {
