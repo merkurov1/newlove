@@ -19,3 +19,6 @@ export * from './palette';
 export * from './layout';
 export * from './patterns';
 export * from './svg';
+export { buildHeartSummary, heartStateForFragments } from './state';
+export type { HeartState, HeartSummary, HeartSummaryResult } from './state';
+export * from './awards';
