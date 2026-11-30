@@ -96,6 +96,8 @@ function recordRow(overrides: Record<string, unknown> = {}) {
     schema_version: 1,
     issued_at: '2026-11-30T10:00:00.000Z',
     identity_source: 'supabase',
+    language: 'en',
+    design_version: 'absolution-v1',
     ...overrides,
   };
 }
@@ -113,6 +115,7 @@ function validBody(overrides: Record<string, unknown> = {}) {
     completionKey: COMPLETION_KEY,
     burdenKey: 'envy',
     displayName: 'Alice',
+    language: 'en',
     ...overrides,
   };
 }
@@ -159,6 +162,8 @@ describe('POST /api/absolution/records', () => {
         burden_key: 'envy',
         display_name: 'Alice',
         schema_version: 1,
+        language: 'en',
+        design_version: 'absolution-v1',
       }),
       { onConflict: 'identity_key,completion_key', ignoreDuplicates: true }
     );
@@ -177,6 +182,8 @@ describe('POST /api/absolution/records', () => {
         burdenKey: 'envy',
         displayName: 'Alice',
         issuedAt: '2026-11-30T10:00:00.000Z',
+        language: 'en',
+        designVersion: 'absolution-v1',
       },
     });
     expect(JSON.stringify(payload)).not.toContain(USER_ID);
@@ -229,6 +236,15 @@ describe('POST /api/absolution/records', () => {
   it('rejects a burden key outside the allowlist', async () => {
     const response = await POST(
       postRequest(validBody({ burdenKey: 'free-form-confession' }))
+    );
+
+    expect(response.status).toBe(400);
+    expect(mockUpsert).not.toHaveBeenCalled();
+  });
+
+  it('rejects an unsupported certificate language', async () => {
+    const response = await POST(
+      postRequest(validBody({ language: 'xx' }))
     );
 
     expect(response.status).toBe(400);

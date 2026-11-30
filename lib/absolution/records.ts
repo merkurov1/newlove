@@ -17,9 +17,13 @@
  * tokens) and the rendered PNG are never part of this contract.
  */
 
+import { TEMPLE_LANGUAGES, type TempleLanguage } from '@/lib/i18n/config';
+
 export const ABSOLUTION_TABLE = 'temple_absolution_records';
 
 export const ABSOLUTION_SCHEMA_VERSION = 1;
+
+export const ABSOLUTION_DESIGN_VERSION = 'absolution-v1';
 
 export const ABSOLUTION_BURDEN_KEYS = [
   'doomscroll',
@@ -48,7 +52,7 @@ export const ABSOLUTION_TICKET_PATTERN = /^[A-Z0-9]{6,16}$/;
  * `supabase_user_id` are intentionally absent from the wire response.
  */
 export const ABSOLUTION_RECORD_SELECT =
-  'id,completion_key,ticket_number,burden_key,display_name,schema_version,issued_at,identity_source';
+  'id,completion_key,ticket_number,burden_key,display_name,schema_version,issued_at,identity_source,language,design_version';
 
 export type AbsolutionRecordRow = {
   id: string;
@@ -59,6 +63,8 @@ export type AbsolutionRecordRow = {
   schema_version: number;
   issued_at: string;
   identity_source: 'supabase' | 'telegram';
+  language: string;
+  design_version: string;
 };
 
 export type AbsolutionRecord = {
@@ -70,12 +76,31 @@ export type AbsolutionRecord = {
   schemaVersion: number;
   issuedAt: string;
   identitySource: 'supabase' | 'telegram';
+  language: TempleLanguage;
+  designVersion: string;
 };
 
 const BURDEN_KEY_SET = new Set<string>(ABSOLUTION_BURDEN_KEYS);
 
 export function isAbsolutionBurdenKey(value: unknown): value is AbsolutionBurdenKey {
   return typeof value === 'string' && BURDEN_KEY_SET.has(value);
+}
+
+export function isTempleLanguage(value: unknown): value is TempleLanguage {
+  return (
+    typeof value === 'string' &&
+    (TEMPLE_LANGUAGES as readonly string[]).includes(value)
+  );
+}
+
+function languageFromValue(value: unknown): TempleLanguage {
+  return isTempleLanguage(value) ? value : 'en';
+}
+
+function designVersionFromValue(value: unknown, schemaVersion: number): string {
+  return typeof value === 'string' && value
+    ? value
+    : `absolution-v${schemaVersion}`;
 }
 
 export function normalizeAbsolutionCompletionKey(value: unknown): string | null {
@@ -131,18 +156,25 @@ export function absolutionRecordFromRow(
 
   if (!identitySource) return null;
 
+  const schemaVersion =
+    typeof value.schema_version === 'number'
+      ? value.schema_version
+      : ABSOLUTION_SCHEMA_VERSION;
+
   return {
     id: value.id,
     completionKey: value.completion_key,
     ticketNumber: value.ticket_number,
     burdenKey: value.burden_key,
     displayName: value.display_name,
-    schemaVersion:
-      typeof value.schema_version === 'number'
-        ? value.schema_version
-        : ABSOLUTION_SCHEMA_VERSION,
+    schemaVersion,
     issuedAt: value.issued_at,
     identitySource,
+    language: languageFromValue(value.language),
+    designVersion: designVersionFromValue(
+      value.design_version,
+      schemaVersion
+    ),
   };
 }
 
@@ -173,17 +205,21 @@ export function absolutionRecordFromWire(
 
   if (!identitySource) return null;
 
+  const schemaVersion =
+    typeof row.schemaVersion === 'number'
+      ? row.schemaVersion
+      : ABSOLUTION_SCHEMA_VERSION;
+
   return {
     id: row.id,
     completionKey: row.completionKey,
     ticketNumber: row.ticketNumber,
     burdenKey: row.burdenKey,
     displayName: row.displayName,
-    schemaVersion:
-      typeof row.schemaVersion === 'number'
-        ? row.schemaVersion
-        : ABSOLUTION_SCHEMA_VERSION,
+    schemaVersion,
     issuedAt: row.issuedAt,
     identitySource,
+    language: languageFromValue(row.language),
+    designVersion: designVersionFromValue(row.designVersion, schemaVersion),
   };
 }

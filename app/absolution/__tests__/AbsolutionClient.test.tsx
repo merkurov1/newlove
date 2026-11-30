@@ -98,6 +98,8 @@ function sampleRecord(overrides: Record<string, unknown> = {}) {
     schemaVersion: 1,
     issuedAt: '2026-11-30T10:00:00.000Z',
     identitySource: 'supabase',
+    language: 'en',
+    designVersion: 'absolution-v1',
     ...overrides,
   };
 }

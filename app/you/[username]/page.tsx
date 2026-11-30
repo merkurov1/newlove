@@ -3,6 +3,12 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 
 import HeartProfile from '@/components/profile/HeartProfile';
+import { certificateFromRecord } from '@/lib/absolution/certificate';
+import {
+  listAbsolutionRecordsForViewer,
+  resolveAbsolutionViewerFromCookies,
+  viewerOwnsProfile as absolutionViewerOwnsProfile,
+} from '@/lib/absolution/profile';
 import { sanitizeMetadata } from '@/lib/metadataSanitize';
 import { getServerSupabaseClient } from '@/lib/serverAuth';
 import { normalizeTempleEventType } from '@/lib/temple/feed';
@@ -386,6 +392,23 @@ export default async function UserProfilePage({ params, searchParams }: PageProp
   const owner = ownerForProfile(profile);
   const supabaseAdmin = getServerSupabaseClient({ useServiceRole: true });
 
+  const absolutionViewer = await resolveAbsolutionViewerFromCookies(
+    supabaseAdmin
+  ).catch(() => null);
+  const showIndulgences = absolutionViewerOwnsProfile(
+    absolutionViewer,
+    profile.id
+  );
+  const indulgences =
+    showIndulgences && absolutionViewer
+      ? (
+          await listAbsolutionRecordsForViewer(
+            supabaseAdmin,
+            absolutionViewer
+          ).catch(() => [])
+        ).map(certificateFromRecord)
+      : [];
+
   // Lazy creation happens only for the authenticated owner's first visit. A
   // public visitor or an ADMIN viewing someone else never creates a heart and
   // never writes an award.
@@ -460,6 +483,8 @@ export default async function UserProfilePage({ params, searchParams }: PageProp
       limits={limitsResult?.available ? limitsResult.limits : null}
       flowItems={flowItems}
       templeEvents={templeEvents}
+      indulgences={indulgences}
+      showIndulgences={showIndulgences}
     />
   );
 }

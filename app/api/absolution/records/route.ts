@@ -6,6 +6,7 @@ import { checkRateLimit, getClientIp } from '@/lib/rateLimit';
 import { resolveTempleIdentity, type TempleIdentity } from '@/lib/temple/identity';
 import {
   ABSOLUTION_BURDEN_KEYS,
+  ABSOLUTION_DESIGN_VERSION,
   ABSOLUTION_MAX_BODY_BYTES,
   ABSOLUTION_MAX_HISTORY_ITEMS,
   ABSOLUTION_RECORD_SELECT,
@@ -13,6 +14,7 @@ import {
   ABSOLUTION_TABLE,
   absolutionRecordFromRow,
   isAbsolutionBurdenKey,
+  isTempleLanguage,
   normalizeAbsolutionCompletionKey,
   normalizeAbsolutionDisplayName,
   type AbsolutionRecordRow,
@@ -25,6 +27,7 @@ const POST_FIELDS = new Set([
   'completionKey',
   'burdenKey',
   'displayName',
+  'language',
   'schemaVersion',
 ]);
 const UUID_PATTERN =
@@ -158,6 +161,10 @@ export async function POST(req: Request) {
     );
   }
 
+  if (!isTempleLanguage(body.language)) {
+    return jsonError('language must be one of: en, ru, de, fr, es', 400);
+  }
+
   const displayName = normalizeAbsolutionDisplayName(body.displayName);
 
   if (!displayName) {
@@ -182,6 +189,8 @@ export async function POST(req: Request) {
         burden_key: body.burdenKey,
         display_name: displayName,
         schema_version: ABSOLUTION_SCHEMA_VERSION,
+        language: body.language,
+        design_version: ABSOLUTION_DESIGN_VERSION,
       };
 
       const { data, error } = await supabaseAdmin

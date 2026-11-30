@@ -5,6 +5,7 @@ import Image from 'next/image';
 import { RotateCcw, Download } from 'lucide-react';
 
 import TempleTopBar from '@/components/TempleTopBar';
+import AbsolutionCertificateView from '@/components/absolution/AbsolutionCertificate';
 import { useAuth } from '@/components/AuthContext';
 import useTempleIdentity from '@/hooks/useTempleIdentity';
 import { logTempleEvent } from '@/lib/templeLogger';
@@ -14,9 +15,13 @@ import {
   waitForVerifiedTempleIdentity,
 } from '@/lib/absolution/client';
 import {
+  ABSOLUTION_DESIGN_VERSION,
   ABSOLUTION_MAX_HISTORY_ITEMS,
+  isTempleLanguage,
   type AbsolutionRecord,
 } from '@/lib/absolution/records';
+import type { AbsolutionCertificate } from '@/lib/absolution/certificate';
+import { downloadCertificateElement } from '@/lib/absolution/download';
 import {
   clearPendingAbsolution,
   createAbsolutionCompletionKey,
@@ -34,17 +39,8 @@ import styles from './absolution.module.css';
 
 const STAMP_DELAY = 1200;
 
-const STAMP_IMAGE =
-  'https://txvkqcitalfbjytmnawq.supabase.co/storage/v1/object/public/media/IMG_0947.png';
-
 const HEART_IMAGE =
   'https://txvkqcitalfbjytmnawq.supabase.co/storage/v1/object/public/media/Heart1.png';
-
-/**
- * html2canvas needs a literal vellum colour for the exported canvas; this is
- * the same value as the shared `--charter-surface` certificate token.
- */
-const CERTIFICATE_EXPORT_BACKGROUND = '#0c0918';
 
 type PrivateStatus = 'idle' | 'pending' | 'saved' | 'local' | 'failed';
 
@@ -71,6 +67,10 @@ export default function AbsolutionClient({
 
   const [ticketId, setTicketId] = useState('');
   const [issuedAt, setIssuedAt] = useState<string | null>(null);
+  const [certificateLanguage, setCertificateLanguage] = useState(language);
+  const [designVersion, setDesignVersion] = useState(
+    ABSOLUTION_DESIGN_VERSION
+  );
 
   const [showStamp, setShowStamp] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -91,9 +91,6 @@ export default function AbsolutionClient({
   const identityRef = useRef(identity);
   const sessionRef = useRef(session);
   const ceremonyStartedRef = useRef(false);
-
-  const sinText =
-    t.burdenOptions[sinKey as keyof typeof t.burdenOptions];
 
   useEffect(() => {
     identityRef.current = identity;
@@ -229,6 +226,7 @@ export default function AbsolutionClient({
         completionKey: pending.completionKey,
         burdenKey: pending.burdenKey,
         displayName: pending.displayName,
+        language: pending.language,
       },
       token
     );
@@ -304,6 +302,13 @@ export default function AbsolutionClient({
     setSinKey(pending.burdenKey);
     setTicketId(`#${pending.record?.ticketNumber ?? pending.ticketNumber}`);
     setIssuedAt(pending.record?.issuedAt ?? pending.startedAt);
+    setCertificateLanguage(
+      pending.record?.language ??
+        (isTempleLanguage(pending.language) ? pending.language : 'en')
+    );
+    setDesignVersion(
+      pending.record?.designVersion ?? ABSOLUTION_DESIGN_VERSION
+    );
     setStep('receipt');
     setShowStamp(true);
 
@@ -379,6 +384,7 @@ export default function AbsolutionClient({
       ticketNumber,
       burdenKey: sinKey,
       displayName,
+      language,
       startedAt,
       publicStatus: 'pending',
       record: null,
@@ -389,6 +395,8 @@ export default function AbsolutionClient({
 
     setTicketId(`#${ticketNumber}`);
     setIssuedAt(startedAt);
+    setCertificateLanguage(language);
+    setDesignVersion(ABSOLUTION_DESIGN_VERSION);
 
     // The ceremony is not conditioned on database availability. Private
     // persistence and the anonymous public trace are independent; neither can
@@ -437,52 +445,28 @@ export default function AbsolutionClient({
     setIsSaving(true);
 
     try {
-      const { default: html2canvas } = await import('html2canvas');
-      const canvas = await html2canvas(element, {
-        scale: 2,
-        backgroundColor: CERTIFICATE_EXPORT_BACKGROUND,
-        logging: false,
-        useCORS: true,
-        allowTaint: true,
-        imageTimeout: 15000,
-      });
-
-      const image = canvas.toDataURL(
-        'image/png',
-        1
+      const result = await downloadCertificateElement(
+        element,
+        `Sanctuary_Absolution_${certificateView.certificateNumber}.png`
       );
 
-      const link =
-        document.createElement('a');
+      if (result === 'failed') {
+        setSaveError(true);
 
-      link.download = `Sanctuary_Absolution_${ticketId}.png`;
-      link.href = image;
+        const tg = (window as any).Telegram?.WebApp;
 
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-    } catch (error) {
-      console.error(
-        'Failed to save absolution certificate:',
-        error
-      );
-
-      setSaveError(true);
-
-      const tg =
-        (window as any).Telegram?.WebApp;
-
-      try {
-        tg?.showPopup?.({
-          title: t.saveErrorTitle,
-          message: t.saveErrorMessage,
-          buttons: [
-            {
-              type: 'ok',
-            },
-          ],
-        });
-      } catch {}
+        try {
+          tg?.showPopup?.({
+            title: t.saveErrorTitle,
+            message: t.saveErrorMessage,
+            buttons: [
+              {
+                type: 'ok',
+              },
+            ],
+          });
+        } catch {}
+      }
     } finally {
       setIsSaving(false);
     }
@@ -498,6 +482,8 @@ export default function AbsolutionClient({
     setSinKey(record.burdenKey);
     setTicketId(`#${record.ticketNumber}`);
     setIssuedAt(record.issuedAt);
+    setCertificateLanguage(record.language);
+    setDesignVersion(record.designVersion);
     setPrivateStatus('saved');
     setTraceStatus('idle');
     setSaveError(false);
@@ -526,6 +512,8 @@ export default function AbsolutionClient({
     setTraceStatus('idle');
     setPrivateStatus('idle');
     setIssuedAt(null);
+    setCertificateLanguage(language);
+    setDesignVersion(ABSOLUTION_DESIGN_VERSION);
     setTicketId(`#${createLocalTicketNumber()}`);
   };
 
@@ -551,9 +539,18 @@ export default function AbsolutionClient({
     privateStatus === 'failed' ||
     (privateStatus === 'local' && identity.status === 'verified');
 
-  const certificateDate = issuedAt
-    ? new Date(issuedAt).toLocaleDateString(TEMPLE_DATE_LOCALES[language])
-    : '';
+  // The receipt is always a pure render of the current certificate state. The
+  // record itself is persisted in the ref/local storage, but the view must not
+  // read a ref during render.
+  const certificateView: AbsolutionCertificate = {
+    ceremonyId: '',
+    certificateNumber: ticketId.replace(/^#/, '') || 'UNKNOWN0000',
+    pilgrimName: name,
+    burdenKey: sinKey,
+    language: certificateLanguage,
+    designVersion,
+    issuedAt: issuedAt || '',
+  };
 
   return (
     <div
@@ -755,168 +752,11 @@ export default function AbsolutionClient({
               </button>
             )}
 
-            <div
+            <AbsolutionCertificateView
               ref={receiptRef}
-              data-testid="absolution-certificate"
-              data-material="night-vellum"
-              className={styles.certificate}
-            >
-              <span
-                aria-hidden="true"
-                className={`${styles.corner} ${styles.cornerTopLeft}`}
-              />
-              <span
-                aria-hidden="true"
-                className={`${styles.corner} ${styles.cornerTopRight}`}
-              />
-              <span
-                aria-hidden="true"
-                className={`${styles.corner} ${styles.cornerBottomLeft}`}
-              />
-              <span
-                aria-hidden="true"
-                className={`${styles.corner} ${styles.cornerBottomRight}`}
-              />
-              <span aria-hidden="true" className={styles.charterGrain} />
-
-              <div className={styles.certificateInner}>
-                <div className={styles.register}>
-                  <div className={styles.registerItem}>
-                    <span className={styles.registerLabel}>
-                      {t.issueDate}
-                    </span>
-                    <span className={styles.registerValue}>
-                      {certificateDate}
-                    </span>
-                  </div>
-
-                  <div className={`${styles.registerItem} ${styles.registerItemEnd}`}>
-                    <span className={styles.registerLabel}>
-                      {t.issueId}
-                    </span>
-                    <span className={styles.registerValue}>
-                      {ticketId}
-                    </span>
-                  </div>
-                </div>
-
-                <header className={styles.certificateHead}>
-                  <div className={styles.certificateCrest}>
-                    <Image
-                      data-testid="absolution-certificate-heart"
-                      src={HEART_IMAGE}
-                      alt={t.heartAlt}
-                      width={96}
-                      height={96}
-                      crossOrigin="anonymous"
-                      className={styles.certificateHeart}
-                    />
-                  </div>
-
-                  <p className={styles.charterKicker} aria-hidden="true">
-                    Indulgentia
-                  </p>
-
-                  <h2 className={styles.certificateTitle}>
-                    {t.receiptHeader}
-                  </h2>
-
-                  <p className={styles.certificateLabel}>
-                    {t.certificateLabel}
-                  </p>
-                </header>
-
-                <div className={styles.charterDivider} aria-hidden="true">
-                  <span className={styles.dividerMark}>✦</span>
-                </div>
-
-                <p className={styles.charterPreamble}>
-                  {t.charterPreamble}
-                </p>
-
-                <div className={styles.charterBody}>
-                  <div>
-                    <p className={styles.certificateTerm}>
-                      {t.pilgrim}
-                    </p>
-                    <p className={styles.certificateName}>
-                      {name}
-                    </p>
-                  </div>
-
-                  <div>
-                    <p className={styles.certificateTerm}>
-                      {t.releasedBurden}
-                    </p>
-                    <p className={styles.certificateBurden}>
-                      {sinText}
-                    </p>
-                  </div>
-
-                  <div className={styles.charterVerdict}>
-                    <div>
-                      <p className={styles.certificateTerm}>
-                        {t.balance}
-                      </p>
-                      <p className={styles.certificateClear}>
-                        {t.clear}
-                      </p>
-                    </div>
-
-                    <span className={styles.verdictAbsolved}>
-                      {t.absolved}
-                    </span>
-                  </div>
-                </div>
-
-                <footer className={styles.certificateFooter}>
-                  <p className={styles.certificateQuote}>
-                    <span className={styles.quoteMark} aria-hidden="true">
-                      &ldquo;
-                    </span>
-                    {t.receiptFooter}
-                    <span className={styles.quoteMark} aria-hidden="true">
-                      &rdquo;
-                    </span>
-                  </p>
-
-                  <p className={styles.certificateSignature}>
-                    {t.signature}
-                  </p>
-                </footer>
-
-                <div className={styles.sealRow}>
-                  <span className={styles.sealRule} aria-hidden="true" />
-
-                  <div className={styles.sealStage}>
-                    <div
-                      data-testid="absolution-stamp"
-                      data-visible={showStamp ? 'true' : 'false'}
-                      className={styles.seal}
-                    >
-                      <Image
-                        data-testid="absolution-stamp-image"
-                        src={STAMP_IMAGE}
-                        alt=""
-                        width={480}
-                        height={640}
-                        crossOrigin="anonymous"
-                        className={styles.sealImage}
-                      />
-                    </div>
-                  </div>
-
-                  <span className={styles.sealRule} aria-hidden="true" />
-                </div>
-
-                <p
-                  className={styles.sealLegend}
-                  data-visible={showStamp ? 'true' : 'false'}
-                >
-                  {t.charterSealLegend}
-                </p>
-              </div>
-            </div>
+              certificate={certificateView}
+              showStamp={showStamp}
+            />
 
             {saveError && (
               <p className={styles.error} role="alert">

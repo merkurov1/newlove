@@ -21,6 +21,7 @@ function pending(overrides: Partial<PendingAbsolution> = {}): PendingAbsolution 
     ticketNumber: 'A1B2C3D4E5',
     burdenKey: 'envy',
     displayName: 'Alice',
+    language: 'en',
     startedAt: new Date().toISOString(),
     publicStatus: 'pending',
     record: null,
@@ -64,6 +65,8 @@ describe('Absolution local pending recovery', () => {
       schemaVersion: 1,
       issuedAt: '2026-11-30T10:00:00.000Z',
       identitySource: 'supabase' as const,
+      language: 'en' as const,
+      designVersion: 'absolution-v1',
     };
 
     const next = updatePendingAbsolution(original, {

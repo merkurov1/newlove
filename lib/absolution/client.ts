@@ -8,6 +8,7 @@ export type AbsolutionPersistInput = {
   completionKey: string;
   burdenKey: string;
   displayName: string;
+  language: string;
 };
 
 export type AbsolutionPersistResult =

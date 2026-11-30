@@ -1,6 +1,7 @@
 import {
   ABSOLUTION_MAX_DISPLAY_NAME_LENGTH,
   isAbsolutionBurdenKey,
+  isTempleLanguage,
   normalizeAbsolutionCompletionKey,
   type AbsolutionRecord,
 } from './records';
@@ -29,6 +30,7 @@ export type PendingAbsolution = {
   ticketNumber: string;
   burdenKey: string;
   displayName: string;
+  language: string;
   startedAt: string;
   publicStatus: AbsolutionPublicTraceStatus;
   record: AbsolutionRecord | null;
@@ -46,6 +48,8 @@ function isStoredRecord(value: unknown): value is AbsolutionRecord {
     typeof record.displayName === 'string' &&
     typeof record.issuedAt === 'string' &&
     typeof record.schemaVersion === 'number' &&
+    isTempleLanguage(record.language) &&
+    typeof record.designVersion === 'string' &&
     (record.identitySource === 'supabase' || record.identitySource === 'telegram') &&
     isAbsolutionBurdenKey(record.burdenKey)
   );
@@ -156,6 +160,7 @@ export function readPendingAbsolution(now: number = Date.now()): PendingAbsoluti
       ticketNumber: parsed.ticketNumber,
       burdenKey: parsed.burdenKey,
       displayName: parsed.displayName,
+      language: isTempleLanguage(parsed.language) ? parsed.language : 'en',
       startedAt: parsed.startedAt,
       publicStatus,
       record: isStoredRecord(parsed.record) ? parsed.record : null,

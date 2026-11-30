@@ -1,5 +1,7 @@
 import Link from 'next/link';
 
+import IndulgenceArchive from '@/components/absolution/IndulgenceArchive';
+import type { AbsolutionCertificate } from '@/lib/absolution/certificate';
 import type { HeartLimits } from '@/lib/heart/limits';
 import type { HeartArtwork } from '@/lib/heart/limits.server';
 import { localizedTemplePath } from '@/lib/i18n/config';
@@ -38,6 +40,8 @@ export type HeartProfileProps = {
   limits: HeartLimits | null;
   flowItems: HeartProfileFlowItem[];
   templeEvents: HeartProfileTempleEvent[];
+  indulgences?: AbsolutionCertificate[];
+  showIndulgences?: boolean;
 };
 
 const RING_RADIUS = 52;
@@ -105,6 +109,8 @@ export function HeartProfile({
   limits,
   flowItems,
   templeEvents,
+  indulgences = [],
+  showIndulgences = false,
 }: HeartProfileProps) {
   const copy = heartCopy(language);
   const resolvedSections =
@@ -411,6 +417,12 @@ export function HeartProfile({
                 ) : (
                   <p className={styles.empty}>{copy.chronicleEmpty}</p>
                 )}
+              </section>
+            )}
+
+            {showIndulgences && (
+              <section data-profile-section="indulgences">
+                <IndulgenceArchive indulgences={indulgences} />
               </section>
             )}
           </main>

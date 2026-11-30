@@ -16,6 +16,7 @@ function read(relativePath: string): string {
 describe('Absolution Sanctuary tokens', () => {
   const absolutionCss = read('app/absolution/absolution.module.css');
   const client = read('app/absolution/AbsolutionClient.tsx');
+  const certificate = read('components/absolution/AbsolutionCertificate.tsx');
   const templeCss = read('app/temple/temple.module.css');
   const mainCss = read('app/main.css');
 
@@ -72,10 +73,10 @@ describe('Absolution Sanctuary tokens', () => {
   });
 
   it('preserves the source Heart1 and IMG_0947 artwork unchanged', () => {
-    expect(client).toContain(
+    expect(certificate).toContain(
       'https://txvkqcitalfbjytmnawq.supabase.co/storage/v1/object/public/media/Heart1.png'
     );
-    expect(client).toContain(
+    expect(certificate).toContain(
       'https://txvkqcitalfbjytmnawq.supabase.co/storage/v1/object/public/media/IMG_0947.png'
     );
   });
