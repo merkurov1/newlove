@@ -275,6 +275,18 @@ export const TEMPLE_COPY_ES = {
     digitalTempleCertificate: 'Templo digital · Certificado',
     issueDate: 'Fecha',
     issueId: 'ID',
+    privateSaving: 'Guardando en tu historial privado…',
+    privateSaved: 'Guardado en tu historial privado.',
+    privateLocal:
+      'Certificado solo en este dispositivo: no se sincroniza con otro dispositivo ni sesión.',
+    privateError:
+      'El historial privado no está disponible ahora. El certificado sigue siendo tuyo.',
+    privateRetry: 'Reintentar guardado',
+    privateRetrying: 'Reintentando…',
+    historyTitle: 'Tus absoluciones privadas',
+    historyNote: 'Visible solo para esta identidad verificada.',
+    historyError: 'El historial privado no está disponible ahora.',
+    historyOpen: 'Abrir certificado',
   },
   vigil: {
     metaTitle: 'Vigilia — Templo digital | Merkurov Love',

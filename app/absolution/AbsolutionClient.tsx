@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
 import { RotateCcw, Download } from 'lucide-react';
 
@@ -8,6 +8,24 @@ import TempleTopBar from '@/components/TempleTopBar';
 import { useAuth } from '@/components/AuthContext';
 import useTempleIdentity from '@/hooks/useTempleIdentity';
 import { logTempleEvent } from '@/lib/templeLogger';
+import {
+  loadAbsolutionHistory,
+  persistAbsolutionRecord,
+  waitForVerifiedTempleIdentity,
+} from '@/lib/absolution/client';
+import {
+  ABSOLUTION_MAX_HISTORY_ITEMS,
+  type AbsolutionRecord,
+} from '@/lib/absolution/records';
+import {
+  clearPendingAbsolution,
+  createAbsolutionCompletionKey,
+  createLocalTicketNumber,
+  readPendingAbsolution,
+  updatePendingAbsolution,
+  writePendingAbsolution,
+  type PendingAbsolution,
+} from '@/lib/absolution/pending';
 
 import { useTempleLocale } from '@/components/temple/TempleLocaleProvider';
 import { TEMPLE_DATE_LOCALES } from '@/lib/i18n/config';
@@ -28,6 +46,8 @@ const HEART_IMAGE =
  */
 const CERTIFICATE_EXPORT_BACKGROUND = '#0c0918';
 
+type PrivateStatus = 'idle' | 'pending' | 'saved' | 'local' | 'failed';
+
 export type AbsolutionVariant = 'page' | 'modal';
 
 export default function AbsolutionClient({
@@ -35,7 +55,7 @@ export default function AbsolutionClient({
 }: {
   variant?: AbsolutionVariant;
 }) {
-  const { user, profile } = useAuth();
+  const { user, profile, session } = useAuth();
   const identity = useTempleIdentity();
   const { copy, language } = useTempleLocale();
   const t = copy.absolution;
@@ -50,19 +70,38 @@ export default function AbsolutionClient({
     useState<string>('doomscroll');
 
   const [ticketId, setTicketId] = useState('');
+  const [issuedAt, setIssuedAt] = useState<string | null>(null);
 
   const [showStamp, setShowStamp] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState(false);
   const [traceStatus, setTraceStatus] = useState<'idle' | 'saved' | 'failed'>('idle');
+  const [privateStatus, setPrivateStatus] =
+    useState<PrivateStatus>('idle');
+  const [retrying, setRetrying] = useState(false);
+  const [history, setHistory] = useState<AbsolutionRecord[]>([]);
+  const [historyStatus, setHistoryStatus] =
+    useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
 
   const receiptRef = useRef<HTMLDivElement | null>(null);
   const completionTimerRef = useRef<number | null>(null);
   const stampTimerRef = useRef<number | null>(null);
   const activeRef = useRef(true);
+  const pendingRef = useRef<PendingAbsolution | null>(null);
+  const identityRef = useRef(identity);
+  const sessionRef = useRef(session);
+  const ceremonyStartedRef = useRef(false);
 
   const sinText =
     t.burdenOptions[sinKey as keyof typeof t.burdenOptions];
+
+  useEffect(() => {
+    identityRef.current = identity;
+  }, [identity]);
+
+  useEffect(() => {
+    sessionRef.current = session;
+  }, [session]);
 
   useEffect(() => {
     activeRef.current = true;
@@ -73,36 +112,225 @@ export default function AbsolutionClient({
   }, []);
 
   useEffect(() => {
-    setTicketId(
-      `#${Math.random()
-        .toString(36)
-        .substring(2, 9)
-        .toUpperCase()}`
-    );
+    setTicketId((current) => current || `#${createLocalTicketNumber()}`);
 
     const tg = (window as any).Telegram?.WebApp;
 
     try {
       tg?.expand?.();
     } catch {}
+  }, []);
+
+  useEffect(() => {
+    const fallbackName =
+      identity.displayName ||
+      profile?.name ||
+      profile?.full_name ||
+      user?.user_metadata?.name ||
+      user?.email?.split('@')[0] ||
+      localStorage.getItem('temple_user') ||
+      t.pilgrim;
 
     // Only a server-verified Temple/Supabase name is prefilled. A raw
     // `initDataUnsafe` value is client-controlled and is never used here.
-    setName(
-      identity.displayName ||
-        profile?.name ||
-        profile?.full_name ||
-        user?.user_metadata?.name ||
-        user?.email?.split('@')[0] ||
-        localStorage.getItem('temple_user') ||
-        t.pilgrim
-    );
-  }, [identity.displayName, profile, user]);
+    // A recovered certificate keeps its own stored display-name snapshot.
+    setName((current) => (current.trim() ? current : fallbackName));
+  }, [identity.displayName, profile, user, t.pilgrim]);
 
-  useEffect(() => () => {
+  useEffect(() => {
     if (completionTimerRef.current !== null) window.clearTimeout(completionTimerRef.current);
     if (stampTimerRef.current !== null) window.clearTimeout(stampTimerRef.current);
+
+    return () => {
+      if (completionTimerRef.current !== null) window.clearTimeout(completionTimerRef.current);
+      if (stampTimerRef.current !== null) window.clearTimeout(stampTimerRef.current);
+    };
   }, []);
+
+  const bearerTokenFor = useCallback(
+    async (current: ReturnType<typeof useTempleIdentity>) => {
+      const sessionToken = sessionRef.current?.access_token;
+
+      if (sessionToken) return sessionToken;
+
+      return current.getAuthToken?.() ?? null;
+    },
+    []
+  );
+
+  const patchPending = useCallback(
+    (patch: Partial<Omit<PendingAbsolution, 'version'>>) => {
+      const pending = pendingRef.current;
+
+      if (!pending) return;
+
+      pendingRef.current = updatePendingAbsolution(pending, patch);
+    },
+    []
+  );
+
+  const attemptPublicTrace = useCallback(() => {
+    const pending = pendingRef.current;
+
+    if (!pending || pending.publicStatus === 'saved') return;
+
+    // The public chronicle receives a completion signal only. The pilgrim's
+    // name, the selected burden and any certificate detail stay private. The
+    // completion key makes a retry idempotent on the server.
+    void logTempleEvent({
+      event_type: 'ABSOLUTION',
+      message: 'Completed the Absolution ritual.',
+      author: 'Anonymous',
+      completionKey: pending.completionKey,
+      bearerToken:
+        identityRef.current.source === 'telegram'
+          ? identityRef.current.getAuthToken?.() ?? null
+          : null,
+    }).then((persisted) => {
+      if (!activeRef.current) return;
+
+      setTraceStatus(persisted ? 'saved' : 'failed');
+      patchPending({ publicStatus: persisted ? 'saved' : 'failed' });
+    });
+  }, [patchPending]);
+
+  const persistPrivateCompletion = useCallback(async () => {
+    const pending = pendingRef.current;
+
+    if (!pending || pending.record) {
+      if (pending?.record) {
+        setPrivateStatus('saved');
+        setIssuedAt(pending.record.issuedAt);
+        setTicketId(`#${pending.record.ticketNumber}`);
+      }
+
+      return;
+    }
+
+    // A Telegram Mini App may still be exchanging initData. Wait briefly for
+    // the server-verified status; raw initDataUnsafe is never trusted. An
+    // anonymous visitor resolves immediately and stays local-only.
+    const current = await waitForVerifiedTempleIdentity(
+      () => identityRef.current
+    );
+
+    if (!activeRef.current) return;
+
+    if (current.status !== 'verified') {
+      setPrivateStatus('local');
+      return;
+    }
+
+    setPrivateStatus('pending');
+
+    const token = await bearerTokenFor(current);
+    const result = await persistAbsolutionRecord(
+      {
+        completionKey: pending.completionKey,
+        burdenKey: pending.burdenKey,
+        displayName: pending.displayName,
+      },
+      token
+    );
+
+    if (!activeRef.current) return;
+
+    if (result.ok) {
+      // Only now may the UI claim that the certificate is saved.
+      setPrivateStatus('saved');
+      setIssuedAt(result.record.issuedAt);
+      setTicketId(`#${result.record.ticketNumber}`);
+      patchPending({ record: result.record });
+      setHistory((currentHistory) =>
+        [
+          result.record,
+          ...currentHistory.filter((item) => item.id !== result.record.id),
+        ].slice(0, ABSOLUTION_MAX_HISTORY_ITEMS)
+      );
+      setHistoryStatus('ready');
+      return;
+    }
+
+    if (result.status === 401 || result.status === 403) {
+      setPrivateStatus('local');
+      return;
+    }
+
+    setPrivateStatus('failed');
+  }, [bearerTokenFor, patchPending]);
+
+  const refreshHistory = useCallback(async () => {
+    const current = identityRef.current;
+
+    if (current.status !== 'verified') {
+      setHistory([]);
+      setHistoryStatus('idle');
+      return;
+    }
+
+    setHistoryStatus('loading');
+
+    const token = await bearerTokenFor(current);
+    const result = await loadAbsolutionHistory(token);
+
+    if (!activeRef.current) return;
+
+    if (result.ok) {
+      setHistory(result.records);
+      setHistoryStatus('ready');
+      return;
+    }
+
+    setHistoryStatus('error');
+  }, [bearerTokenFor]);
+
+  useEffect(() => {
+    if (identity.status === 'verified') {
+      void refreshHistory();
+      return;
+    }
+
+    setHistory([]);
+    setHistoryStatus('idle');
+  }, [identity.status, identity.source, identity.displayName, refreshHistory]);
+
+  useEffect(() => {
+    const pending = readPendingAbsolution();
+
+    if (!pending) return;
+
+    pendingRef.current = pending;
+    setName(pending.displayName);
+    setSinKey(pending.burdenKey);
+    setTicketId(`#${pending.record?.ticketNumber ?? pending.ticketNumber}`);
+    setIssuedAt(pending.record?.issuedAt ?? pending.startedAt);
+    setStep('receipt');
+    setShowStamp(true);
+
+    if (pending.record) {
+      setPrivateStatus('saved');
+      setTraceStatus(pending.publicStatus === 'saved' ? 'saved' : 'idle');
+      return;
+    }
+
+    setPrivateStatus('pending');
+    setTraceStatus(
+      pending.publicStatus === 'saved'
+        ? 'saved'
+        : pending.publicStatus === 'failed'
+          ? 'failed'
+          : 'idle'
+    );
+
+    // Recover by the same completion key. Both requests are idempotent, so a
+    // timeout after a committed write returns the original record and public
+    // trace instead of creating duplicates.
+    if (pending.publicStatus !== 'saved') {
+      attemptPublicTrace();
+    }
+
+    void persistPrivateCompletion();
+  }, [attemptPublicTrace, persistPrivateCompletion]);
 
   const triggerHaptic = (
     style:
@@ -121,34 +349,52 @@ export default function AbsolutionClient({
   };
 
   const handleConfess = async () => {
-    if (!name.trim()) {
+    const displayName = name.trim();
+
+    if (!displayName) {
       triggerHaptic('error');
       return;
     }
 
+    if (ceremonyStartedRef.current) {
+      return;
+    }
+
+    ceremonyStartedRef.current = true;
     triggerHaptic('heavy');
 
     setStep('processing');
     setTraceStatus('idle');
     setSaveError(false);
+    setPrivateStatus('pending');
 
-    // The ceremony is not conditioned on database availability. The trace is
-    // reported separately and only ever claims persistence after the write
-    // actually succeeded.
-    //
-    // The public chronicle receives a completion signal only. The pilgrim's
-    // name, the selected burden and any confession text stay in this browser
-    // and on the locally generated certificate; they are never written to the
-    // public temple journal.
-    void logTempleEvent({
-      event_type: 'ABSOLUTION',
-      message: 'Completed the Absolution ritual.',
-      author: 'Anonymous',
-    }).then((persisted) => {
-      if (activeRef.current) {
-        setTraceStatus(persisted ? 'saved' : 'failed');
-      }
-    });
+    const completionKey = createAbsolutionCompletionKey();
+    const ticketNumber =
+      ticketId.replace(/^#/, '') || createLocalTicketNumber();
+    const startedAt = new Date().toISOString();
+
+    const pending: PendingAbsolution = {
+      version: 1,
+      completionKey,
+      ticketNumber,
+      burdenKey: sinKey,
+      displayName,
+      startedAt,
+      publicStatus: 'pending',
+      record: null,
+    };
+
+    pendingRef.current = pending;
+    writePendingAbsolution(pending);
+
+    setTicketId(`#${ticketNumber}`);
+    setIssuedAt(startedAt);
+
+    // The ceremony is not conditioned on database availability. Private
+    // persistence and the anonymous public trace are independent; neither can
+    // suppress the other and a guest always receives the local certificate.
+    attemptPublicTrace();
+    void persistPrivateCompletion();
 
     completionTimerRef.current = window.setTimeout(() => {
       setStep('receipt');
@@ -162,6 +408,21 @@ export default function AbsolutionClient({
       }, STAMP_DELAY);
       completionTimerRef.current = null;
     }, 2000);
+  };
+
+  const handleRetryPrivate = async () => {
+    if (retrying) return;
+
+    setRetrying(true);
+    setPrivateStatus('pending');
+
+    try {
+      await persistPrivateCompletion();
+    } finally {
+      if (activeRef.current) {
+        setRetrying(false);
+      }
+    }
   };
 
   const handleSave = async () => {
@@ -227,6 +488,23 @@ export default function AbsolutionClient({
     }
   };
 
+  const handleOpenHistory = (record: AbsolutionRecord) => {
+    // Opening an older certificate is a local render from trusted template +
+    // private record. It never writes a new public trace or a new private row.
+    clearPendingAbsolution();
+    pendingRef.current = null;
+
+    setName(record.displayName);
+    setSinKey(record.burdenKey);
+    setTicketId(`#${record.ticketNumber}`);
+    setIssuedAt(record.issuedAt);
+    setPrivateStatus('saved');
+    setTraceStatus('idle');
+    setSaveError(false);
+    setStep('receipt');
+    setShowStamp(true);
+  };
+
   const handleNewAbsolution = () => {
     if (completionTimerRef.current !== null) {
       window.clearTimeout(completionTimerRef.current);
@@ -237,11 +515,18 @@ export default function AbsolutionClient({
       stampTimerRef.current = null;
     }
 
+    clearPendingAbsolution();
+    pendingRef.current = null;
+    ceremonyStartedRef.current = false;
+
     setStep('confess');
     setShowStamp(false);
     setIsSaving(false);
     setSaveError(false);
     setTraceStatus('idle');
+    setPrivateStatus('idle');
+    setIssuedAt(null);
+    setTicketId(`#${createLocalTicketNumber()}`);
   };
 
   const traceLabel =
@@ -250,6 +535,25 @@ export default function AbsolutionClient({
       : traceStatus === 'failed'
         ? t.keptWithYou
         : t.complete;
+
+  const privateLabel =
+    privateStatus === 'saved'
+      ? t.privateSaved
+      : privateStatus === 'local'
+        ? t.privateLocal
+        : privateStatus === 'failed'
+          ? t.privateError
+          : privateStatus === 'pending'
+            ? t.privateSaving
+            : null;
+
+  const canRetryPrivate =
+    privateStatus === 'failed' ||
+    (privateStatus === 'local' && identity.status === 'verified');
+
+  const certificateDate = issuedAt
+    ? new Date(issuedAt).toLocaleDateString(TEMPLE_DATE_LOCALES[language])
+    : '';
 
   return (
     <div
@@ -348,6 +652,48 @@ export default function AbsolutionClient({
               >
                 {t.button}
               </button>
+
+              {identity.status === 'verified' &&
+                (history.length > 0 || historyStatus === 'error') && (
+                  <div
+                    className={styles.history}
+                    data-testid="absolution-history"
+                  >
+                    <p className={styles.historyTitle}>{t.historyTitle}</p>
+                    <p className={styles.historyNote}>{t.historyNote}</p>
+
+                    {historyStatus === 'error' ? (
+                      <p className={styles.historyNote} role="status">
+                        {t.historyError}
+                      </p>
+                    ) : (
+                      <ul className={styles.historyList}>
+                        {history.map((record) => (
+                          <li key={record.id}>
+                            <button
+                              type="button"
+                              className={styles.historyItem}
+                              onClick={() => handleOpenHistory(record)}
+                              aria-label={`${t.historyOpen} ${record.ticketNumber}`}
+                            >
+                              <span className={styles.historyTicket}>
+                                #{record.ticketNumber}
+                              </span>
+                              <span className={styles.historyDate}>
+                                {new Date(record.issuedAt).toLocaleDateString(
+                                  TEMPLE_DATE_LOCALES[language]
+                                )}
+                              </span>
+                              <span className={styles.historyBurden}>
+                                {t.burdenOptions[record.burdenKey]}
+                              </span>
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                )}
             </div>
           </div>
         )}
@@ -386,6 +732,29 @@ export default function AbsolutionClient({
               {traceLabel}
             </p>
 
+            {privateLabel && (
+              <p
+                className={styles.privateStatus}
+                data-private-status={privateStatus}
+                role="status"
+                aria-live="polite"
+              >
+                {privateLabel}
+              </p>
+            )}
+
+            {canRetryPrivate && (
+              <button
+                type="button"
+                onClick={() => void handleRetryPrivate()}
+                disabled={retrying}
+                aria-busy={retrying}
+                className={styles.retry}
+              >
+                {retrying ? t.privateRetrying : t.privateRetry}
+              </button>
+            )}
+
             <div
               ref={receiptRef}
               data-testid="absolution-certificate"
@@ -417,7 +786,7 @@ export default function AbsolutionClient({
                       {t.issueDate}
                     </span>
                     <span className={styles.registerValue}>
-                      {new Date().toLocaleDateString(TEMPLE_DATE_LOCALES[language])}
+                      {certificateDate}
                     </span>
                   </div>
 

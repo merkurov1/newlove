@@ -21,8 +21,12 @@ import {
   tryRecordTempleAnalyticsEvent,
 } from '@/lib/temple/analytics.server'
 import { templeAnalyticsActionKey, templeRitualFromPath } from '@/lib/temple/analytics'
+import { normalizeAbsolutionCompletionKey } from '@/lib/absolution/records'
 
 export const runtime = 'nodejs'
+
+const PUBLIC_LOG_SELECT =
+  'id,event_type,author,message,created_at,audio_url,is_public_identity'
 
 // VIGIL, VIGIL_SPARK, CAST and TRIBUTE are deliberately absent: only their
 // trusted server routes may write them (after identity/cooldown, a verified
@@ -125,6 +129,29 @@ export async function POST(req: Request) {
       metadata.durationSeconds ?? body.durationSeconds
     )
 
+    // Absolution retries reuse one client completion key so a timeout after a
+    // committed write cannot add a second public completion signal. The key is
+    // not an identity and is never selected by the public feed.
+    let signalKey: string | null = null
+
+    if (body.completion_key !== undefined) {
+      if (eventType !== 'ABSOLUTION') {
+        return NextResponse.json(
+          { ok: false, data: null, error: 'completion_key is only supported for Absolution' },
+          { status: 400 }
+        )
+      }
+
+      signalKey = normalizeAbsolutionCompletionKey(body.completion_key)
+
+      if (!signalKey) {
+        return NextResponse.json(
+          { ok: false, data: null, error: 'Invalid completion_key' },
+          { status: 400 }
+        )
+      }
+    }
+
     // Calm is only complete after the shared ritual threshold. A client that
     // leaves early (or omits its duration) cannot create a public completion
     // event. The duration is not trusted as proof of attendance; it is a
@@ -145,6 +172,21 @@ export async function POST(req: Request) {
     }
 
     const supabase = getServerSupabaseClient({ useServiceRole: true })
+
+    if (signalKey) {
+      const { data: existing, error: existingError } = await supabase
+        .from('temple_log')
+        .select(PUBLIC_LOG_SELECT)
+        .eq('signal_key', signalKey)
+        .maybeSingle()
+
+      if (!existingError && existing) {
+        return NextResponse.json(
+          { ok: true, data: existing, replay: true, error: null },
+          { status: 200, headers: { 'Cache-Control': 'no-store' } }
+        )
+      }
+    }
 
     // Ritual traces are public, but a claimed identity is only ever taken from
     // a verified Telegram session or Supabase token. The body's `author` is a
@@ -185,9 +227,28 @@ export async function POST(req: Request) {
       audio_url: body.audio_url || null,
       is_public_identity: showIdentity,
       created_at: new Date().toISOString(),
-    }).select().single()
+      ...(signalKey ? { signal_key: signalKey } : {}),
+    }).select(PUBLIC_LOG_SELECT).single()
 
     if (error) {
+      // A concurrent retry may have won the unique signal_key index between
+      // the pre-check and the insert. Return the same public row instead of
+      // surfacing a 500 or creating a duplicate.
+      if (signalKey && (error as { code?: string }).code === '23505') {
+        const { data: existing } = await supabase
+          .from('temple_log')
+          .select(PUBLIC_LOG_SELECT)
+          .eq('signal_key', signalKey)
+          .maybeSingle()
+
+        if (existing) {
+          return NextResponse.json(
+            { ok: true, data: existing, replay: true, error: null },
+            { status: 200, headers: { 'Cache-Control': 'no-store' } }
+          )
+        }
+      }
+
       console.error('API POST /api/temple_logs error', error)
       return NextResponse.json({ ok: false, data: null, error: error.message || String(error) }, { status: 500 })
     }

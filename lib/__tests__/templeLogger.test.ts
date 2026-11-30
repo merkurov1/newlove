@@ -53,4 +53,53 @@ describe('logTempleEvent persistence result', () => {
       logTempleEvent({ event_type: 'ABSOLUTION', message: 'receipt' })
     ).resolves.toBe(false);
   });
+
+  it('uses the signed Telegram token only as a bearer fallback', async () => {
+    const fetchMock = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 201,
+      json: async () => ({ ok: true }),
+    } as Response);
+    global.fetch = fetchMock;
+
+    await logTempleEvent({
+      event_type: 'ABSOLUTION',
+      message: 'Completed the Absolution ritual.',
+      author: 'Anonymous',
+      completionKey: 'completion-key-1234567890',
+      bearerToken: 'signed-telegram-token',
+    });
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+
+    expect(init.headers).toMatchObject({
+      Authorization: 'Bearer signed-telegram-token',
+    });
+    expect(body.completion_key).toBe('completion-key-1234567890');
+  });
+
+  it('prefers a Supabase access token over a Telegram fallback', async () => {
+    getSession.mockResolvedValue({
+      data: { session: { access_token: 'supabase-token' } },
+    });
+    const fetchMock = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 201,
+      json: async () => ({ ok: true }),
+    } as Response);
+    global.fetch = fetchMock;
+
+    await logTempleEvent({
+      event_type: 'ABSOLUTION',
+      message: 'Completed the Absolution ritual.',
+      bearerToken: 'signed-telegram-token',
+    });
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+
+    expect(init.headers).toMatchObject({
+      Authorization: 'Bearer supabase-token',
+    });
+  });
 });
