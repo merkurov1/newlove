@@ -85,7 +85,10 @@ export function AuthProvider(props: React.PropsWithChildren) {
           // Older accounts (in particular wallet-era accounts) may exist only
           // in the compatibility table. Create the canonical public.users row
           // once so server authorization and /api/auth/me see the same user.
-          if (source !== 'users') {
+          // A canonical row without a username also passes through the same
+          // bootstrap so new registrations receive their email-derived public
+          // username without a form or confirmation step.
+          if (source !== 'users' || !nextProfile?.username) {
             void fetch('/api/auth/upsert', {
               method: 'POST',
               credentials: 'same-origin',

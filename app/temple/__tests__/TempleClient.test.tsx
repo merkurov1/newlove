@@ -5,9 +5,17 @@ import { TempleLocaleProvider } from '@/components/temple/TempleLocaleProvider';
 import { TEMPLE_HOME_ASSETS } from '@/lib/temple/homeAssets';
 import { resolveVigilFlame } from '@/lib/vigil/flame';
 
+const mockRouterPush = jest.fn();
+const mockRouterReplace = jest.fn();
+
 jest.mock('next/navigation', () => ({
   usePathname: () => '/temple',
-  useRouter: () => ({ push: jest.fn(), back: jest.fn(), replace: jest.fn(), refresh: jest.fn() }),
+  useRouter: () => ({
+    push: mockRouterPush,
+    back: jest.fn(),
+    replace: mockRouterReplace,
+    refresh: jest.fn(),
+  }),
 }));
 
 jest.mock('next/link', () => {
@@ -342,6 +350,8 @@ beforeEach(() => {
   checkoutClient.createTributeCheckout.mockClear();
   checkoutClient.openSecureCheckout.mockClear();
   pierrotModule.__mockOpenConversation.mockClear();
+  mockRouterPush.mockClear();
+  mockRouterReplace.mockClear();
   global.fetch = fetchMock as unknown as typeof fetch;
   window.sessionStorage.clear();
   window.localStorage.clear();
@@ -1273,5 +1283,100 @@ describe('Sanctuary header language control', () => {
       'aria-current',
       'page'
     );
+  });
+});
+
+describe('Temple heart profile entry point', () => {
+  function profileFetch(href: string) {
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      if (String(input).includes('/api/temple/profile')) {
+        return jsonResponse({ ok: true, href, created: false });
+      }
+
+      return defaultFetchMock(input);
+    });
+  }
+
+  it('opens the current Supabase profile from the website Temple header', async () => {
+    identityModule.default.mockReturnValue(
+      templeIdentity({
+        displayName: 'Anna',
+        source: 'supabase',
+        status: 'verified',
+        getAuthToken: () => null,
+      })
+    );
+    profileFetch('/you/anna');
+
+    render(<TempleClient />);
+
+    const button = screen.getByTestId('temple-heart-profile');
+
+    expect(button).toHaveAccessibleName('Open your Heart Profile');
+
+    fireEvent.click(button);
+
+    await waitFor(() => {
+      expect(mockRouterPush).toHaveBeenCalledWith('/you/anna');
+    });
+
+    const profileCall = fetchMock.mock.calls.find(([input]) =>
+      String(input).includes('/api/temple/profile')
+    );
+
+    expect(profileCall).toBeDefined();
+    expect(profileCall?.[1]).toMatchObject({
+      method: 'POST',
+      credentials: 'same-origin',
+      cache: 'no-store',
+      body: '{}',
+    });
+  });
+
+  it('opens the current profile from the Telegram Mini App Temple header', async () => {
+    useIsTelegramMock.mockReturnValue(true);
+    identityModule.default.mockReturnValue(
+      templeIdentity({
+        displayName: 'Verified Anna',
+        source: 'telegram',
+        status: 'verified',
+        isTelegram: true,
+        getAuthToken: () => 'signed-temple-token',
+      })
+    );
+    profileFetch('/you/tg-123456789');
+
+    render(<TempleClient />);
+
+    fireEvent.click(screen.getByTestId('temple-heart-profile'));
+
+    await waitFor(() => {
+      expect(mockRouterPush).toHaveBeenCalledWith('/you/tg-123456789');
+    });
+
+    const profileCall = fetchMock.mock.calls.find(([input]) =>
+      String(input).includes('/api/temple/profile')
+    );
+
+    expect(profileCall?.[1]).toMatchObject({
+      headers: {
+        Authorization: 'Bearer signed-temple-token',
+      },
+    });
+  });
+
+  it('keeps browser guests in the existing login flow and returns to the Temple', () => {
+    render(<TempleClient />);
+
+    fireEvent.click(screen.getByTestId('temple-heart-profile'));
+
+    expect(mockRouterPush).toHaveBeenCalledWith(
+      '/login?next=%2Ftemple%3Fheart%3Dprofile'
+    );
+    expect(
+      fetchMock.mock.calls.some(([input]) =>
+        String(input).includes('/api/temple/profile')
+      )
+    ).toBe(false);
   });
 });

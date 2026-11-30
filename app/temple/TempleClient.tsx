@@ -455,6 +455,10 @@ export default function TempleClient({
 
   const identity = useTempleIdentity();
   const isAuthenticated = identity.status === 'verified' && Boolean(identity.displayName);
+  const [heartProfileOpening, setHeartProfileOpening] = useState(false);
+  const heartProfileOpeningRef = useRef(false);
+  const heartProfileAutoOpenRef = useRef(false);
+  const heartProfileAutoOpenTimerRef = useRef<number | null>(null);
   const [sparkStatus, setSparkStatus] = useState<
     'idle' | 'holding' | 'sending' | 'sent' | 'cooldown' | 'error'
   >('idle');
@@ -899,11 +903,100 @@ export default function TempleClient({
     [clearHeartHold, isAuthenticated, sendHeartSpark]
   );
 
+  const openHeartProfile = useCallback(async () => {
+    if (heartProfileOpeningRef.current) return;
+
+    if (!isAuthenticated) {
+      // A Telegram shell without a verified session can retry the existing
+      // signed initData exchange. A browser guest keeps the existing login
+      // flow and returns to the Temple, where the marker opens the profile.
+      if (identity.isTelegram) {
+        void identity.refresh({ force: true });
+        return;
+      }
+
+      const next = `${pathname || '/temple'}?heart=profile`;
+      router.push(`/login?next=${encodeURIComponent(next)}`);
+      return;
+    }
+
+    heartProfileOpeningRef.current = true;
+    setHeartProfileOpening(true);
+
+    try {
+      let accessToken =
+        identity.source === 'telegram' ? identity.getAuthToken() : null;
+
+      if (identity.source === 'supabase') {
+        const {
+          data: { session },
+        } = await supabase.auth.getSession();
+        accessToken = session?.access_token ?? null;
+      }
+
+      const response = await fetch('/api/temple/profile', {
+        method: 'POST',
+        credentials: 'same-origin',
+        cache: 'no-store',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+        },
+        body: JSON.stringify({}),
+      });
+
+      const payload = await response.json().catch(() => null);
+      const href =
+        typeof payload?.href === 'string' ? payload.href.trim() : '';
+
+      if (!response.ok || !href.startsWith('/you/')) {
+        throw new Error(
+          typeof payload?.error === 'string'
+            ? payload.error
+            : 'Heart profile is unavailable'
+        );
+      }
+
+      router.push(href);
+    } catch (error) {
+      console.error(
+        'Temple heart profile error:',
+        error instanceof Error ? error.message : error
+      );
+    } finally {
+      heartProfileOpeningRef.current = false;
+      setHeartProfileOpening(false);
+    }
+  }, [identity, isAuthenticated, pathname, router]);
+
+  useEffect(() => {
+    if (heartProfileAutoOpenRef.current || !isAuthenticated) return;
+
+    const marker =
+      typeof window === 'undefined'
+        ? null
+        : new URLSearchParams(window.location.search).get('heart');
+
+    if (marker !== 'profile') return;
+
+    heartProfileAutoOpenRef.current = true;
+
+    heartProfileAutoOpenTimerRef.current = window.setTimeout(() => {
+      heartProfileAutoOpenTimerRef.current = null;
+      void openHeartProfile();
+    }, 0);
+  }, [isAuthenticated, openHeartProfile]);
+
   useEffect(() => {
     return () => {
       if (holdTimerRef.current !== null) {
         window.clearTimeout(holdTimerRef.current);
         holdTimerRef.current = null;
+      }
+
+      if (heartProfileAutoOpenTimerRef.current !== null) {
+        window.clearTimeout(heartProfileAutoOpenTimerRef.current);
+        heartProfileAutoOpenTimerRef.current = null;
       }
     };
   }, []);
@@ -975,6 +1068,17 @@ export default function TempleClient({
           )}
 
           <div className={styles.headerTools}>
+            <button
+              type="button"
+              onClick={() => void openHeartProfile()}
+              disabled={heartProfileOpening}
+              aria-label="Open your Heart Profile"
+              title="Heart Profile"
+              data-testid="temple-heart-profile"
+              className={styles.heartProfileButton}
+            >
+              <Heart size={16} strokeWidth={1.4} aria-hidden="true" />
+            </button>
             <TempleLanguageSwitcher />
             {!isTelegramApp && (
               <div className={styles.soundWrap}>
