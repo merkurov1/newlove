@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-const MIGRATION_FILE = 'migrations/2026-12-21_heart_profile_server_model.sql';
+const MIGRATION_FILE = 'migrations/2026-12-24_heart_profile_server_model.sql';
 const MIGRATION = fs.readFileSync(path.join(process.cwd(), MIGRATION_FILE), 'utf8');
 const LOWER = MIGRATION.toLowerCase();
 /** SQL prose/comment strings may name forbidden fields while explaining absence. */
@@ -15,8 +15,8 @@ describe('heart profile additive migration', () => {
   it('is a single additive, idempotent migration above the production floor', () => {
     expect(MIGRATION).toContain('begin;');
     expect(MIGRATION).toContain('commit;');
-    expect(MIGRATION).toContain('Version: 20261221000000');
-    expect('20261221000000' > '20261213000000').toBe(true);
+    expect(MIGRATION).toContain('Version: 20261224000001');
+    expect('20261224000001' > '20261223000000').toBe(true);
     expect(LOWER).toContain('create table if not exists public.hearts');
     expect(LOWER).toContain('create table if not exists public.heart_fragments');
     expect(LOWER).toContain('create table if not exists public.heart_fragment_slots');

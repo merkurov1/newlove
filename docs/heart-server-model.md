@@ -104,7 +104,7 @@ Local PostgreSQL 18 replay of the migration (not production):
 
 | Check                                                                   | Result                                  |
 | ----------------------------------------------------------------------- | --------------------------------------- |
-| `psql -f migrations/2026-12-21_heart_profile_server_model.sql`          | applied successfully                    |
+| `psql -f migrations/2026-12-24_heart_profile_server_model.sql`          | applied successfully                    |
 | Re-apply the same migration                                             | idempotent, no errors                   |
 | Duplicate event retries                                                 | one award, all later calls `duplicate`  |
 | Mixed Vigil + Cast in one day                                           | `1 + 2 = 3`, further events 0           |

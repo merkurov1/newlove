@@ -50,7 +50,7 @@ all other commands.
 
 ## Schema
 
-`migrations/2026-12-23_tg_browser_entry_nonces.sql` adds the private
+`migrations/2026-12-24_tg_browser_entry_nonces.sql` adds the private
 `tg_browser_entry_nonces` table:
 
 - `telegram_id bigint` is the owner key;

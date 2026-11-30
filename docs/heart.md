@@ -230,12 +230,12 @@ or RLS. `temple_session` and Supabase Auth remain the only identity proofs.
 ## 10. Migration and actual schema verification
 
 The additive migration from the previous phase
-(`migrations/2026-12-21_heart_profile_server_model.sql`) was replayed on a
+(`migrations/2026-12-24_heart_profile_server_model.sql`) was replayed on a
 throwaway local PostgreSQL 18 cluster (not production):
 
 ```text
 initdb + createdb heart_test
-psql -f migrations/2026-12-21_heart_profile_server_model.sql   → exit 0
+psql -f migrations/2026-12-24_heart_profile_server_model.sql   → exit 0
 re-apply the same migration                                  → exit 0 (idempotent)
 ```
 

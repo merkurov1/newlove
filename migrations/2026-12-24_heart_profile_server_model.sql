@@ -1,7 +1,7 @@
 -- Heart profile server model: private fragment ledger + public-safe aggregate.
 --
--- Version: 20261221000000
--- Date: 2026-12-21
+-- Version: 20261224000001
+-- Date: 2026-12-24 (release renumber above production floor 20261223000000)
 -- Status: additive / idempotent / not applied to production by this change.
 --
 -- The product specification proposes `hearts`, `heart_fragments`,

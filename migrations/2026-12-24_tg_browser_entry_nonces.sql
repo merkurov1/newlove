@@ -1,7 +1,7 @@
 -- Telegram browser-entry nonces.
 --
--- Version: 20261223000000
--- Date: 2026-12-23
+-- Version: 20261224000002
+-- Date: 2026-12-24 (release renumber above production floor 20261223000000)
 -- Status: additive / idempotent / not applied to production by this change.
 --
 -- A Telegram `/heart` command allocates one random nonce and signs a token with
