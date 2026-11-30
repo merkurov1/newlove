@@ -317,7 +317,7 @@ describe('Cast drafts and presentation switching', () => {
     const root = modal.container.querySelector('.cast-page');
 
     expect(root).toHaveAttribute('data-cast-variant', 'modal');
-    expect(root).toHaveAttribute('data-cast-surface', 'lamplight');
+    expect(root).toHaveAttribute('data-cast-surface', 'night-chapel');
     expect(root).not.toHaveAttribute('data-temple-theme');
     expect(root).toHaveClass('cast-page--modal');
     expect(root).not.toHaveClass('min-h-[100dvh]');

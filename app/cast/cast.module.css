@@ -3,33 +3,13 @@
  *
  * There is no Cast palette. Every colour resolves from the shared night-chapel
  * tokens (`chapel`) in app/temple/temple.module.css, the same vocabulary the
- * Sanctuary home and the ritual surfaces use. Standalone and modal differ only
- * in brightness and layout; the palette, typography, hairlines, surfaces and
- * motion are one system.
+ * Sanctuary home and the ritual surfaces use. Both presentations paint the
+ * literal homepage wash (`--page-wash`) and grain (`--grain`), so standalone
+ * and modal differ only in layout and available height — never in palette,
+ * typography, hairlines, surfaces, accents or motion.
  */
 
-.page {
-  composes: chapel from '../temple/temple.module.css';
-
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  width: 100%;
-  min-height: 100dvh;
-  overflow-x: clip;
-  color: var(--ink);
-  color-scheme: dark;
-  background:
-    radial-gradient(
-      ellipse 70% 46% at 50% 0%,
-      color-mix(in srgb, var(--rose) 72%, transparent) 0%,
-      transparent 72%
-    ),
-    linear-gradient(180deg, var(--violet) 0%, var(--void) 76%);
-  font-family: var(--font-label);
-  isolation: isolate;
-}
-
+.page,
 .pageModal {
   composes: chapel from '../temple/temple.module.css';
 
@@ -37,19 +17,20 @@
   display: flex;
   flex-direction: column;
   width: 100%;
-  min-height: 100%;
   overflow-x: clip;
   color: var(--ink);
   color-scheme: dark;
-  background:
-    radial-gradient(
-      ellipse 88% 54% at 50% 0%,
-      color-mix(in srgb, var(--rose) 52%, transparent) 0%,
-      transparent 74%
-    ),
-    linear-gradient(180deg, var(--violet) 0%, var(--void) 100%);
+  background: var(--page-wash);
   font-family: var(--font-label);
   isolation: isolate;
+}
+
+.page {
+  min-height: 100dvh;
+}
+
+.pageModal {
+  min-height: 100%;
 }
 
 /* The same altar grain that sits under the Sanctuary home. */
@@ -58,43 +39,10 @@
   position: absolute;
   z-index: 0;
   inset: 0;
-  background-image:
-    radial-gradient(
-      color-mix(in srgb, var(--ink) 9%, transparent) 0.6px,
-      transparent 0.7px
-    ),
-    radial-gradient(
-      color-mix(in srgb, var(--gold) 5%, transparent) 0.5px,
-      transparent 0.6px
-    );
-  background-position:
-    0 0,
-    3px 4px;
-  background-size:
-    7px 7px,
-    11px 11px;
+  background-image: var(--grain);
+  background-size: 7px 7px;
   content: '';
-  opacity: 0.32;
-  pointer-events: none;
-}
-
-/* One low rose aura above the altar, never a second background system. */
-.page::after {
-  position: absolute;
-  z-index: 0;
-  top: clamp(2rem, 10vh, 7rem);
-  left: 50%;
-  width: min(40rem, 100vw);
-  aspect-ratio: 1;
-  border-radius: 50%;
-  background: radial-gradient(
-    circle,
-    color-mix(in srgb, var(--rose) 30%, transparent) 0%,
-    color-mix(in srgb, var(--violet) 22%, transparent) 44%,
-    transparent 70%
-  );
-  content: '';
-  transform: translateX(-50%);
+  opacity: 0.28;
   pointer-events: none;
 }
 
