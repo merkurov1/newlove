@@ -198,7 +198,10 @@ export type EditorialDraft = {
   reviewChatId: number | null;
   reviewMessageId: number | null;
   validation: EditorialValidationSummary;
-  /** Optional media payload; empty for the current text-only composer. */
+  /**
+   * Optional media payload. Only the Daily Summary currently attaches one
+   * original Flow hero photo; other formats stay text-only.
+   */
   media?: EditorialMedia[];
   /**
    * Hash of the exact content (body + media) that was last previewed to the

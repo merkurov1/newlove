@@ -87,26 +87,61 @@ function itemIsMilestone(row: ItemRow): boolean {
   );
 }
 
+const NON_IMAGE_MEDIA_EXTENSION =
+  /\.(?:mp4|m4v|mov|webm|mkv|avi|mp3|m4a|wav|ogg|oga|flac|pdf|zip)$/iu;
+const GENERATED_MEDIA_FLAGS = [
+  'generated',
+  'synthetic',
+  'placeholder',
+  'isGeneratedCard',
+  'is_generated_card',
+] as const;
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
 
+function urlLooksLikeNonImage(url: string): boolean {
+  try {
+    return NON_IMAGE_MEDIA_EXTENSION.test(new URL(url).pathname);
+  } catch {
+    return false;
+  }
+}
+
 function mediaUrl(entry: unknown): string | null {
-  if (typeof entry === 'string') return safeTelegramHref(entry);
-  if (!isRecord(entry)) return null;
-  if (entry.generated === true || entry.synthetic === true || entry.placeholder === true) {
-    return null;
+  if (typeof entry === 'string') {
+    const url = safeTelegramHref(entry);
+
+    return url && !urlLooksLikeNonImage(url) ? url : null;
   }
 
+  if (!isRecord(entry)) return null;
+  if (GENERATED_MEDIA_FLAGS.some((flag) => entry[flag] === true)) return null;
+
   const kind = typeof entry.kind === 'string' ? entry.kind.toLowerCase() : '';
+  const mime =
+    typeof entry.mime === 'string'
+      ? entry.mime.toLowerCase()
+      : typeof entry.mime_type === 'string'
+        ? entry.mime_type.toLowerCase()
+        : typeof entry.mimeType === 'string'
+          ? entry.mimeType.toLowerCase()
+          : '';
+
+  if (mime && !mime.startsWith('image/')) return null;
 
   if (kind && !['photo', 'image', 'picture', 'фото', 'изображение'].includes(kind)) {
     return null;
   }
 
-  return safeTelegramHref(
+  const url = safeTelegramHref(
     entry.url ?? entry.public_url ?? entry.publicUrl ?? entry.image_url ?? entry.imageUrl
   );
+
+  if (!url) return null;
+
+  return mime || !urlLooksLikeNonImage(url) ? url : null;
 }
 
 function mediaAlt(entry: unknown): string | null {
@@ -146,7 +181,17 @@ export function originalFlowMedia(metadata: unknown): EditorialMedia[] {
     }
   }
 
-  for (const key of ['image', 'image_url', 'imageUrl', 'photo', 'photo_url', 'photoUrl']) {
+  for (const key of [
+    'image',
+    'image_url',
+    'imageUrl',
+    'photo',
+    'photo_url',
+    'photoUrl',
+    'public_url',
+    'publicUrl',
+    'src',
+  ]) {
     const entry = metadata[key];
     const url = mediaUrl(entry);
 

@@ -94,6 +94,15 @@ export type EveningDigestValidation =
 
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/g;
 const FORBIDDEN_COPY = [/bot\d{6,}:[A-Za-z0-9_-]{20,}/i, /service_role/i, /https?:\/\//i, /\d/];
+const NON_IMAGE_MEDIA_EXTENSION =
+  /\.(?:mp4|m4v|mov|webm|mkv|avi|mp3|m4a|wav|ogg|oga|flac|pdf|zip)$/iu;
+const GENERATED_MEDIA_FLAGS = [
+  'generated',
+  'synthetic',
+  'placeholder',
+  'isGeneratedCard',
+  'is_generated_card',
+] as const;
 
 const MAX_TITLE_LENGTH = 80;
 const MAX_HEADING_LENGTH = 80;
@@ -389,25 +398,45 @@ function applyTitleTemplate(titleTemplate: string, title: string): string {
   return titleTemplate.split('{title}').join(title);
 }
 
+function isGeneratedMedia(entry: Record<string, unknown>): boolean {
+  return GENERATED_MEDIA_FLAGS.some((flag) => entry[flag] === true);
+}
+
+function mediaMime(entry: Record<string, unknown>): string {
+  return payloadString(entry, ['mime', 'mimeType', 'mime_type'])?.toLowerCase() ?? '';
+}
+
+function urlLooksLikeNonImage(url: string): boolean {
+  try {
+    return NON_IMAGE_MEDIA_EXTENSION.test(new URL(url).pathname);
+  } catch {
+    return false;
+  }
+}
+
 function mediaIsPhoto(entry: Record<string, unknown>): boolean {
-  if (entry.generated === true || entry.synthetic === true || entry.placeholder === true) {
+  if (isGeneratedMedia(entry)) return false;
+
+  const kind = payloadString(entry, ['kind', 'type', 'mediaType'])?.toLowerCase() ?? '';
+  const mime = mediaMime(entry);
+
+  // An explicit non-photo kind wins: a video thumbnail is not the original
+  // publication photo even if its own MIME type is an image format.
+  if (kind && !['photo', 'image', 'picture', 'фото', 'изображение'].includes(kind)) {
     return false;
   }
 
-  const kind = payloadString(entry, ['kind', 'type', 'mediaType'])?.toLowerCase() ?? '';
-  const mime = payloadString(entry, ['mime', 'mimeType', 'mime_type'])?.toLowerCase() ?? '';
+  // An explicit MIME type is more trustworthy than a filename.
+  if (mime) return mime.startsWith('image/');
 
-  if (mime && !mime.startsWith('image/')) return false;
-  if (!kind) return true;
-
-  return ['photo', 'image', 'picture', 'фото', 'изображение'].includes(kind);
+  return true;
 }
 
 function mediaEntry(value: unknown): EditorialMedia | null {
   if (typeof value === 'string') {
     const url = safeTelegramHref(value);
 
-    return url ? { kind: 'photo', url } : null;
+    return url && !urlLooksLikeNonImage(url) ? { kind: 'photo', url } : null;
   }
 
   if (!isRecord(value) || !mediaIsPhoto(value)) return null;
@@ -422,6 +451,12 @@ function mediaEntry(value: unknown): EditorialMedia | null {
   );
 
   if (!url) return null;
+
+  const mime = mediaMime(value);
+
+  // A video, audio or document URL is not an original photo even when the
+  // source record omitted its type. An explicit image MIME type wins.
+  if (!mime && urlLooksLikeNonImage(url)) return null;
 
   const alt = payloadString(value, ['alt', 'alt_text', 'altText', 'caption', 'description']);
 
@@ -459,8 +494,11 @@ export function extractOriginalEventMedia(event: EditorialEvent): EditorialMedia
     'photo',
     'photoUrl',
     'photo_url',
+    'public_url',
+    'publicUrl',
     'mediaUrl',
     'media_url',
+    'src',
   ]) {
     const normalized = mediaEntry(payload[key]);
 
@@ -657,11 +695,12 @@ export function buildEveningDigest(input: EveningDigestInput): EveningDigestComp
  */
 export function selectEveningDigestHeroMedia(
   events: readonly EditorialEvent[],
-  template: EveningDigestTemplate = DEFAULT_EVENING_DIGEST_TEMPLATE
+  template: EveningDigestTemplate = DEFAULT_EVENING_DIGEST_TEMPLATE,
+  now?: string
 ): EditorialMedia[] {
   if (!template.hero.enabled) return [];
 
-  const selected = flowEvents(events, template);
+  const selected = flowEvents(events, template, now);
 
   for (const event of selected) {
     const [first] = extractOriginalEventMedia(event);

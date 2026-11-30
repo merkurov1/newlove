@@ -29,6 +29,7 @@ describe('Flow ingestion of original media', () => {
       { kind: 'photo', url: PHOTO },
       { kind: 'photo', url: SECOND },
     ]);
+    expect(originalFlowMedia({ public_url: SECOND })).toEqual([{ kind: 'photo', url: SECOND }]);
   });
 
   it('rejects generated cards, placeholders, videos and unsafe URLs', () => {
@@ -36,8 +37,12 @@ describe('Flow ingestion of original media', () => {
       originalFlowMedia({
         images: [
           { url: 'https://cdn.merkurov.love/generated.png', generated: true },
+          { url: 'https://cdn.merkurov.love/og-card.png', isGeneratedCard: true },
           { url: 'https://cdn.merkurov.love/placeholder.png', placeholder: true },
           { url: 'https://cdn.merkurov.love/video.mp4', kind: 'video' },
+          { url: 'https://cdn.merkurov.love/clip.mov' },
+          'https://cdn.merkurov.love/audio.mp3',
+          { url: 'https://cdn.merkurov.love/trailer.mp4', mime: 'video/mp4' },
           { url: 'javascript:alert(1)' },
           { url: PHOTO },
         ],
@@ -45,6 +50,14 @@ describe('Flow ingestion of original media', () => {
         previewImage: 'https://cdn.merkurov.love/preview.png',
       })
     ).toEqual([{ kind: 'photo', url: PHOTO }]);
+  });
+
+  it('keeps an explicit image MIME type even when the extension is unusual', () => {
+    expect(
+      originalFlowMedia({
+        images: [{ url: 'https://cdn.merkurov.love/rendered.jpg', mime: 'image/jpeg' }],
+      })
+    ).toEqual([{ kind: 'photo', url: 'https://cdn.merkurov.love/rendered.jpg' }]);
   });
 
   it('returns no media for a missing or malformed metadata object', () => {

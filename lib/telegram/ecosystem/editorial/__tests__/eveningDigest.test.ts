@@ -12,6 +12,12 @@ import {
   type EveningDigestTemplate,
 } from '../eveningDigest';
 import {
+  buildEditorialPublicationPlan,
+  buildEditorialSendOperations,
+  editorialContentHash,
+  normalizeEditorialMedia,
+} from '../publication';
+import {
   parseEditorialContent,
   renderEditorialBlocksHtml,
   renderEditorialBlocksParts,
@@ -289,6 +295,10 @@ describe('«Вечерний Перо» original media', () => {
 
     expect(materialBlocks(composition.blocks)).toHaveLength(1);
     expect(composition.media).toEqual([{ kind: 'photo', url: PHOTO }]);
+    expect(selectEveningDigestHeroMedia([previous, current], undefined, NOW)).toEqual([
+      { kind: 'photo', url: PHOTO },
+    ]);
+    expect(selectEveningDigestHeroMedia([previous], undefined, NOW)).toEqual([]);
   });
 
   it('ignores generated, placeholder and non-photo media', () => {
@@ -297,14 +307,31 @@ describe('«Вечерний Перо» original media', () => {
         type: 'photo',
         media: [
           { url: 'https://cdn.merkurov.love/generated.png', generated: true },
+          { url: 'https://cdn.merkurov.love/og-card.png', isGeneratedCard: true },
           { url: 'https://cdn.merkurov.love/placeholder.png', placeholder: true },
           { url: 'https://cdn.merkurov.love/video.mp4', kind: 'video' },
+          { url: 'https://cdn.merkurov.love/video-thumb.jpg', kind: 'video', mime: 'image/jpeg' },
+          { url: 'https://cdn.merkurov.love/clip.mov' },
+          'https://cdn.merkurov.love/audio.mp3',
           { url: PHOTO, kind: 'photo' },
         ],
       })
     );
 
     expect(extractOriginalEventMedia(event)).toEqual([{ kind: 'photo', url: PHOTO }]);
+  });
+
+  it('prefers an explicit image MIME type over a misleading file extension', () => {
+    const event = normalized(
+      flowWithMedia({
+        type: 'photo',
+        media: [{ url: 'https://cdn.merkurov.love/rendered.jpg', mime: 'image/jpeg' }],
+      })
+    );
+
+    expect(extractOriginalEventMedia(event)).toEqual([
+      { kind: 'photo', url: 'https://cdn.merkurov.love/rendered.jpg' },
+    ]);
   });
 
   it('attaches the same hero to the draft that preview and publication use', () => {
@@ -324,6 +351,45 @@ describe('«Вечерний Перо» original media', () => {
     });
 
     expect(composed.media).toEqual([{ kind: 'photo', url: PHOTO }]);
+  });
+
+  it('keeps preview and publication operations byte-equivalent with the hero media', () => {
+    const composed = composeDraft({
+      format: 'daily_summary',
+      events: [
+        normalized(
+          flowWithMedia({
+            type: 'photo',
+            title: 'Фото из мастерской',
+            media: [{ url: PHOTO, alt: 'Оригинальный кадр' }],
+          })
+        ),
+        normalized(TEMPLE_DAILY),
+      ],
+      now: NOW,
+    });
+    const draft = {
+      format: 'daily_summary' as const,
+      body: composed.body,
+      media: composed.media,
+    };
+    const preview = buildEditorialPublicationPlan(draft);
+    // The publication path reuses the stored preview parts verbatim and only
+    // normalizes the persisted media reference.
+    const published = {
+      contentHash: editorialContentHash(draft),
+      parts: preview.parts,
+      media: normalizeEditorialMedia(draft.media),
+    };
+
+    expect(published.contentHash).toBe(preview.contentHash);
+    expect(published.parts).toEqual(preview.parts);
+    expect(published.media).toEqual(preview.media);
+    expect(buildEditorialSendOperations(published)).toEqual(buildEditorialSendOperations(preview));
+    expect(buildEditorialSendOperations(published)[0]).toMatchObject({
+      kind: 'photo',
+      url: PHOTO,
+    });
   });
 });
 

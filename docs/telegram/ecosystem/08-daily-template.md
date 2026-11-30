@@ -20,9 +20,10 @@ from the current normalized events. The observation block keeps its editorial
 text in the template, but the choice between the “one fact” and “several facts”
 variants remains a deterministic computation over the selected events.
 
-The format label (`Пьеро · сводка дня`) and the Pierrot signature remain code
+The stored format label (`Вечерний Перо`) and the Pierrot signature remain code
 constants because the existing validation and duplicate fingerprint depend on
-them.
+them. The pre-redesign label (`Пьеро · сводка дня`) is still recognised when
+parsing already-stored drafts, so no migration is required.
 
 ### 1.1 «Вечерний Перо» layout
 
