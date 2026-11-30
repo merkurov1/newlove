@@ -108,6 +108,14 @@ async function completeCeremony(page: Page, root?: Locator) {
     scope.getByRole('button', { name: /SAVE CERTIFICATE/i })
   ).toBeEnabled();
 
+  const certificate = scope.getByTestId('absolution-certificate');
+
+  await expect(certificate.getByTestId('absolution-certificate-heart')).toBeVisible();
+  await expect(certificate.getByTestId('absolution-stamp-image')).toBeVisible();
+
+  // Let the 620ms press transition settle before measuring or screenshotting.
+  await page.waitForTimeout(700);
+
   await expect
     .poll(
       async () =>
@@ -127,7 +135,7 @@ async function completeCeremony(page: Page, root?: Locator) {
     )
     .toBeGreaterThan(0);
 
-  return scope.getByTestId('absolution-certificate');
+  return certificate;
 }
 
 async function scrollModalTo(page: Page, locator: Locator) {

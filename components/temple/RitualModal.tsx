@@ -22,7 +22,7 @@ import { templeRouteFromPath } from '@/lib/i18n/config';
 const MODAL_ACCENTS: Record<string, string> = {
   '/heartandangel/calm': '#5d7f9b',
   '/heartandangel/letitgo': '#9b6761',
-  '/absolution': '#67836b',
+  '/absolution': '#ff9d8a',
   '/cast': '#b7a8df',
   '/vigil': '#c8202b',
   '/tribute': '#9a7437',
