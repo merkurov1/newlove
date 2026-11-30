@@ -1,18 +1,27 @@
-
-import { notFound } from 'next/navigation';
-import Image from 'next/image';
-import Link from 'next/link';
+import { headers } from 'next/headers';
 import type { Metadata } from 'next';
+import { notFound } from 'next/navigation';
+
+import HeartProfile from '@/components/profile/HeartProfile';
 import { sanitizeMetadata } from '@/lib/metadataSanitize';
 import { getServerSupabaseClient } from '@/lib/serverAuth';
 import { normalizeTempleEventType } from '@/lib/temple/feed';
 import { redactPublicTempleTrace } from '@/lib/temple/publicTrace';
 import { readTelegramBrowserProfile } from '@/lib/tg/browserEntry.server';
+import { resolveTempleIdentity } from '@/lib/temple/identity';
+import { createClient } from '@/lib/supabase/server';
+import { deriveHeartSeed, ensureHeart } from '@/lib/heart/fragments.server';
+import { loadHeartArtwork, loadHeartLimits } from '@/lib/heart/limits.server';
+import { generateHeartLayout } from '@/lib/heart/layout';
+import { heartFragmentFillOrder, renderHeartSvg } from '@/lib/heart/svg';
+import { heartCopy, resolveHeartLanguage } from '@/lib/i18n/heart';
+import { resolveProfileSections } from '@/lib/profile/sections';
 
 export const dynamic = 'force-dynamic';
 
 type PageProps = {
   params: Promise<{ username: string }>;
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
 };
 
 type Profile = {
@@ -40,48 +49,44 @@ type TempleEvent = {
   created_at: string | null;
 };
 
-const UUID_PATTERN =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+type HeartOwner = {
+  type: 'supabase' | 'telegram';
+  id: string;
+  supabaseUserId: string | null;
+};
 
-function formatDate(value: string | null) {
-  if (!value) return '';
+type Viewer = {
+  source: 'supabase' | 'telegram';
+  id: string;
+  role: string | null;
+};
 
-  const date = new Date(value);
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-  if (Number.isNaN(date.getTime())) return '';
+/**
+ * Small process-local layout cache. The layout is deterministic from the owner
+ * seed; caching it keeps a profile request from spending ~180ms on Lloyd
+ * relaxation. It contains generated geometry only, never owner data.
+ */
+const LAYOUT_CACHE_LIMIT = 24;
+const layoutCache = new Map<string, ReturnType<typeof generateHeartLayout>>();
 
-  return new Intl.DateTimeFormat('en-GB', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-    timeZone: 'UTC',
-  })
-    .format(date)
-    .toUpperCase();
-}
+function getCachedLayout(seed: string) {
+  const cached = layoutCache.get(seed);
 
-function getTempleLabel(eventType: string | null) {
-  switch ((eventType || '').toUpperCase()) {
-    case 'VIGIL':
-    case 'VIGIL_SPARK':
-      return 'VIGIL';
-    case 'CAST':
-      return 'CAST';
-    case 'ABSOLUTION':
-      return 'ABSOLUTION';
-    case 'ASH':
-      return 'LET IT GO';
-    case 'HEARTANDANGEL':
-    case 'MEDITATION':
-    case 'SILENCE':
-      return 'CALM';
-    case 'WHISPER':
-      return 'WHISPER';
-    case 'TRIBUTE':
-      return 'TRIBUTE';
-    default:
-      return eventType ? eventType.toUpperCase() : 'ACTIVITY';
+  if (cached) return cached;
+
+  const layout = generateHeartLayout(seed);
+
+  if (layoutCache.size >= LAYOUT_CACHE_LIMIT) {
+    const oldest = layoutCache.keys().next().value;
+
+    if (typeof oldest === 'string') layoutCache.delete(oldest);
   }
+
+  layoutCache.set(seed, layout);
+
+  return layout;
 }
 
 function normalizeWebsite(value: string | null) {
@@ -95,13 +100,9 @@ function normalizeWebsite(value: string | null) {
 }
 
 async function findProfile(identifier: string): Promise<Profile | null> {
-  const supabase = getServerSupabaseClient({
-    useServiceRole: true,
-  });
+  const supabase = getServerSupabaseClient({ useServiceRole: true });
 
   // `tg-<telegram_id>` is the reserved Telegram browser-profile namespace.
-  // The numeric id is the only owner key; the username on the row is display
-  // metadata maintained by the bot.
   const telegramMatch = /^tg-([1-9]\d{0,18})$/i.exec(identifier);
 
   if (telegramMatch) {
@@ -120,9 +121,7 @@ async function findProfile(identifier: string): Promise<Profile | null> {
     };
   }
 
-  const query = supabase
-    .from('users')
-    .select('id,username,name,website,role');
+  const query = supabase.from('users').select('id,username,name,website,role');
 
   const { data, error } = UUID_PATTERN.test(identifier)
     ? await query.eq('id', identifier).maybeSingle()
@@ -138,9 +137,7 @@ async function findProfile(identifier: string): Promise<Profile | null> {
 
 async function getAuthAvatar(userId: string) {
   try {
-    const supabase = getServerSupabaseClient({
-      useServiceRole: true,
-    });
+    const supabase = getServerSupabaseClient({ useServiceRole: true });
 
     const {
       data: { user },
@@ -151,11 +148,7 @@ async function getAuthAvatar(userId: string) {
 
     const metadata = user.user_metadata ?? {};
     const image =
-      metadata.avatar_url ||
-      metadata.picture ||
-      metadata.image ||
-      metadata.avatar ||
-      null;
+      metadata.avatar_url || metadata.picture || metadata.image || metadata.avatar || null;
 
     return typeof image === 'string' ? image : null;
   } catch (error) {
@@ -165,9 +158,7 @@ async function getAuthAvatar(userId: string) {
 }
 
 async function getFlowItems(userId: string): Promise<FlowItem[]> {
-  const supabase = getServerSupabaseClient({
-    useServiceRole: true,
-  });
+  const supabase = getServerSupabaseClient({ useServiceRole: true });
 
   const { data, error } = await supabase
     .from('items')
@@ -186,39 +177,40 @@ async function getFlowItems(userId: string): Promise<FlowItem[]> {
     .filter((item) => {
       const metadata = item.metadata;
 
-      if (!metadata || typeof metadata !== 'object') {
-        return false;
-      }
+      if (!metadata || typeof metadata !== 'object') return false;
 
       const flow = (metadata as Record<string, unknown>).flow;
 
-      if (!flow || typeof flow !== 'object') {
-        return false;
-      }
+      if (!flow || typeof flow !== 'object') return false;
 
-      return (
-        (flow as Record<string, unknown>).author_id === userId
-      );
+      return (flow as Record<string, unknown>).author_id === userId;
     })
     .slice(0, 5);
 }
 
 async function getTempleEvents(userId: string): Promise<TempleEvent[]> {
-  const supabase = getServerSupabaseClient({
-    useServiceRole: true,
-  });
+  const supabase = getServerSupabaseClient({ useServiceRole: true });
 
   const eventTypes = [
-    'VIGIL', 'vigil',
-    'VIGIL_SPARK', 'vigil_spark',
-    'ASH', 'ash',
-    'CAST', 'cast',
-    'TRIBUTE', 'tribute',
-    'ABSOLUTION', 'absolution',
+    'VIGIL',
+    'vigil',
+    'VIGIL_SPARK',
+    'vigil_spark',
+    'ASH',
+    'ash',
+    'CAST',
+    'cast',
+    'TRIBUTE',
+    'tribute',
+    'ABSOLUTION',
+    'absolution',
     'HEARTANDANGEL',
-    'MEDITATION', 'meditation',
-    'SILENCE', 'silence',
-    'WHISPER', 'whisper',
+    'MEDITATION',
+    'meditation',
+    'SILENCE',
+    'silence',
+    'WHISPER',
+    'whisper',
   ];
 
   const { data, error } = await supabase
@@ -248,9 +240,73 @@ async function getTempleEvents(userId: string): Promise<TempleEvent[]> {
   });
 }
 
-export async function generateMetadata({
-  params,
-}: PageProps): Promise<Metadata> {
+/**
+ * Resolves the viewer from the existing credentials only. A Supabase cookie
+ * session wins; a signed `temple_session` is the Telegram fallback. Anonymous
+ * visitors simply get a read-only profile.
+ */
+async function resolveViewer(): Promise<Viewer | null> {
+  try {
+    const supabase = await createClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+
+    if (user?.id) {
+      let role: string | null = null;
+
+      try {
+        const admin = getServerSupabaseClient({ useServiceRole: true });
+        const { data } = await admin.from('users').select('role').eq('id', user.id).maybeSingle();
+
+        role = typeof data?.role === 'string' ? data.role : null;
+      } catch {
+        role = null;
+      }
+
+      return { source: 'supabase', id: user.id, role };
+    }
+  } catch {
+    // Missing Supabase cookies are the normal anonymous path.
+  }
+
+  try {
+    const requestHeaders = await headers();
+    const request = new Request('http://localhost/you', {
+      headers: { cookie: requestHeaders.get('cookie') || '' },
+    });
+    const admin = getServerSupabaseClient({ useServiceRole: true });
+    const identity = await resolveTempleIdentity(request, admin);
+
+    if (identity?.source === 'telegram') {
+      return { source: 'telegram', id: identity.userId, role: null };
+    }
+  } catch {
+    // No signed Telegram session.
+  }
+
+  return null;
+}
+
+function ownerForProfile(profile: Profile): HeartOwner {
+  if (profile.source === 'telegram' && profile.telegramId) {
+    return { type: 'telegram', id: profile.telegramId, supabaseUserId: null };
+  }
+
+  return { type: 'supabase', id: profile.id, supabaseUserId: profile.id };
+}
+
+function viewerOwnsProfile(viewer: Viewer | null, profile: Profile): boolean {
+  if (!viewer) return false;
+
+  if (viewer.source === 'supabase') {
+    return profile.source === 'supabase' && viewer.id === profile.id;
+  }
+
+  return profile.source === 'telegram' && viewer.id === profile.telegramId;
+}
+
+export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { username } = await params;
   const decoded = decodeURIComponent(username || '').trim();
 
@@ -275,17 +331,13 @@ export async function generateMetadata({
     profile.source === 'telegram' && profile.telegramId
       ? `tg-${profile.telegramId}`
       : profile.username || decoded;
-  const canonical =
-    `https://www.merkurov.love/you/${encodeURIComponent(canonicalUsername)}`;
+  const canonical = `https://www.merkurov.love/you/${encodeURIComponent(canonicalUsername)}`;
 
   return sanitizeMetadata({
     title: `${name} | merkurov.love`,
     description: `${name} on merkurov.love.`,
     alternates: { canonical },
-    robots:
-      profile.source === 'telegram'
-        ? { index: false, follow: false }
-        : undefined,
+    robots: profile.source === 'telegram' ? { index: false, follow: false } : undefined,
     openGraph: {
       title: `${name} | merkurov.love`,
       description: `${name} on merkurov.love.`,
@@ -295,9 +347,7 @@ export async function generateMetadata({
   });
 }
 
-export default async function UserProfilePage({
-  params,
-}: PageProps) {
+export default async function UserProfilePage({ params, searchParams }: PageProps) {
   const { username } = await params;
   const decoded = decodeURIComponent(username || '').trim();
 
@@ -307,7 +357,20 @@ export default async function UserProfilePage({
 
   if (!profile) notFound();
 
+  const [viewer, requestHeaders, resolvedSearchParams] = await Promise.all([
+    resolveViewer(),
+    headers(),
+    (searchParams ?? Promise.resolve({})) as Promise<Record<string, string | string[] | undefined>>,
+  ]);
+
+  const requestedLanguage = Array.isArray(resolvedSearchParams?.lang)
+    ? resolvedSearchParams?.lang[0]
+    : resolvedSearchParams?.lang;
+  const language = resolveHeartLanguage(requestedLanguage, requestHeaders.get('accept-language'));
+  const copy = heartCopy(language);
   const isTelegramProfile = profile.source === 'telegram';
+  const isOwner = viewerOwnsProfile(viewer, profile);
+  const isAdmin = viewer?.role?.trim().toUpperCase() === 'ADMIN';
   let avatarUrl: string | null = null;
   let flowItems: FlowItem[] = [];
   let templeEvents: TempleEvent[] = [];
@@ -320,141 +383,83 @@ export default async function UserProfilePage({
     ]);
   }
 
+  const owner = ownerForProfile(profile);
+  const supabaseAdmin = getServerSupabaseClient({ useServiceRole: true });
+
+  // Lazy creation happens only for the authenticated owner's first visit. A
+  // public visitor or an ADMIN viewing someone else never creates a heart and
+  // never writes an award.
+  if (isOwner) {
+    await ensureHeart(supabaseAdmin, owner);
+  }
+
+  const [artwork, limitsResult] = await Promise.all([
+    loadHeartArtwork(supabaseAdmin, owner),
+    isOwner ? loadHeartLimits(supabaseAdmin, owner) : Promise.resolve(null),
+  ]);
+
+  let heartSvg: string | null = null;
+
+  if (artwork.summary.available) {
+    try {
+      const seed = deriveHeartSeed(owner.type, owner.id);
+      const layout = getCachedLayout(seed);
+      const summary = artwork.summary.summary;
+      const latestFragmentIndex =
+        artwork.latestFragmentIndex ??
+        (summary.fragments > 0
+          ? (heartFragmentFillOrder(layout)[summary.fragments - 1] ?? null)
+          : null);
+
+      heartSvg = renderHeartSvg(layout, {
+        fragments: summary.fragments,
+        filledIndices: artwork.filledIndices,
+        latestFragmentIndex,
+        ariaLabel: copy.heartAria(summary.fragments, summary.total),
+        includePatterns: true,
+        includeContour: true,
+      });
+    } catch (error) {
+      console.error(
+        '[public-profile] heart artwork generation failed:',
+        error instanceof Error ? error.message : 'unknown error'
+      );
+      heartSvg = null;
+    }
+  }
+
+  const sections = resolveProfileSections({
+    role: profile.role,
+    hasFlow: flowItems.length > 0,
+    hasTemple: isTelegramProfile || templeEvents.length > 0,
+    hasChronicle: templeEvents.length > 0,
+  });
+
   const displayName = profile.name || profile.username || decoded;
   const website = normalizeWebsite(profile.website);
-  const role = profile.role?.trim() || null;
+  const basePath = `/you/${encodeURIComponent(
+    isTelegramProfile && profile.telegramId
+      ? `tg-${profile.telegramId}`
+      : profile.username || decoded
+  )}`;
 
   return (
-    <div className="min-h-screen bg-[#FAF8F5] text-[#111111]">
-      <div className="mx-auto w-full max-w-3xl px-5 pb-24 pt-28 sm:px-8 sm:pt-32">
-        <Link
-          href="/heartandangel/world"
-          className="inline-flex font-mono text-[10px] uppercase tracking-[0.18em] text-stone-400 transition-colors hover:text-stone-900"
-        >
-          ← Back to World
-        </Link>
-
-        <header className="mt-12 sm:mt-16">
-          <div className="flex items-start gap-5 sm:gap-7">
-            {avatarUrl ? (
-              <div className="relative h-20 w-20 shrink-0 overflow-hidden rounded-full bg-stone-200 sm:h-24 sm:w-24">
-                <Image
-                  src={avatarUrl}
-                  alt=""
-                  fill
-                  sizes="96px"
-                  className="object-cover"
-                />
-              </div>
-            ) : (
-              <div
-                className="h-20 w-20 shrink-0 rounded-full bg-stone-200 sm:h-24 sm:w-24"
-                aria-hidden="true"
-              />
-            )}
-
-            <div className="min-w-0 pt-1">
-              <h1 className="font-serif text-3xl font-light leading-tight tracking-tight sm:text-4xl">
-                {displayName}
-              </h1>
-
-              {role && (
-                <div className="mt-2 font-mono text-[10px] uppercase tracking-[0.18em] text-stone-400">
-                  {role}
-                </div>
-              )}
-
-              {isTelegramProfile && (
-                <div className="mt-2 font-mono text-[10px] uppercase tracking-[0.18em] text-stone-400">
-                  Telegram profile
-                </div>
-              )}
-
-              {website && (
-                <a
-                  href={website}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="mt-2 block truncate font-mono text-[10px] uppercase tracking-[0.14em] text-stone-500 transition-colors hover:text-stone-900"
-                >
-                  {new URL(website).hostname.replace(/^www\./, '')}
-                </a>
-              )}
-            </div>
-          </div>
-
-          {profile.username && (
-            <div className="mt-5 font-mono text-[10px] uppercase tracking-[0.16em] text-stone-300">
-              @{profile.username}
-            </div>
-          )}
-        </header>
-
-        {flowItems.length > 0 && (
-          <section className="mt-16">
-            <h2 className="font-mono text-[10px] uppercase tracking-[0.2em] text-stone-400">
-              Flow
-            </h2>
-
-            <div className="mt-4">
-              {flowItems.map((item) => (
-                <Link
-                  key={item.id}
-                  href={item.slug ? `/flow/${item.slug}` : '/flow'}
-                  className="group grid grid-cols-[6.25rem_minmax(0,1fr)] gap-3 border-b border-stone-200/70 py-2.5 font-serif text-[16px] leading-6 text-stone-800 transition-colors hover:text-stone-400 sm:grid-cols-[7.5rem_minmax(0,1fr)]"
-                >
-                  <time
-                    dateTime={item.published_at || undefined}
-                    className="pt-0.5 font-mono text-[10px] uppercase tracking-[0.08em] text-stone-400"
-                  >
-                    {formatDate(item.published_at)}
-                  </time>
-
-                  <span className="min-w-0 truncate">
-                    {item.title || 'Untitled'}
-                  </span>
-                </Link>
-              ))}
-            </div>
-          </section>
-        )}
-
-        {templeEvents.length > 0 && (
-          <section className="mt-16">
-            <h2 className="font-mono text-[10px] uppercase tracking-[0.2em] text-stone-400">
-              Temple
-            </h2>
-
-            <div className="mt-4">
-              {templeEvents.map((event) => (
-                <div
-                  key={event.id}
-                  className="grid grid-cols-[6.25rem_minmax(0,1fr)] gap-3 border-b border-stone-200/50 py-2 sm:grid-cols-[7.5rem_minmax(0,1fr)]"
-                >
-                  <time
-                    dateTime={event.created_at || undefined}
-                    className="pt-0.5 font-mono text-[10px] uppercase tracking-[0.08em] text-stone-400"
-                  >
-                    {formatDate(event.created_at)}
-                  </time>
-
-                  <div className="min-w-0">
-                    <span className="font-mono text-[11px] uppercase tracking-[0.12em] text-stone-800">
-                      {getTempleLabel(event.event_type)}
-                    </span>
-
-                    {event.message && (
-                      <span className="ml-3 font-serif text-[16px] text-stone-500">
-                        {event.message}
-                      </span>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </section>
-        )}
-      </div>
-    </div>
+    <HeartProfile
+      displayName={displayName}
+      username={profile.username}
+      website={website}
+      role={profile.role}
+      avatarUrl={avatarUrl}
+      language={language}
+      basePath={basePath}
+      isOwner={isOwner}
+      isAdmin={isAdmin}
+      sections={sections}
+      heart={artwork}
+      heartSvg={heartSvg}
+      limits={limitsResult?.available ? limitsResult.limits : null}
+      flowItems={flowItems}
+      templeEvents={templeEvents}
+    />
   );
 }

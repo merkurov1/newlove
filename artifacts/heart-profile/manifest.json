@@ -1,0 +1,61 @@
+{
+  "generatedAt": "2026-11-30T14:27:39.571Z",
+  "manifest": [
+    {
+      "viewport": "desktop-1440x900",
+      "fragments": 0,
+      "filled": 0,
+      "aria": "Heart: 0 of 100 fragments",
+      "overflow": 0
+    },
+    {
+      "viewport": "desktop-1440x900",
+      "fragments": 3,
+      "filled": 3,
+      "aria": "Heart: 3 of 100 fragments",
+      "overflow": 0
+    },
+    {
+      "viewport": "desktop-1440x900",
+      "fragments": 38,
+      "filled": 38,
+      "aria": "Heart: 38 of 100 fragments",
+      "overflow": 0
+    },
+    {
+      "viewport": "desktop-1440x900",
+      "fragments": 100,
+      "filled": 100,
+      "aria": "Heart: 100 of 100 fragments",
+      "overflow": 0
+    },
+    {
+      "viewport": "telegram-390x844",
+      "fragments": 0,
+      "filled": 0,
+      "aria": "Heart: 0 of 100 fragments",
+      "overflow": 0
+    },
+    {
+      "viewport": "telegram-390x844",
+      "fragments": 3,
+      "filled": 3,
+      "aria": "Heart: 3 of 100 fragments",
+      "overflow": 0
+    },
+    {
+      "viewport": "telegram-390x844",
+      "fragments": 38,
+      "filled": 38,
+      "aria": "Heart: 38 of 100 fragments",
+      "overflow": 0
+    },
+    {
+      "viewport": "telegram-390x844",
+      "fragments": 100,
+      "filled": 100,
+      "aria": "Heart: 100 of 100 fragments",
+      "overflow": 0
+    }
+  ]
+}

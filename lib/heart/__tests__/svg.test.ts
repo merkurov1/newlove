@@ -50,6 +50,30 @@ describe('heart SVG renderer', () => {
     }
   });
 
+  it('keeps the stored count when no slot data is supplied', () => {
+    const svg = renderHeartSvg(layout, { fragments: 38, filledIndices: [] });
+
+    expect(count(svg, 'data-filled="true"')).toBe(38);
+    expect(svg).toContain('data-fragments="38"');
+  });
+
+  it('honours actual occupied cells and marks the latest highlight', () => {
+    const filledIndices = heartFragmentFillOrder(layout).slice(0, 38);
+    const latest = filledIndices[filledIndices.length - 1];
+    const svg = renderHeartSvg(layout, {
+      fragments: 38,
+      filledIndices,
+      latestFragmentIndex: latest,
+      includePatterns: false,
+    });
+
+    expect(count(svg, 'data-filled="true"')).toBe(38);
+    expect(count(svg, 'data-latest="true"')).toBe(1);
+    expect(svg).toContain(`data-latest="true"`);
+    expect(svg).toContain('heart-fragment-latest');
+    expect(svg).toContain(`data-fragments="38"`);
+  });
+
   it('renders 100 cells and 100 unique cell clip paths', () => {
     const svg = renderHeartSvg(layout, { fragments: 38 });
     const ids = Array.from(svg.matchAll(/<clipPath id="heart-cell-(\d+)"/g)).map((match) =>
