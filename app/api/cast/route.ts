@@ -2,6 +2,7 @@ import OpenAI from 'openai';
 import { createClient } from '@supabase/supabase-js';
 import { NextResponse } from 'next/server';
 import { createCastCaptureToken } from '@/lib/cast/captureToken';
+import { awardFragments, resolveHeartOwner } from '@/lib/heart/fragments.server';
 import { resolveTempleIdentity, type TempleIdentity } from '@/lib/temple/identity';
 import { publicTempleTraceMessage } from '@/lib/temple/publicTrace';
 import {
@@ -709,6 +710,29 @@ export async function POST(
         '[Cast] Temple trace insert error:',
         templeError
       );
+    }
+
+    // The Cast record and its public Temple trace are already committed. The
+    // fragment award is a server-only side effect with a stable event key
+    // (`cast:<record id>`), so a retry can only return the duplicate result.
+    // It must never repeat the paid AI call, change the Cast limits or fail a
+    // successful reading when the heart ledger is unavailable.
+    if (identity) {
+      try {
+        const owner = await resolveHeartOwner(supabase, identity);
+
+        await awardFragments(
+          supabase,
+          owner,
+          'CAST',
+          `cast:${record.id}`
+        );
+      } catch (error) {
+        console.warn(
+          '[Cast] Heart fragment award skipped:',
+          error instanceof Error ? error.message : error
+        );
+      }
     }
 
     // Server-derived completion analytics. The public ritual log remains the

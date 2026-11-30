@@ -6,6 +6,91 @@ const mockIdentity = jest.fn();
 const mockClaim = jest.fn();
 const mockStatus = jest.fn();
 const mockNotify = jest.fn();
+const mockRpc = jest.fn();
+
+type HeartState = {
+  events: Map<string, string>;
+  fragments: number;
+  lastCastAt: number | null;
+};
+
+let heartState: HeartState;
+
+const HEART_AWARD_RPC = 'award_heart_fragments';
+const CAST_COOLDOWN_MS = 7 * 24 * 60 * 60 * 1000;
+
+function resetHeartState() {
+  heartState = {
+    events: new Map<string, string>(),
+    fragments: 0,
+    lastCastAt: null,
+  };
+
+  mockRpc.mockImplementation(async (name: string, args: Record<string, unknown>) => {
+    if (name !== HEART_AWARD_RPC) {
+      throw new Error(`Unexpected RPC ${name}`);
+    }
+
+    const eventId = String(args.p_source_event_id);
+    const source = String(args.p_source);
+
+    if (heartState.events.has(eventId)) {
+      return {
+        data: {
+          ok: true,
+          duplicate: true,
+          awarded: false,
+          fragmentsAwarded: 0,
+          fragments: heartState.fragments,
+          total: 100,
+          heartId: 'heart-1',
+          eventId,
+          reason: 'duplicate',
+          completedAt: null,
+          dailyFragments: 0,
+          fragmentIndices: [],
+        },
+        error: null,
+      };
+    }
+
+    let awarded = source === 'CAST' ? 2 : 1;
+    let reason = 'awarded';
+    const now = Date.now();
+
+    if (
+      source === 'CAST' &&
+      heartState.lastCastAt !== null &&
+      heartState.lastCastAt > now - CAST_COOLDOWN_MS
+    ) {
+      awarded = 0;
+      reason = 'cast_cooldown';
+    } else if (source === 'CAST') {
+      heartState.lastCastAt = now;
+    }
+
+    if (awarded > 0) heartState.fragments += awarded;
+    heartState.events.set(eventId, source);
+
+    return {
+      data: {
+        ok: true,
+        duplicate: false,
+        awarded: awarded > 0,
+        fragmentsAwarded: awarded,
+        fragments: heartState.fragments,
+        total: 100,
+        heartId: 'heart-1',
+        eventId,
+        reason,
+        completedAt: null,
+        dailyFragments: awarded,
+        fragmentIndices: awarded > 0 ? [0] : [],
+      },
+      error: null,
+    };
+  });
+}
 
 jest.mock('@/lib/vigil/identity', () => ({
   resolveVigilIdentity: (...args: unknown[]) => mockIdentity(...args),
@@ -22,19 +107,38 @@ jest.mock('@/lib/vigil/channelNotification', () => ({
 
 jest.mock('@supabase/supabase-js', () => ({
   createClient: jest.fn(() => ({
+    rpc: (...args: unknown[]) => mockRpc(...args),
     from: (table: string) => {
-      if (table !== 'vigil_hearts') throw new Error(`Unexpected table ${table}`);
-
-      return {
-        select: () => ({
-          eq: () => ({
-            maybeSingle: async () => ({
-              data: { id: 1, owner_name: 'Anna', last_lit_at: '2026-11-04T12:00:00.000Z' },
-              error: null,
+      if (table === 'vigil_hearts') {
+        return {
+          select: () => ({
+            eq: () => ({
+              maybeSingle: async () => ({
+                data: { id: 1, owner_name: 'Anna', last_lit_at: '2026-11-04T12:00:00.000Z' },
+                error: null,
+              }),
             }),
           }),
-        }),
-      };
+        };
+      }
+
+      if (table === 'temple_identity_links') {
+        return {
+          select: () => ({
+            eq: () => ({
+              is: () => ({
+                maybeSingle: async () => ({ data: null, error: null }),
+              }),
+            }),
+          }),
+        };
+      }
+
+      if (table === 'temple_analytics_sessions' || table === 'temple_analytics_events') {
+        return { upsert: async () => ({ error: null }) };
+      }
+
+      throw new Error(`Unexpected table ${table}`);
     },
   })),
 }));
@@ -59,8 +163,13 @@ function makeRequest(body: Record<string, unknown> = { id: 1 }) {
   });
 }
 
+function rpcCalls() {
+  return mockRpc.mock.calls as Array<[string, Record<string, unknown>]>;
+}
+
 beforeEach(() => {
   jest.clearAllMocks();
+  resetHeartState();
   mockIdentity.mockResolvedValue(identity);
   mockClaim.mockResolvedValue({
     allowed: true,
@@ -83,6 +192,7 @@ describe('/api/vigil/claim', () => {
     expect(response.status).toBe(401);
     expect(mockClaim).not.toHaveBeenCalled();
     expect(mockNotify).not.toHaveBeenCalled();
+    expect(mockRpc).not.toHaveBeenCalled();
   });
 
   it('returns 429 with the server-calculated remaining time', async () => {
@@ -104,6 +214,7 @@ describe('/api/vigil/claim', () => {
       remainingLabel: '23h',
     });
     expect(mockNotify).not.toHaveBeenCalled();
+    expect(mockRpc).not.toHaveBeenCalled();
   });
 
   it('returns the verified identity result and never trusts a client name', async () => {
@@ -126,6 +237,17 @@ describe('/api/vigil/claim', () => {
       sparkAt: '2026-11-04T12:00:00.000Z',
     });
     expect(mockNotify).toHaveBeenCalledTimes(1);
+
+    expect(rpcCalls()).toHaveLength(1);
+    expect(rpcCalls()[0][0]).toBe(HEART_AWARD_RPC);
+    expect(rpcCalls()[0][1]).toMatchObject({
+      p_owner_type: 'telegram',
+      p_owner_id: '100200300',
+      p_supabase_user_id: null,
+      p_source: 'VIGIL_SPARK',
+      p_source_event_id: `vigil:${identity.key}:2026-11-04T12:00:00.000Z`,
+    });
+    expect(heartState.fragments).toBe(1);
   });
 
   it('keeps the Vigil successful when the channel announcement fails', async () => {
@@ -137,6 +259,19 @@ describe('/api/vigil/claim', () => {
     expect(response.status).toBe(200);
     expect(payload.ok).toBe(true);
     expect(mockNotify).toHaveBeenCalledTimes(1);
+    expect(mockRpc).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the successful spark when the heart award is unavailable', async () => {
+    mockRpc.mockRejectedValueOnce(new Error('heart ledger unavailable'));
+
+    const response = await POST(makeRequest());
+    const payload = (await response.json()) as Record<string, unknown>;
+
+    expect(response.status).toBe(200);
+    expect(payload.ok).toBe(true);
+    expect(mockRpc).toHaveBeenCalledTimes(1);
+    expect(heartState.fragments).toBe(0);
   });
 
   it('sends no channel announcement when the claim fails before committing', async () => {
@@ -146,6 +281,7 @@ describe('/api/vigil/claim', () => {
 
     expect(response.status).toBe(503);
     expect(mockNotify).not.toHaveBeenCalled();
+    expect(mockRpc).not.toHaveBeenCalled();
   });
 
   it('sends no second channel announcement for a duplicate request', async () => {
@@ -163,6 +299,22 @@ describe('/api/vigil/claim', () => {
     expect((await POST(makeRequest())).status).toBe(200);
     expect((await POST(makeRequest())).status).toBe(429);
     expect(mockNotify).toHaveBeenCalledTimes(1);
+    expect(mockRpc).toHaveBeenCalledTimes(1);
+  });
+
+  it('never awards the same accepted spark twice', async () => {
+    mockClaim.mockResolvedValue({
+      allowed: true,
+      lastSparkAt: '2026-11-04T12:00:00.000Z',
+    });
+
+    expect((await POST(makeRequest())).status).toBe(200);
+    expect((await POST(makeRequest())).status).toBe(200);
+
+    expect(mockRpc).toHaveBeenCalledTimes(2);
+    expect(rpcCalls()[0][1].p_source_event_id).toBe(rpcCalls()[1][1].p_source_event_id);
+    expect(heartState.events.size).toBe(1);
+    expect(heartState.fragments).toBe(1);
   });
 
   it('passes explicit public-name consent to the claim writer', async () => {
@@ -201,6 +353,15 @@ describe('/api/vigil/claim', () => {
       null,
       false
     );
+
+    expect(rpcCalls()).toHaveLength(1);
+    expect(rpcCalls()[0][1]).toMatchObject({
+      p_owner_type: 'supabase',
+      p_owner_id: supabaseIdentity.userId,
+      p_supabase_user_id: supabaseIdentity.userId,
+      p_source: 'VIGIL_SPARK',
+      p_source_event_id: `vigil:${supabaseIdentity.key}:2026-11-04T12:00:00.000Z`,
+    });
   });
 
   it('always claims the one canonical heart even when a client sends another id', async () => {
@@ -228,6 +389,7 @@ describe('/api/vigil/claim', () => {
       ).status
     ).toBe(400);
     expect(mockClaim).not.toHaveBeenCalled();
+    expect(mockRpc).not.toHaveBeenCalled();
   });
 
   it('reports anonymous status without requiring a spark', async () => {

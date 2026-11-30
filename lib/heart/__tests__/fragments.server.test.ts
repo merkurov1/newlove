@@ -220,6 +220,30 @@ describe('awardFragments server helper', () => {
     });
   });
 
+  it('logs only an opaque event reference, never the identity namespace', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const fake = createAdmin(async () => {
+      throw new Error('ledger unavailable');
+    });
+
+    try {
+      await awardFragments(
+        fake.client as any,
+        OWNER,
+        'VIGIL_SPARK',
+        'vigil:tg:100200300:2026-11-04T12:00:00.000Z',
+        { secret: SECRET }
+      );
+
+      const logged = JSON.stringify(warn.mock.calls);
+
+      expect(logged).toContain('eventKeyHash');
+      expect(logged).not.toContain('100200300');
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it('never lets a Cast result exceed 100 or expose extra fields', async () => {
     const fake = createAdmin(async () =>
       rpcPayload({
