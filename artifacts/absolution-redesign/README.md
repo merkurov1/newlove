@@ -15,12 +15,12 @@ the existing public Supabase media bucket.
   has no nested dialog, overlay or duplicate header.
 - The certificate is a night-vellum charter inside the night shell: smoked
   midnight ground, ivory and gold charter typography, a register line with the
-  issue date and ID, an asymmetric body with a gold margin rule, and the
-  original `IMG_0947.png` heart seal pressed large at the foot. The seal is the
-  authenticating artwork, not a small `Heart1.png` icon. The seal reveal is
-  preserved.
-- The screenshots in this directory record the earlier warm-paper shell pass;
-  the certificate's current composition is the night charter described here.
+  issue date and ID, an asymmetric body with a gold margin rule, the original
+  `Heart1.png` crest in a shallow gold niche, and the original `IMG_0947.png`
+  heart seal pressed at the foot. Both source artworks are preserved byte for
+  byte; neither is redrawn or replaced. The seal reveal is preserved.
+- The screenshots in this directory were regenerated against the current
+  night-charter composition (the earlier warm-paper pass is retired).
 - Confess, processing, receipt, stamp reveal, save-busy and save-error states
   are all rendered inside the same shell.
 
@@ -81,9 +81,12 @@ Additional state evidence:
   scroll position.
 - `/absolution` still renders the same `AbsolutionClient` as a standalone page
   with its own Sanctuary-tone top bar.
-- The exported PNG includes the original `IMG_0947.png` seal at 2× scale on
-  the night-vellum ground. Certificate values wrap instead of clipping under
-  html2canvas.
+- The exported PNG includes the original `Heart1.png` crest and the original
+  `IMG_0947.png` seal at 2× scale on the night-vellum ground. Certificate
+  values wrap instead of clipping under html2canvas.
+- The seal keeps a definite stage width and escapes the global mobile
+  `* { max-width: 100% }` rule, so it stays legible at 320px instead of
+  collapsing to zero.
 - The public trace remains completion-only and `Anonymous`; name, burden and
   confession stay local.
 

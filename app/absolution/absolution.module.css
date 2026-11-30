@@ -633,8 +633,52 @@
 }
 
 .certificateHead {
-  padding: clamp(0.9rem, 3.8vw, 1.25rem) 0 0;
+  padding: clamp(0.85rem, 3.6vw, 1.15rem) 0 0;
   text-align: center;
+}
+
+/*
+ * The source Heart1 artwork is the charter's crest, set in a shallow gold
+ * niche rather than a glow. It stays small and legible so the document reads
+ * as issued under the same heart that marks the chapel.
+ */
+.certificateCrest {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: clamp(2.7rem, 11vw, 3.15rem);
+  height: clamp(3.05rem, 12.5vw, 3.55rem);
+  margin: 0 auto 0.6rem;
+  border: 1px solid var(--charter-line-strong);
+  border-radius: 999px 999px 0.18rem 0.18rem;
+  background: radial-gradient(
+    circle at 50% 42%,
+    var(--charter-glow) 0%,
+    transparent 70%
+  );
+}
+
+.certificateCrest::after {
+  position: absolute;
+  right: 16%;
+  bottom: -0.26rem;
+  left: 16%;
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    var(--charter-line-strong),
+    transparent
+  );
+  content: '';
+}
+
+.certificateHeart {
+  width: clamp(1.35rem, 5.6vw, 1.6rem);
+  height: auto;
+  object-fit: contain;
+  filter: saturate(1.03) brightness(1.02);
 }
 
 .charterKicker {
@@ -854,7 +898,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: clamp(7.4rem, 36%, 8.9rem);
+  width: clamp(7.4rem, 36vw, 8.9rem);
   aspect-ratio: 1;
   background: radial-gradient(
     circle,
@@ -867,7 +911,10 @@
   position: absolute;
   top: 50%;
   left: 50%;
-  width: 15rem;
+  width: 145%;
+  /* Escape the global mobile `* { max-width: 100% }` rule; the stamp is
+     deliberately wider than its stage so it reads as a pressed seal. */
+  max-width: none;
   opacity: 0;
   transform: translate(-50%, -50%) rotate(-6deg) scale(1.12);
   transform-origin: center;
@@ -1034,7 +1081,7 @@
   }
 
   .seal {
-    width: 13rem;
+    width: 150%;
   }
 
   .controls {

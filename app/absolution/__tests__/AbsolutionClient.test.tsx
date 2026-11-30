@@ -181,9 +181,15 @@ describe('Absolution ceremony and trace status', () => {
     );
     expect(stampImage).toHaveAttribute('width', '480');
     expect(stampImage).toHaveAttribute('height', '640');
-    expect(
-      certificate.querySelector('[data-testid="absolution-certificate-heart"]')
-    ).not.toBeInTheDocument();
+    const heart = screen.getByTestId('absolution-certificate-heart');
+
+    expect(certificate).toContainElement(heart);
+    expect(heart).toHaveAttribute(
+      'src',
+      expect.stringContaining('Heart1.png')
+    );
+    expect(heart).toHaveAttribute('width', '96');
+    expect(heart).toHaveAttribute('height', '96');
     expect(stamp).toHaveAttribute('data-visible', 'true');
 
     fireEvent.click(

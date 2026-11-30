@@ -432,6 +432,18 @@ export default function AbsolutionClient({
                 </div>
 
                 <header className={styles.certificateHead}>
+                  <div className={styles.certificateCrest}>
+                    <Image
+                      data-testid="absolution-certificate-heart"
+                      src={HEART_IMAGE}
+                      alt={t.heartAlt}
+                      width={96}
+                      height={96}
+                      crossOrigin="anonymous"
+                      className={styles.certificateHeart}
+                    />
+                  </div>
+
                   <p className={styles.charterKicker} aria-hidden="true">
                     Indulgentia
                   </p>
