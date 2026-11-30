@@ -8,6 +8,7 @@ import {
 } from '@/lib/vigil/claim';
 import { VIGIL_CANONICAL_HEART_ID } from '@/lib/vigil/heart';
 import { resolveVigilIdentity } from '@/lib/vigil/identity';
+import { awardFragments, resolveHeartOwner } from '@/lib/heart/fragments.server';
 import {
   appendTempleAnalyticsCookies,
   recordTempleAnalyticsEvent,
@@ -163,6 +164,26 @@ export async function POST(req: Request) {
             'Cache-Control': 'no-store',
           },
         }
+      );
+    }
+
+    // Heart fragments are a server-only side effect of the committed spark.
+    // The event key is stable for this accepted spark, so an award retry can
+    // only return the duplicate result and never create a second fragment.
+    // A missing migration or award error must not change the spark response.
+    try {
+      const owner = await resolveHeartOwner(supabaseAdmin, identity);
+
+      await awardFragments(
+        supabaseAdmin,
+        owner,
+        'VIGIL_SPARK',
+        `vigil:${identity.key}:${result.lastSparkAt}`
+      );
+    } catch (error) {
+      console.warn(
+        'Vigil heart fragment award skipped:',
+        error instanceof Error ? error.message : error
       );
     }
 

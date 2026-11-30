@@ -1,4 +1,4 @@
-import { createHmac } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 import { assertServerOnly } from '@/lib/serverOnly';
@@ -329,6 +329,15 @@ function unavailableReason(message: string): AwardFragmentsReason {
 }
 
 /**
+ * Opaque log reference for a server event id. Event ids include the verified
+ * identity namespace (for example `vigil:tg:<id>:<timestamp>`), so logs must
+ * never contain a prefix of the raw value.
+ */
+function eventLogReference(eventId: string): string {
+  return createHash('sha256').update(eventId).digest('hex').slice(0, 12);
+}
+
+/**
  * Transactional, idempotent fragment award.
  *
  * The database RPC owns the row lock, unique event id, 24h fragment budget,
@@ -403,7 +412,7 @@ export async function awardFragments(
       console.warn('[heart] fragment award skipped:', {
         reason,
         source,
-        eventKey: eventId.slice(0, 24),
+        eventKeyHash: eventLogReference(eventId),
       });
 
       return emptyAwardResult(reason, eventId);
@@ -413,7 +422,7 @@ export async function awardFragments(
   } catch (error) {
     console.warn('[heart] fragment award failed:', {
       source,
-      eventKey: eventId.slice(0, 24),
+      eventKeyHash: eventLogReference(eventId),
       error: error instanceof Error ? error.message : 'unknown error',
     });
 

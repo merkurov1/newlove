@@ -65,6 +65,32 @@ objects are not replaced.
   the deterministic layout adjacency.
 - Anonymous owners and anonymous events are rejected.
 
+## 4.1. Ritual integration
+
+Only the two existing trusted server completions call `awardFragments`:
+
+| Ritual | Successful handler      | Source         | Event id                               |
+| ------ | ----------------------- | -------------- | -------------------------------------- |
+| Vigil  | `POST /api/vigil/claim` | `VIGIL_SPARK`  | `vigil:${identity.key}:${lastSparkAt}` |
+| Cast   | `POST /api/cast`        | `CAST`         | `cast:${record.id}`                    |
+
+- The caller resolves the verified `TempleIdentity` first and maps it through
+  `resolveHeartOwner`, so Telegram and Supabase owners keep their own
+  namespace (and an explicit `temple_identity_links` pair keeps its canonical
+  `link` owner). Guest/anonymous completions never reach the award RPC.
+- Vigil awards after `claimVigilSpark` returns `allowed: true`; the 24h spark
+  cooldown is unchanged and a second request is rejected before any award.
+- Cast awards after the `casts` row and its `temple_log` trace are committed.
+  The trace is written before the award, so a missing heart migration or award
+  error cannot remove the public Cast event from the chronicle.
+- Both event ids are server-derived and unique, making a repeated award call a
+  `duplicate` result. Neither handler retries the ritual or the paid AI call
+  when the heart ledger is unavailable.
+- The award call is best-effort and never changes the existing response shape,
+  Cast limits, AI guardrails, `temple_log` rows or `/temple` heart mechanics.
+- Award failures log only the source and a hashed event reference; the raw
+  event id (which contains the identity namespace) never reaches logs.
+
 ## 5. Seed
 
 `deriveHeartSeed(ownerType, ownerId, secret)` returns the first 8 bytes of
