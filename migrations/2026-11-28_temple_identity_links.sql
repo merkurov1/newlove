@@ -1,3 +1,9 @@
+-- Production version: 20261226000000 (applied 2026-11-30, after 20261225000000).
+-- This migration was absent from the production history and was applied out of
+-- numeric order. The replacement of record_vigil_spark_count() below matches
+-- the current production function plus the cooldown-carry marker; no newer
+-- definition exists in the repository.
+
 -- Explicit Telegram <-> Supabase identity links.
 --
 -- Additive only. No existing identity, claim, heart or log row is merged,
