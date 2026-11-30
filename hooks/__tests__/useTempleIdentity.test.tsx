@@ -57,6 +57,7 @@ beforeEach(() => {
   fetchMock.mockReset();
   global.fetch = fetchMock as unknown as typeof fetch;
   window.sessionStorage.clear();
+  document.cookie = 'temple_browser_entry=; Max-Age=0; Path=/';
   __resetTelegramEnvironmentForTests();
   clearTelegram();
 });
@@ -66,6 +67,7 @@ afterEach(() => {
   __resetTelegramEnvironmentForTests();
   clearTelegram();
   window.sessionStorage.clear();
+  document.cookie = 'temple_browser_entry=; Max-Age=0; Path=/';
   jest.restoreAllMocks();
 });
 
@@ -360,6 +362,26 @@ describe('useTempleIdentity', () => {
     expect(result.current.displayName).toBe('');
     expect(result.current.source).toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('restores the signed browser-entry session outside the Telegram shell', async () => {
+    setTelegram('', 'unknown');
+    document.cookie = 'temple_browser_entry=1; Path=/';
+    fetchMock.mockResolvedValue(
+      jsonResponse({ displayName: 'Boris', source: 'telegram' })
+    );
+
+    const { result } = renderHook(() => useTempleIdentity());
+
+    await waitFor(() => {
+      expect(result.current.status).toBe('verified');
+    });
+
+    expect(result.current.displayName).toBe('Boris');
+    expect(result.current.source).toBe('telegram');
+    expect(result.current.isTelegram).toBe(false);
+    expect(meCalls()).toHaveLength(1);
+    expect(authCalls()).toHaveLength(0);
   });
 
   it('keeps the verified Supabase identity unchanged', async () => {

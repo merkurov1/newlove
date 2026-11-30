@@ -2,6 +2,7 @@
 
 import { createClient } from '@/lib/supabase/server';
 import { getCurrentUser } from '@/lib/serverAuth';
+import { isReservedUsername, normalizeSiteUsername } from '@/lib/profile/username';
 import { revalidatePath } from 'next/cache';
 
 export async function updateProfile(prevState: any, formData: FormData) {
@@ -10,7 +11,7 @@ export async function updateProfile(prevState: any, formData: FormData) {
     return { status: 'error', message: 'You are not authorized.' };
   }
 
-  const username = String(formData.get('username') || '').toLowerCase().trim();
+  const username = normalizeSiteUsername(formData.get('username'));
   const name = String(formData.get('name') || '').trim();
   const bio = String(formData.get('bio') || '').trim();
   const website = String(formData.get('website') || '').trim();
@@ -18,6 +19,7 @@ export async function updateProfile(prevState: any, formData: FormData) {
   if (!username || !name) return { status: 'error', message: 'Username and display name are required.' };
   if (!/^[a-z0-9_.]+$/.test(username)) return { status: 'error', message: 'Username may contain lowercase letters, numbers, underscores and dots.' };
   if (username.length < 3 || username.length > 32) return { status: 'error', message: 'Username must be between 3 and 32 characters.' };
+  if (isReservedUsername(username)) return { status: 'error', message: 'Usernames starting with tg- are reserved for Telegram profiles.' };
   if (name.length > 120 || bio.length > 1000 || website.length > 240) return { status: 'error', message: 'One or more fields are too long.' };
   if (website && !/^https?:\/\//i.test(website)) return { status: 'error', message: 'Website must start with http:// or https://.' };
 

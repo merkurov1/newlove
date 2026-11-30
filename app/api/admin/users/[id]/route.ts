@@ -2,6 +2,7 @@ import { isAuthenticationError } from '@/lib/auth/errors';
 import { NextRequest, NextResponse } from 'next/server';
 
 import { getCurrentUser, getServerSupabaseClient, requireAdminFromRequest } from '@/lib/serverAuth';
+import { isReservedUsername, normalizeSiteUsername } from '@/lib/profile/username';
 
 export const dynamic = 'force-dynamic';
 
@@ -51,6 +52,16 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
 
   if ('role' in updates) {
     updates.role = String(updates.role).toUpperCase() === 'ADMIN' ? 'ADMIN' : 'USER';
+  }
+
+  if ('username' in updates) {
+    const username = normalizeSiteUsername(updates.username);
+
+    if (!/^[a-z0-9_.]{3,32}$/.test(username) || isReservedUsername(username)) {
+      return NextResponse.json({ error: 'Invalid or reserved username' }, { status: 400 });
+    }
+
+    updates.username = username;
   }
 
   if (Object.keys(updates).length === 0) {
