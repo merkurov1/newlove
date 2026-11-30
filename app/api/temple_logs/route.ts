@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { getServerSupabaseClient } from '@/lib/serverAuth'
 import { checkRateLimit, getClientIp } from '@/lib/rateLimit'
 import {
+  TEMPLE_FEED_QUERY_TIMEOUT_MS,
   invalidateTempleFeedCache,
   resolveTempleFeed,
 } from '@/lib/temple/feed.server'
@@ -23,6 +24,12 @@ import {
 import { templeAnalyticsActionKey } from '@/lib/temple/analytics'
 
 export const runtime = 'nodejs'
+export const maxDuration = 30
+
+// After a failed read, fail fast for a few seconds instead of making every
+// visitor wait for the same database timeout. The next window retries once.
+const FEED_FAILURE_BACKOFF_MS = 5_000
+let feedFailureUntil = 0
 
 // VIGIL, VIGIL_SPARK, CAST and TRIBUTE are deliberately absent: only their
 // trusted server routes may write them (after identity/cooldown, a verified
@@ -52,19 +59,39 @@ function feedHeaders(cache: string, cacheable = true) {
     // cache collapses repeated Sanctuary renders onto one server read without
     // letting an intermediary keep a permanent copy.
     'Cache-Control': cacheable
-      ? 'public, s-maxage=30, stale-while-revalidate=60'
+      ? 'public, s-maxage=60, stale-while-revalidate=120'
       : 'no-store',
     'X-Temple-Feed-Cache': cache,
   }
 }
 
 export async function GET() {
+  if (Date.now() < feedFailureUntil) {
+    return NextResponse.json(
+      {
+        ok: false,
+        data: [],
+        stats: null,
+        meta: null,
+        error: 'Temple feed temporarily unavailable',
+      },
+      { status: 503, headers: feedHeaders('error', false) }
+    )
+  }
+
   try {
     const result = await resolveTempleFeed({
-      getClient: () => getServerSupabaseClient({ useServiceRole: true }),
+      getClient: () =>
+        getServerSupabaseClient({
+          useServiceRole: true,
+          requestTimeoutMs: TEMPLE_FEED_QUERY_TIMEOUT_MS,
+          retry: false,
+        }),
     })
 
     if (!result.payload) {
+      feedFailureUntil = Date.now() + FEED_FAILURE_BACKOFF_MS
+
       return NextResponse.json(
         {
           ok: false,
@@ -77,11 +104,14 @@ export async function GET() {
       )
     }
 
+    feedFailureUntil = 0
+
     return NextResponse.json(result.payload, {
       status: 200,
       headers: feedHeaders(result.cache),
     })
   } catch (e) {
+    feedFailureUntil = Date.now() + FEED_FAILURE_BACKOFF_MS
     console.error('API GET /api/temple_logs unexpected', e)
     return NextResponse.json(
       {

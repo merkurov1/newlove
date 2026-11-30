@@ -23,9 +23,11 @@ type QueryClient = Pick<SupabaseClient, 'from'>;
 /**
  * The public Sanctuary must render even when Supabase is slow or unreachable.
  * The client retries and keeps its last known good snapshot; the server must
- * not hold the page open for the platform timeout.
+ * not hold the page open for the platform timeout. The route runs on demand,
+ * so it can wait a little longer than a page render while still aborting a
+ * request that would otherwise pin a database session.
  */
-export const TEMPLE_FEED_QUERY_TIMEOUT_MS = 5_000;
+export const TEMPLE_FEED_QUERY_TIMEOUT_MS = 15_000;
 
 export type TempleFeedQueryClient = QueryClient;
 

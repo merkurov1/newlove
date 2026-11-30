@@ -47,7 +47,7 @@ describe('GET /api/vigil/state', () => {
 
     expect(response.status).toBe(200);
     expect(response.headers.get('Cache-Control')).toBe(
-      'public, s-maxage=15, stale-while-revalidate=30'
+      'public, s-maxage=30, stale-while-revalidate=60'
     );
     expect(payload).toEqual(state);
     expect(Object.keys(payload).sort()).toEqual(

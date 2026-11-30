@@ -7,17 +7,27 @@ import { withTimeout } from '@/lib/withTimeout';
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
-// The Temple polls this public aggregate every 30s per visitor. A short shared
-// cache keeps a slow Supabase project from receiving one multi-scan query per
-// visitor while preserving a live-enough flame/supporter count.
-const STATE_CACHE_TTL_MS = process.env.NODE_ENV === 'test' ? 0 : 15_000;
-const STATE_QUERY_TIMEOUT_MS = 5_000;
-const SUCCESS_CACHE_CONTROL = 'public, s-maxage=15, stale-while-revalidate=30';
+// The Temple polls this public aggregate every 30s per visitor. A shared cache
+// keeps a slow Supabase project from receiving one multi-scan query per visitor
+// while preserving a live-enough flame/supporter count.
+const STATE_CACHE_TTL_MS = process.env.NODE_ENV === 'test' ? 0 : 30_000;
+const STATE_STALE_TTL_MS = 5 * 60_000;
+const STATE_FAILURE_BACKOFF_MS = process.env.NODE_ENV === 'test' ? 0 : 5_000;
+const STATE_QUERY_TIMEOUT_MS = Number(
+  process.env.VIGIL_STATE_TIMEOUT_MS || 15_000
+);
+const SUCCESS_CACHE_CONTROL = 'public, s-maxage=30, stale-while-revalidate=60';
+const STALE_CACHE_CONTROL = 'public, s-maxage=5, stale-while-revalidate=30';
 const ERROR_CACHE_CONTROL = 'no-store';
 
 type VigilPublicState = Awaited<ReturnType<typeof getVigilPublicState>>;
 
-let stateCache: { state: VigilPublicState; expiresAt: number } | null = null;
+let stateCache: {
+  state: VigilPublicState;
+  freshUntil: number;
+  staleUntil: number;
+} | null = null;
+let failureUntil = 0;
 
 function serverClient() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -27,6 +37,18 @@ function serverClient() {
 
   return createClient(url, key, {
     auth: { persistSession: false },
+    // Abort the transport, not only the route promise. Otherwise a timed-out
+    // request keeps a database session open and deepens an outage.
+    db: { timeout: STATE_QUERY_TIMEOUT_MS, retry: false },
+  });
+}
+
+function cachedResponse(state: VigilPublicState, stale: boolean) {
+  return NextResponse.json(state, {
+    headers: {
+      'Cache-Control': stale ? STALE_CACHE_CONTROL : SUCCESS_CACHE_CONTROL,
+      ...(stale ? { 'X-Vigil-Stale': '1' } : {}),
+    },
   });
 }
 
@@ -57,34 +79,54 @@ export async function GET(req: Request) {
   }
 
   const nowMs = Date.now();
-  if (stateCache && stateCache.expiresAt > nowMs) {
-    return NextResponse.json(stateCache.state, {
-      headers: { 'Cache-Control': SUCCESS_CACHE_CONTROL },
-    });
+
+  if (stateCache && stateCache.freshUntil > nowMs) {
+    return cachedResponse(stateCache.state, false);
+  }
+
+  // A recent failure means the database is still saturated. Fail fast instead
+  // of making every visitor wait for the same timeout.
+  if (failureUntil > nowMs) {
+    if (stateCache && stateCache.staleUntil > nowMs) {
+      return cachedResponse(stateCache.state, true);
+    }
+
+    return NextResponse.json(
+      { error: 'Vigil state unavailable' },
+      { status: 503, headers: { 'Cache-Control': ERROR_CACHE_CONTROL } }
+    );
   }
 
   try {
     const state = await withTimeout(
       getVigilPublicState(supabaseAdmin),
-      STATE_QUERY_TIMEOUT_MS,
+      STATE_QUERY_TIMEOUT_MS + 1_000,
       'Vigil state query'
     );
 
     if (STATE_CACHE_TTL_MS > 0) {
+      const storedAt = Date.now();
       stateCache = {
         state,
-        expiresAt: Date.now() + STATE_CACHE_TTL_MS,
+        freshUntil: storedAt + STATE_CACHE_TTL_MS,
+        staleUntil: storedAt + STATE_STALE_TTL_MS,
       };
     }
 
-    return NextResponse.json(state, {
-      headers: { 'Cache-Control': SUCCESS_CACHE_CONTROL },
-    });
+    failureUntil = 0;
+
+    return cachedResponse(state, false);
   } catch (error) {
+    failureUntil = Date.now() + STATE_FAILURE_BACKOFF_MS;
+
     console.error(
       'Vigil state error:',
       error instanceof Error ? error.message : error
     );
+
+    if (stateCache && stateCache.staleUntil > Date.now()) {
+      return cachedResponse(stateCache.state, true);
+    }
 
     return NextResponse.json(
       { error: 'Vigil state unavailable' },
