@@ -22,3 +22,5 @@ export * from './svg';
 export { buildHeartSummary, heartStateForFragments } from './state';
 export type { HeartState, HeartSummary, HeartSummaryResult } from './state';
 export * from './awards';
+export * from './limits';
+export * from './profileSections';

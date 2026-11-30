@@ -13,6 +13,13 @@ import { createSeededRandom } from './prng';
 export type HeartSvgOptions = {
   /** 0..100. Values are clamped; the server aggregate remains authoritative. */
   fragments?: number;
+  /**
+   * Actual server-side occupied cells. When omitted the renderer falls back to
+   * the deterministic aesthetic fill order so storybook/demo states stay stable.
+   */
+  filledIndices?: readonly number[];
+  /** Last awarded cell; receives a `data-latest` marker and the highlight class. */
+  latestFragmentIndex?: number | null;
   title?: string;
   ariaLabel?: string;
   className?: string;
@@ -75,11 +82,33 @@ function defaultAriaLabel(fragments: number): string {
  * Render the complete standalone heart SVG. The output uses only inline SVG
  * primitives: no canvas, no external assets and no scripts.
  */
+function normalizeFilledIndices(value: readonly number[] | undefined): Set<number> | null {
+  // An empty array means "no slot data supplied", not "force an empty heart":
+  // the summary count remains authoritative and the renderer falls back to the
+  // deterministic fill order.
+  if (!Array.isArray(value) || value.length === 0) return null;
+
+  return new Set(
+    value
+      .map((index) => Number(index))
+      .filter((index) => Number.isInteger(index) && index >= 0 && index < HEART_FRAGMENT_TOTAL)
+  );
+}
+
+function normalizeLatestIndex(value: number | null | undefined): number | null {
+  if (typeof value !== 'number' || !Number.isInteger(value)) return null;
+
+  return value >= 0 && value < HEART_FRAGMENT_TOTAL ? value : null;
+}
+
 export function renderHeartSvg(layout: HeartLayout, options: HeartSvgOptions = {}): string {
-  const fragments = clampHeartFragments(options.fragments ?? 0);
+  const occupied = normalizeFilledIndices(options.filledIndices);
+  const explicitFragments = clampHeartFragments(options.fragments ?? 0);
+  const fillOrder = heartFragmentFillOrder(layout);
+  const fragments = occupied ? Math.min(HEART_FRAGMENT_TOTAL, occupied.size) : explicitFragments;
   const complete = fragments >= HEART_FRAGMENT_TOTAL;
-  const order = heartFragmentFillOrder(layout);
-  const filled = new Set(order.slice(0, fragments));
+  const filled = occupied ?? new Set(fillOrder.slice(0, fragments));
+  const latestFragmentIndex = normalizeLatestIndex(options.latestFragmentIndex);
   const includePatterns = options.includePatterns ?? true;
   const includeContour = options.includeContour ?? true;
   const ariaLabel = options.ariaLabel ?? defaultAriaLabel(fragments);
@@ -96,7 +125,9 @@ export function renderHeartSvg(layout: HeartLayout, options: HeartSvgOptions = {
   const cellMarkup = layout.cells
     .map((cell) => {
       const isFilled = filled.has(cell.index);
+      const isLatest = isFilled && latestFragmentIndex === cell.index;
       const style = heartFragmentStyle(isFilled, complete);
+      const highlight = isLatest ? ' class="heart-fragment-latest" data-latest="true"' : '';
       const basePath = `<path d="${escapeAttribute(cellPathData(cell))}" fill="${style.fill}" fill-opacity="${formatNumber(style.fillOpacity)}" stroke="${style.stroke}" stroke-width="${formatNumber(style.strokeWidth)}" stroke-opacity="${formatNumber(style.strokeOpacity)}" />`;
       const patternMarkup = includePatterns
         ? renderHeartPattern(
@@ -105,7 +136,7 @@ export function renderHeartSvg(layout: HeartLayout, options: HeartSvgOptions = {
           )
         : '';
 
-      return `<g data-cell-index="${cell.index}" data-fragment-index="${cell.index}" data-filled="${isFilled ? 'true' : 'false'}" data-cell-area="${formatNumber(cell.area)}"><title>Fragment ${cell.index + 1}${isFilled ? ', filled' : ''}</title>${basePath}${patternMarkup}</g>`;
+      return `<g data-cell-index="${cell.index}" data-fragment-index="${cell.index}" data-filled="${isFilled ? 'true' : 'false'}" data-cell-area="${formatNumber(cell.area)}"${highlight}><title>Fragment ${cell.index + 1}${isFilled ? ', filled' : ''}${isLatest ? ', latest' : ''}</title>${basePath}${patternMarkup}</g>`;
     })
     .join('');
 

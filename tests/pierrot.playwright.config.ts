@@ -20,6 +20,7 @@ export default defineConfig({
     'cast-redesign.spec.ts',
     'temple-sanctuary.spec.ts',
     'temple-fullscreen.spec.ts',
+    'heart-profile.spec.ts',
     'telegram-navigation.spec.ts',
     'flow-telegram-reader.spec.ts',
     'flow-telegram-launch.spec.ts',
@@ -42,6 +43,9 @@ export default defineConfig({
   outputDir,
   use: {
     headless: true,
+    launchOptions: process.env.CHROME_PATH
+      ? { executablePath: process.env.CHROME_PATH }
+      : undefined,
     viewport: { width: 1280, height: 720 },
     actionTimeout: 10_000,
     baseURL: appUrl,

@@ -68,7 +68,9 @@
     "media:audit": "node scripts/media-audit/problems.mjs",
     "media:repair:consistency": "node scripts/media-audit/repair-media-consistency.mjs --dry-run",
     "audit:pierrot-intelligence": "node scripts/audit/pierrot-intelligence-audit.mjs",
-    "ai:routing-report": "node scripts/ai/provider-routing-report.mjs"
+    "ai:routing-report": "node scripts/ai/provider-routing-report.mjs",
+    "demo:heart": "tsx scripts/demo-heart.ts",
+    "evidence:heart": "node scripts/capture-heart-evidence.mjs"
   },
   "dependencies": {
     "@atproto/api": "^0.17.7",
@@ -169,6 +171,7 @@
     "lint-staged": "^16.2.6",
     "postcss-nesting": "^13.0.2",
     "prettier": "^3.6.2",
+    "tsx": "^4.23.15",
     "typescript": "5.9.3"
   }
 }
