@@ -19,16 +19,27 @@ type ServerClientOptions = {
   retry?: boolean;
 };
 
+function defaultRequestTimeoutMs(): number {
+  const configured = Number(process.env.SUPABASE_REQUEST_TIMEOUT_MS);
+  if (Number.isFinite(configured) && configured > 0) return configured;
+
+  // A production build must never hold a static page open for the platform
+  // deadline. Runtime requests get a longer ceiling; build-time reads abort
+  // quickly and the page renders its documented empty/partial state.
+  return process.env.NEXT_PHASE === 'phase-production-build' ? 8_000 : 30_000;
+}
+
 function dbOptions(options: ServerClientOptions) {
   const db: { timeout?: number; retry?: boolean } = {};
 
-  if (options.requestTimeoutMs && options.requestTimeoutMs > 0) {
-    db.timeout = options.requestTimeoutMs;
-  }
+  db.timeout =
+    options.requestTimeoutMs && options.requestTimeoutMs > 0
+      ? options.requestTimeoutMs
+      : defaultRequestTimeoutMs();
 
   if (options.retry !== undefined) db.retry = options.retry;
 
-  return Object.keys(db).length > 0 ? { db } : {};
+  return { db };
 }
 
 export async function createClient(options: ServerClientOptions = {}) {

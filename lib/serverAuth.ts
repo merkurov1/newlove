@@ -74,11 +74,17 @@ export function getServerSupabaseClient(
     );
   }
 
-  const dbOptions: { timeout?: number; retry?: boolean } = {};
-
-  if (options.requestTimeoutMs && options.requestTimeoutMs > 0) {
-    dbOptions.timeout = options.requestTimeoutMs;
-  }
+  const configuredTimeout = Number(process.env.SUPABASE_REQUEST_TIMEOUT_MS);
+  const fallbackTimeout =
+    process.env.NEXT_PHASE === 'phase-production-build' ? 8_000 : 30_000;
+  const dbOptions: { timeout: number; retry?: boolean } = {
+    timeout:
+      options.requestTimeoutMs && options.requestTimeoutMs > 0
+        ? options.requestTimeoutMs
+        : Number.isFinite(configuredTimeout) && configuredTimeout > 0
+          ? configuredTimeout
+          : fallbackTimeout,
+  };
 
   if (options.retry !== undefined) {
     dbOptions.retry = options.retry;
@@ -90,7 +96,7 @@ export function getServerSupabaseClient(
       persistSession: false,
       detectSessionInUrl: false,
     },
-    ...(Object.keys(dbOptions).length > 0 ? { db: dbOptions } : {}),
+    db: dbOptions,
   });
 }
 
