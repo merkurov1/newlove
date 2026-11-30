@@ -7,6 +7,7 @@ import { sanitizeMetadata } from '@/lib/metadataSanitize';
 import { getServerSupabaseClient } from '@/lib/serverAuth';
 import { normalizeTempleEventType } from '@/lib/temple/feed';
 import { redactPublicTempleTrace } from '@/lib/temple/publicTrace';
+import { readTelegramBrowserProfile } from '@/lib/tg/browserEntry.server';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,6 +21,8 @@ type Profile = {
   name: string | null;
   website: string | null;
   role: string | null;
+  source: 'supabase' | 'telegram';
+  telegramId?: string;
 };
 
 type FlowItem = {
@@ -96,6 +99,27 @@ async function findProfile(identifier: string): Promise<Profile | null> {
     useServiceRole: true,
   });
 
+  // `tg-<telegram_id>` is the reserved Telegram browser-profile namespace.
+  // The numeric id is the only owner key; the username on the row is display
+  // metadata maintained by the bot.
+  const telegramMatch = /^tg-([1-9]\d{0,18})$/i.exec(identifier);
+
+  if (telegramMatch) {
+    const telegram = await readTelegramBrowserProfile(supabase, telegramMatch[1]);
+
+    if (!telegram) return null;
+
+    return {
+      id: `tg:${telegram.telegramId}`,
+      username: telegram.username,
+      name: telegram.displayName,
+      website: null,
+      role: null,
+      source: 'telegram',
+      telegramId: telegram.telegramId,
+    };
+  }
+
   const query = supabase
     .from('users')
     .select('id,username,name,website,role');
@@ -109,7 +133,7 @@ async function findProfile(identifier: string): Promise<Profile | null> {
     return null;
   }
 
-  return data as Profile | null;
+  return data ? ({ ...(data as Omit<Profile, 'source'>), source: 'supabase' } as Profile) : null;
 }
 
 async function getAuthAvatar(userId: string) {
@@ -247,7 +271,10 @@ export async function generateMetadata({
   }
 
   const name = profile.name || profile.username || decoded;
-  const canonicalUsername = profile.username || decoded;
+  const canonicalUsername =
+    profile.source === 'telegram' && profile.telegramId
+      ? `tg-${profile.telegramId}`
+      : profile.username || decoded;
   const canonical =
     `https://www.merkurov.love/you/${encodeURIComponent(canonicalUsername)}`;
 
@@ -255,6 +282,10 @@ export async function generateMetadata({
     title: `${name} | merkurov.love`,
     description: `${name} on merkurov.love.`,
     alternates: { canonical },
+    robots:
+      profile.source === 'telegram'
+        ? { index: false, follow: false }
+        : undefined,
     openGraph: {
       title: `${name} | merkurov.love`,
       description: `${name} on merkurov.love.`,
@@ -276,11 +307,18 @@ export default async function UserProfilePage({
 
   if (!profile) notFound();
 
-  const [avatarUrl, flowItems, templeEvents] = await Promise.all([
-    getAuthAvatar(profile.id),
-    getFlowItems(profile.id),
-    getTempleEvents(profile.id),
-  ]);
+  const isTelegramProfile = profile.source === 'telegram';
+  let avatarUrl: string | null = null;
+  let flowItems: FlowItem[] = [];
+  let templeEvents: TempleEvent[] = [];
+
+  if (!isTelegramProfile) {
+    [avatarUrl, flowItems, templeEvents] = await Promise.all([
+      getAuthAvatar(profile.id),
+      getFlowItems(profile.id),
+      getTempleEvents(profile.id),
+    ]);
+  }
 
   const displayName = profile.name || profile.username || decoded;
   const website = normalizeWebsite(profile.website);
@@ -323,6 +361,12 @@ export default async function UserProfilePage({
               {role && (
                 <div className="mt-2 font-mono text-[10px] uppercase tracking-[0.18em] text-stone-400">
                   {role}
+                </div>
+              )}
+
+              {isTelegramProfile && (
+                <div className="mt-2 font-mono text-[10px] uppercase tracking-[0.18em] text-stone-400">
+                  Telegram profile
                 </div>
               )}
 

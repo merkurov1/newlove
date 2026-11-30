@@ -2,6 +2,7 @@ import { createClient } from '@supabase/supabase-js'
 import { NextResponse } from 'next/server'
 import { checkRateLimit, getClientIp } from '@/lib/rateLimit'
 import { signSession } from '@/lib/session'
+import { buildTempleSessionCookie } from '@/lib/sessionCookie'
 import { verifyTelegramInitData } from '@/lib/telegram/initData'
 
 export const dynamic = 'force-dynamic'
@@ -76,9 +77,9 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Server misconfiguration' }, { status: 500 })
     }
 
-    const maxAge = 60 * 60 * 24 * 30
-    const isProd = process.env.NODE_ENV === 'production'
-    const cookie = `temple_session=${token}; Path=/; Max-Age=${maxAge}; SameSite=None; HttpOnly${isProd ? '; Secure' : ''}`
+    // Mini App initData and Telegram browser entry deliberately share this
+    // exact cookie contract. Do not replace it with a new session format.
+    const cookie = buildTempleSessionCookie(token)
 
     return NextResponse.json(
       { success: true, userId: id, displayName, token },

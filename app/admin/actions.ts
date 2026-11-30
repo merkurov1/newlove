@@ -26,6 +26,7 @@ import {
 import { registerNewsletterSubscriber } from '@/lib/newsletter/signup';
 import { recordSubscriptionEvent } from '@/lib/newsletter/subscriptionEvents';
 import { fetchNewsletterRecipients } from '@/lib/newsletter/recipients';
+import { isReservedUsername, normalizeSiteUsername } from '@/lib/profile/username';
 
 // Local helper to produce tag slugs for revalidation paths
 const slugifyTag = (s: string) =>
@@ -425,7 +426,7 @@ export async function updateProfile(prevState: any, formData: any) {
     return { status: 'error', message: 'Вы не авторизованы.' };
   }
 
-  const username = formData.get('username')?.toString().toLowerCase().trim();
+  const username = normalizeSiteUsername(formData.get('username'));
   const name = formData.get('name')?.toString().trim();
   if (!username || !name) {
     return { status: 'error', message: 'Имя и username обязательны.' };
@@ -434,6 +435,12 @@ export async function updateProfile(prevState: any, formData: any) {
     return {
       status: 'error',
       message: 'Username может содержать только строчные буквы, цифры, _ и .',
+    };
+  }
+  if (isReservedUsername(username)) {
+    return {
+      status: 'error',
+      message: 'Префикс tg- зарезервирован для Telegram-профилей.',
     };
   }
 

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '@/components/AuthContext';
+import { TEMPLE_BROWSER_ENTRY_COOKIE } from '@/lib/sessionCookie';
 import { readTelegramInitData, useTelegramEnvironment } from '@/lib/telegram/detection';
 
 const IDENTITY_CACHE_KEY = 'temple_telegram_identity_v1';
@@ -81,6 +82,23 @@ const TELEGRAM_FAILED_MESSAGE =
 // failed exchange when it returns, but not more than once per interval so a
 // genuinely invalid initData cannot hammer the auth endpoint.
 const IDENTITY_RETRY_MIN_INTERVAL_MS = 15_000;
+
+/**
+ * A normal browser has no Telegram shell and no initData. The non-HttpOnly
+ * hint is set only after `/api/tg/session` succeeds, so ordinary visitors do
+ * not trigger an unnecessary `/api/temple/me` request.
+ */
+function hasBrowserEntryHint(): boolean {
+  if (typeof document === 'undefined') return false;
+
+  try {
+    return new RegExp(
+      `(?:^|;\\s*)${TEMPLE_BROWSER_ENTRY_COOKIE}=1(?:;|$)`
+    ).test(document.cookie);
+  } catch {
+    return false;
+  }
+}
 
 function telegramPayload(payload: unknown): TelegramIdentityPayload | null {
   return payload && typeof payload === 'object' ? (payload as TelegramIdentityPayload) : null;
@@ -295,7 +313,7 @@ export function useTempleIdentity(): TempleIdentity {
       return exchangeInitData(initData, force);
     }
 
-    if (!isTelegram) return false;
+    if (!isTelegram && !hasBrowserEntryHint()) return false;
 
     // No launch data: only a still-valid HttpOnly cookie can restore identity.
     return restoreSession(true);
@@ -322,6 +340,16 @@ export function useTempleIdentity(): TempleIdentity {
     }
 
     if (!environment.isTelegram) {
+      // A Telegram browser entry has no Mini App shell but does have the same
+      // signed HttpOnly cookie. Restore it once instead of clearing it as an
+      // anonymous browser visit.
+      if (hasBrowserEntryHint()) {
+        if (!restoreAttemptedRef.current) {
+          void restoreSession();
+        }
+        return;
+      }
+
       verifiedInitDataRef.current = null;
       failedInitDataRef.current = null;
       telegramNameRef.current = null;
@@ -403,14 +431,12 @@ export function useTempleIdentity(): TempleIdentity {
 
   if (authLoading) {
     status = 'detecting';
-  } else if (supabaseName) {
+  } else if (supabaseName || telegramName) {
     status = 'verified';
   } else if (environment.status === 'detecting') {
     status = 'detecting';
   } else if (!environment.isTelegram) {
     status = 'anonymous';
-  } else if (telegramName) {
-    status = 'verified';
   } else if (error) {
     status = 'telegram-unverified';
   } else if (isResolving) {
