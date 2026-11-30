@@ -55,6 +55,14 @@ export const TELEGRAM_STAGE_2_TABLES = [
 
 export const TELEGRAM_TABLES = [...TELEGRAM_STAGE_1_TABLES, ...TELEGRAM_STAGE_2_TABLES];
 
+/**
+ * Minimal webhook idempotency table (see
+ * migrations/2026-11-29_pierrot_telegram_update_leases.sql). It is reported
+ * separately so a missing lease table is never confused with editorial tables.
+ */
+export const TELEGRAM_UPDATE_LEASE_TABLES = ['telegram_update_leases'];
+export const TELEGRAM_UPDATE_LEASE_INDEXES = ['telegram_update_leases_state_expiry_idx'];
+
 export const TELEGRAM_CONSTRAINTS = [
   'telegram_channels_identity_present',
   'telegram_channels_chat_id_unique',
@@ -265,14 +273,14 @@ async function main() {
        join pg_namespace n on n.oid = c.relnamespace
        where n.nspname = 'public' and c.relkind in ('r', 'p')
          and c.relname = any($1::text[])`,
-      [TELEGRAM_TABLES]
+      [[...TELEGRAM_TABLES, ...TELEGRAM_UPDATE_LEASE_TABLES]]
     );
 
     const { rows: indexRows } = await client.query(
       `select indexname
        from pg_indexes
        where schemaname = 'public' and indexname = any($1::text[])`,
-      [TELEGRAM_INDEXES]
+      [[...TELEGRAM_INDEXES, ...TELEGRAM_UPDATE_LEASE_INDEXES]]
     );
 
     const { rows: constraintRows } = await client.query(
@@ -296,7 +304,7 @@ async function main() {
          and table_name = any($1::text[])
          and grantee in ('anon', 'authenticated', 'service_role')
        order by table_name, grantee, privilege_type`,
-      [TELEGRAM_TABLES]
+      [[...TELEGRAM_TABLES, ...TELEGRAM_UPDATE_LEASE_TABLES]]
     );
 
     const tables = new Map(tableRows.map((row) => [row.table_name, row]));
@@ -324,6 +332,28 @@ async function main() {
       serviceRoleGrants: grantRows.filter((row) => row.grantee === 'service_role'),
     };
 
+    const telegramUpdateLease = {
+      missingTables: missingFrom(
+        TELEGRAM_UPDATE_LEASE_TABLES,
+        new Set(tables.keys())
+      ),
+      tables: TELEGRAM_UPDATE_LEASE_TABLES.map((name) => {
+        const row = tables.get(name);
+        return { name, exists: Boolean(row), rls_enabled: row ? row.rls_enabled : null };
+      }),
+      missingIndexes: missingFrom(TELEGRAM_UPDATE_LEASE_INDEXES, indexes),
+      unexpectedClientGrants: grantRows.filter(
+        (row) =>
+          row.grantee !== 'service_role' &&
+          TELEGRAM_UPDATE_LEASE_TABLES.includes(row.table_name)
+      ),
+      serviceRoleGrants: grantRows.filter(
+        (row) =>
+          row.grantee === 'service_role' &&
+          TELEGRAM_UPDATE_LEASE_TABLES.includes(row.table_name)
+      ),
+    };
+
     const duplicateProductionNames = production
       .map((row) => normalize(row.name))
       .filter((name, index, all) => all.indexOf(name) !== index);
@@ -339,6 +369,11 @@ async function main() {
       missingTelegramIndexes: telegram.missingIndexes.length > 0,
       missingTelegramConstraints: telegram.missingConstraints.length > 0,
       unexpectedTelegramClientGrants: telegram.unexpectedClientGrants.length > 0,
+      missingTelegramUpdateLease:
+        telegramUpdateLease.missingTables.length > 0 ||
+        telegramUpdateLease.missingIndexes.length > 0,
+      unexpectedTelegramUpdateLeaseClientGrants:
+        telegramUpdateLease.unexpectedClientGrants.length > 0,
       missingIdentityConstraints: identityConstraints.some((item) => !item.exists),
       unvalidatedIdentityConstraints: identityConstraints.some(
         (item) => item.exists && !item.convalidated
@@ -375,6 +410,7 @@ async function main() {
       unexpectedOrderingIssues,
       identityConstraints,
       telegram,
+      telegramUpdateLease,
       drift,
     };
 

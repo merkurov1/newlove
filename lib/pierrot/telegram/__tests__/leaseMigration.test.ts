@@ -43,6 +43,7 @@ describe('minimal Telegram lease migration', () => {
     expect(leaseSql).toContain(
       'grant all on table public.telegram_update_leases to service_role'
     );
+    expect(leaseSql).toContain("notify pgrst, 'reload schema'");
     expect(leaseSql.toLowerCase()).not.toContain('create policy');
 
     // A later, broader multiuser migration exists, but it is explicitly a

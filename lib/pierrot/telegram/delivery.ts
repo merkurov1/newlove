@@ -22,6 +22,8 @@ export type TelegramDeliveryInput = {
   /** Disable Rich Messages for a specific delivery (compatibility test). */
   allowRich?: boolean;
   fetchImpl?: typeof fetch;
+  /** Opaque request id; never a user, chat or message id. */
+  correlationId?: string | null;
 };
 
 export type TelegramDeliveryResult = {
@@ -141,6 +143,7 @@ export async function deliverTelegramReply(
           replyToMessageId: input.replyToMessageId ?? null,
           replyMarkup: input.replyMarkup ?? undefined,
           fetchImpl: input.fetchImpl,
+          correlationId: input.correlationId,
         });
         deliveredChunks += 1;
       }

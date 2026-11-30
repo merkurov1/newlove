@@ -73,8 +73,15 @@ describe('Telegram rich delivery fallback', () => {
         text: 'Answer',
         rich: { version: 1, blocks: [{ type: 'text', markdown: 'Answer' }] },
         fetchImpl,
+        correlationId: 'tg_net_test',
       })
-    ).rejects.toThrow('Telegram API is unreachable');
+    ).rejects.toMatchObject({
+      info: {
+        method: 'sendRichMessage',
+        correlationId: 'tg_net_test',
+        ambiguous: true,
+      },
+    });
     expect(sendMessage).not.toHaveBeenCalled();
   });
 

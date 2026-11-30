@@ -299,7 +299,8 @@ async function sendPierrotResponse(
   ctx: Context,
   data: PierrotResponse,
   question?: string,
-  context?: TelegramAssistantContext | null
+  context?: TelegramAssistantContext | null,
+  correlationId?: string
 ) {
   const buttons = buildTelegramButtons(data, siteUrl);
   const keyboard = new InlineKeyboard();
@@ -325,6 +326,7 @@ async function sendPierrotResponse(
       // Owner answers often include Brain/Media sources. Rich rendering is
       // allowed, but any rejection falls back to the established HTML path.
       allowRich: true,
+      correlationId,
     });
   } catch (error) {
     console.error(
@@ -385,7 +387,7 @@ async function handleText(
     return;
   }
 
-  await sendPierrotResponse(ctx, data, question, context);
+  await sendPierrotResponse(ctx, data, question, context, correlationId);
 }
 function welcomeKeyboard() {
   return new InlineKeyboard()
@@ -916,6 +918,7 @@ async function handlePublicAssistantText(
           : null,
       replyToMessageId: context.isGroup ? messageId ?? null : null,
       messageThreadId: context.threadId,
+      correlationId,
     });
 
     logAssistantRequest({

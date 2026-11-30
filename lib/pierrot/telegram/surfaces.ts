@@ -15,6 +15,7 @@ import {
   answerInlineQuery,
   TelegramApiError,
   isRichContentRejected,
+  telegramApiDiagnostic,
 } from './botApi';
 import {
   inlineCacheKey,
@@ -66,9 +67,11 @@ function logSurface(input: {
   outcome: 'success' | 'failure';
   durationMs: number;
   errorCode?: string | null;
+  telegram?: ReturnType<typeof telegramApiDiagnostic> | null;
 }): void {
   // Structured, content-free diagnostics. Never log the query, answer, sender
-  // id or chat id.
+  // id, chat id or inline query id. A Telegram diagnostic adds only the method
+  // name, numeric error code, sanitized API description and correlation id.
   console.info(
     `[Pierrot TG surface] ${JSON.stringify({
       correlationId: input.correlationId,
@@ -77,8 +80,13 @@ function logSurface(input: {
       outcome: input.outcome,
       durationMs: input.durationMs,
       errorCode: input.errorCode || null,
+      telegram: input.telegram || null,
     })}`
   );
+}
+
+function telegramDiagnosticFor(error: unknown): ReturnType<typeof telegramApiDiagnostic> | null {
+  return error instanceof TelegramApiError ? telegramApiDiagnostic(error) : null;
 }
 
 function inlineCorrelationId(inlineQueryId: string): string {
@@ -113,6 +121,7 @@ export async function handleInlineQueryUpdate(
         isPersonal: answer.is_personal,
         button: answer.button as unknown as Record<string, unknown> | undefined,
         fetchImpl: input.fetchImpl,
+        correlationId,
       });
     } catch (error) {
       if (isRichContentRejected(error)) {
@@ -126,6 +135,7 @@ export async function handleInlineQueryUpdate(
           isPersonal: fallback.is_personal,
           button: fallback.button as unknown as Record<string, unknown> | undefined,
           fetchImpl: input.fetchImpl,
+          correlationId,
         });
         return;
       }
@@ -259,6 +269,7 @@ export async function handleInlineQueryUpdate(
         outcome: 'failure',
         durationMs: Date.now() - startedAt,
         errorCode: safeErrorCode(error),
+        telegram: telegramDiagnosticFor(error),
       });
       await send(buildInlineAnswer({ query: normalized, reply: '', error: true }));
       return { handled: true, kind: 'inline', outcome: 'failed', correlationId };
@@ -300,6 +311,7 @@ export async function handleInlineQueryUpdate(
       outcome: 'failure',
       durationMs: Date.now() - startedAt,
       errorCode: safeErrorCode(error),
+      telegram: telegramDiagnosticFor(error),
     });
     return { handled: true, kind: 'inline', outcome: 'failed', correlationId };
   }
@@ -349,6 +361,7 @@ export async function handleGuestMessageUpdate(
         guestQueryId: guest.guestQueryId,
         result: article,
         fetchImpl: input.fetchImpl,
+        correlationId,
       });
       return true;
     } catch (error) {
@@ -466,6 +479,7 @@ export async function handleGuestMessageUpdate(
         outcome: 'failure',
         durationMs: Date.now() - startedAt,
         errorCode: safeErrorCode(error),
+        telegram: telegramDiagnosticFor(error),
       });
       await answer(
         guestArticle({
@@ -505,6 +519,7 @@ export async function handleGuestMessageUpdate(
       outcome: 'failure',
       durationMs: Date.now() - startedAt,
       errorCode: safeErrorCode(error),
+      telegram: telegramDiagnosticFor(error),
     });
     return { handled: true, kind: 'guest', outcome: 'failed', correlationId };
   }

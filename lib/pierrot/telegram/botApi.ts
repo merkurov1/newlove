@@ -13,11 +13,18 @@ import { isTelegramDeliveryMethod, markTelegramDelivery } from './requestContext
  */
 
 export type TelegramApiErrorInfo = {
+  /** Telegram Bot API method name. Never includes the token or URL. */
+  method: string;
   errorCode: number | null;
   description: string;
   retryAfter: number | null;
   /** True when no HTTP response was received, so delivery is unknown. */
   ambiguous: boolean;
+  /**
+   * Opaque request correlation id (already hashed by the caller). It identifies
+   * the log line, not a user, chat or inline query.
+   */
+  correlationId: string | null;
 };
 
 export class TelegramApiError extends Error {
@@ -30,6 +37,47 @@ export class TelegramApiError extends Error {
   }
 }
 
+/** Keeps only characters that are safe to put in a structured log field. */
+export function safeCorrelationId(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return /^[A-Za-z0-9_.:-]{1,80}$/.test(trimmed) ? trimmed : null;
+}
+
+/**
+ * Content-free diagnostic for one failed Telegram call. It contains the method,
+ * error code, sanitized description, retry hint and correlation id. It never
+ * contains the token, request body, message text or a user/chat identifier.
+ */
+export function telegramApiDiagnostic(error: unknown): {
+  method: string;
+  errorCode: number | null;
+  description: string;
+  retryAfter: number | null;
+  ambiguous: boolean;
+  correlationId: string | null;
+} {
+  if (error instanceof TelegramApiError) {
+    return {
+      method: error.info.method,
+      errorCode: error.info.errorCode,
+      description: error.info.description,
+      retryAfter: error.info.retryAfter,
+      ambiguous: error.info.ambiguous,
+      correlationId: error.info.correlationId,
+    };
+  }
+
+  return {
+    method: 'unknown',
+    errorCode: null,
+    description: 'Telegram API request failed',
+    retryAfter: null,
+    ambiguous: false,
+    correlationId: null,
+  };
+}
+
 function botToken(): string | null {
   const token = (process.env.PIERROT_BOT_TOKEN || '').trim();
   return token || null;
@@ -37,21 +85,34 @@ function botToken(): string | null {
 
 function safeDescription(value: unknown): string {
   const text = typeof value === 'string' ? value : 'Telegram API request failed';
-  return text.replace(/bot\d+:[A-Za-z0-9_-]+/g, 'bot<redacted>').slice(0, 300);
+  return text
+    .replace(/bot\d+:[A-Za-z0-9_-]+/g, 'bot<redacted>')
+    .replace(/[\u0000-\u001f\u007f]/g, ' ')
+    .slice(0, 300);
 }
+
+type TelegramCallOptions = {
+  timeoutMs?: number;
+  fetchImpl?: typeof fetch;
+  /** Opaque, already-hashed request id. Never a user, chat or query id. */
+  correlationId?: string | null;
+};
 
 export async function callTelegramApi<T = unknown>(
   method: string,
   payload: Record<string, unknown>,
-  options: { timeoutMs?: number; fetchImpl?: typeof fetch } = {}
+  options: TelegramCallOptions = {}
 ): Promise<T> {
+  const correlationId = safeCorrelationId(options.correlationId);
   const token = botToken();
   if (!token) {
     throw new TelegramApiError({
+      method,
       errorCode: null,
       description: 'Bot token is not configured.',
       retryAfter: null,
       ambiguous: false,
+      correlationId,
     });
   }
 
@@ -72,10 +133,12 @@ export async function callTelegramApi<T = unknown>(
   } catch {
     clearTimeout(timer);
     throw new TelegramApiError({
+      method,
       errorCode: null,
       description: 'Telegram API is unreachable.',
       retryAfter: null,
       ambiguous: true,
+      correlationId,
     });
   }
 
@@ -92,11 +155,13 @@ export async function callTelegramApi<T = unknown>(
 
   if (!response.ok || data?.ok !== true) {
     throw new TelegramApiError({
+      method,
       errorCode: typeof data?.error_code === 'number' ? data.error_code : response.status || null,
       description: safeDescription(data?.description),
       retryAfter:
         typeof data?.parameters?.retry_after === 'number' ? data.parameters.retry_after : null,
       ambiguous: false,
+      correlationId,
     });
   }
 
@@ -114,6 +179,7 @@ export async function answerGuestQuery(input: {
   result: Record<string, unknown>;
   timeoutMs?: number;
   fetchImpl?: typeof fetch;
+  correlationId?: string | null;
 }): Promise<void> {
   if (!input.guestQueryId) throw new Error('Missing guest_query_id.');
   await callTelegramApi(
@@ -122,7 +188,11 @@ export async function answerGuestQuery(input: {
       guest_query_id: input.guestQueryId,
       result: input.result,
     },
-    { timeoutMs: input.timeoutMs, fetchImpl: input.fetchImpl }
+    {
+      timeoutMs: input.timeoutMs,
+      fetchImpl: input.fetchImpl,
+      correlationId: input.correlationId,
+    }
   );
 }
 
@@ -134,6 +204,7 @@ export async function answerInlineQuery(input: {
   button?: Record<string, unknown>;
   timeoutMs?: number;
   fetchImpl?: typeof fetch;
+  correlationId?: string | null;
 }): Promise<void> {
   if (!input.inlineQueryId) throw new Error('Missing inline_query_id.');
   await callTelegramApi(
@@ -145,7 +216,11 @@ export async function answerInlineQuery(input: {
       is_personal: Boolean(input.isPersonal),
       ...(input.button ? { button: input.button } : {}),
     },
-    { timeoutMs: input.timeoutMs ?? 10_000, fetchImpl: input.fetchImpl }
+    {
+      timeoutMs: input.timeoutMs ?? 10_000,
+      fetchImpl: input.fetchImpl,
+      correlationId: input.correlationId,
+    }
   );
 }
 
@@ -157,6 +232,7 @@ export type SendRichMessageInput = {
   replyMarkup?: Record<string, unknown>;
   timeoutMs?: number;
   fetchImpl?: typeof fetch;
+  correlationId?: string | null;
 };
 
 export async function sendRichMessage(input: SendRichMessageInput): Promise<void> {
@@ -176,7 +252,11 @@ export async function sendRichMessage(input: SendRichMessageInput): Promise<void
         : {}),
       ...(input.replyMarkup ? { reply_markup: input.replyMarkup } : {}),
     },
-    { timeoutMs: input.timeoutMs ?? 20_000, fetchImpl: input.fetchImpl }
+    {
+      timeoutMs: input.timeoutMs ?? 20_000,
+      fetchImpl: input.fetchImpl,
+      correlationId: input.correlationId,
+    }
   );
 }
 

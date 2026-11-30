@@ -19,6 +19,13 @@ It creates only `telegram_update_leases`, enables RLS, revokes access from
 `public`/`anon`/`authenticated` and grants it to `service_role`. No policy is
 created, so the table is deny-by-default outside the service role.
 
+The migration ends with `notify pgrst, 'reload schema'`. `PGRST205` means
+PostgREST has no entry for the relation in its schema cache; after the
+migration commits, the notification makes the new table visible immediately.
+Until then the webhook falls back to `ingest_log` (see below). The exact
+diagnosis and the read-only verification SQL are in
+`docs/audits/pierrot-telegram-inline-400-pgrst205-2026-11-30.md`.
+
 This file is intentionally separate from the larger multiuser migration: the
 lease table is required for exactly-once webhook delivery, while the profile
 tables are a separate feature.
@@ -152,7 +159,9 @@ Telegram accounts plus the owner account, on iOS, Android and Desktop:
    callbacks land in the right topic.
 7. **Rich/fallback** — a long structured answer renders on current clients. Set
    `TELEGRAM_RICH_MESSAGES=0` and confirm the same answer still arrives as HTML
-   and is split at Telegram’s limit.
+   and is split at Telegram's limit. For inline results, a rejected Rich payload
+   is retried as text with the original question and answer body preserved, never
+   as a "open the private chat" placeholder.
 8. **Duplicates** — resend the same update (or simulate a slow webhook). Only one
    answer is produced. A crashed processing lease is reclaimed after expiry.
 9. **Provider failure** — simulate 429/timeout. The user receives a retryable

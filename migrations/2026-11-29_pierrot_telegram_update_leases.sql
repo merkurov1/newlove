@@ -54,4 +54,10 @@ revoke all on table public.telegram_update_leases from public, anon, authenticat
 
 grant all on table public.telegram_update_leases to service_role;
 
+-- Make the relation visible to PostgREST immediately. Without this, the
+-- PostgREST schema cache can keep answering PGRST205 until its next refresh,
+-- even though the table already exists. The NOTIFY is transactional and only
+-- reaches the cache after commit.
+notify pgrst, 'reload schema';
+
 commit;

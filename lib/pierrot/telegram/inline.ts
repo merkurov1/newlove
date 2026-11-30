@@ -37,10 +37,14 @@ export type InlineArticle = {
   input_message_content: InlineMessageContent;
 };
 
+/**
+ * Matches Telegram's `InlineQueryResultsButton`: there is no `type` field.
+ * A `switch_pm` button is expressed through `start_parameter`, which must be
+ * 1-64 characters from `A-Z`, `a-z`, `0-9`, `_` and `-`.
+ */
 export type InlineResultsButton = {
   text: string;
-  type?: 'switch_pm';
-  parameter?: string;
+  start_parameter?: string;
 };
 
 export type InlineAnswer = {
@@ -103,6 +107,262 @@ function escapeHtml(value: unknown): string {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
+}
+
+/**
+ * Rich Messages accept a richer HTML dialect than `parse_mode: 'HTML'`. The
+ * tables below describe the subset Telegram's text parser accepts. Anything
+ * else is converted to text so a fallback never sends an unsupported tag (the
+ * exact reason Telegram answers HTTP 400 with "can't parse entities").
+ */
+const TELEGRAM_TEXT_TAGS = new Set(['b', 'i', 'u', 's', 'code', 'pre', 'blockquote', 'a']);
+const TAG_ALIASES: Record<string, string> = {
+  strong: 'b',
+  em: 'i',
+  ins: 'u',
+  strike: 's',
+  del: 's',
+};
+const BLOCK_TAGS = new Set([
+  'p',
+  'div',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'ul',
+  'ol',
+  'table',
+  'tr',
+]);
+const BLOCK_SPACING_TAGS = new Set(['blockquote', 'pre']);
+const ENTITY = '&(?:#\\d+|#x[0-9a-fA-F]+|[a-zA-Z][a-zA-Z0-9]*);';
+const ENTITY_RE = new RegExp(`^${ENTITY}$`, 'i');
+
+function safeHref(attributes: string): string | null {
+  const match = attributes.match(/\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
+  const value = (match?.[1] ?? match?.[2] ?? match?.[3] ?? '').trim();
+  if (!/^https?:\/\//i.test(value) || value.length > 2_000) return null;
+  return value
+    .replace(/&(?!#\d+;|#x[0-9a-f]+;|[a-z][a-z0-9]*;)/gi, '&amp;')
+    .replace(/"/g, '%22')
+    .replace(/</g, '%3C')
+    .replace(/>/g, '%3E');
+}
+
+function ensureNewline(output: string): string {
+  if (!output || output.endsWith('\n')) return output;
+  return `${output}\n`;
+}
+
+/**
+ * Telegram's HTML parser accepts numeric entities and only the four named
+ * entities below. Anything else must be normalised or it is a parse error.
+ */
+function normalizeEntity(token: string): string {
+  if (/^&#(?:x[0-9a-f]+|\d+);$/i.test(token)) return token;
+  if (/^&(?:lt|gt|amp|quot);$/i.test(token)) return token;
+  if (/^&apos;$/i.test(token)) return '&#39;';
+  if (/^&nbsp;$/i.test(token)) return ' ';
+  return token.replace(/&/g, '&amp;');
+}
+
+/**
+ * Converts Rich Message HTML into the smaller HTML dialect accepted by
+ * `parse_mode: 'HTML'`.
+ *
+ * - supported inline tags are kept (with `strong/em/...` normalised);
+ * - block tags become newlines, list items become bullets, table cells become
+ *   separated columns;
+ * - unsupported tags are stripped but their text survives;
+ * - `<script>`/`<style>` are removed together with their content;
+ * - raw `<`, `>` and bare `&` are escaped, existing entities are preserved.
+ *
+ * The result is intentionally text-first: it always contains the answer itself
+ * (including the quoted question), never a "open the private chat" placeholder.
+ */
+export function richMessageHtmlToTelegramHtml(value: unknown): string {
+  const source = String(value ?? '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/\u0000/g, '');
+
+  if (!source.trim()) return '';
+
+  const tokenPattern = new RegExp(
+    `<!--[\\s\\S]*?-->|<script\\b[^>]*>[\\s\\S]*?<\\/script\\s*>|<style\\b[^>]*>[\\s\\S]*?<\\/style\\s*>|<\\/?[a-zA-Z][^>]*>|${ENTITY}|[^<&]+|[<&]`,
+    'gi'
+  );
+
+  let output = '';
+  // Only tags that were actually emitted may be closed. This keeps malformed
+  // or unsafe input (for example `<a href="javascript:…">`) from producing an
+  // unmatched closing tag, which Telegram rejects with HTTP 400.
+  const openTags: string[] = [];
+
+  for (const token of source.match(tokenPattern) ?? []) {
+    if (token.startsWith('<!--')) continue;
+    if (/^<script\b/i.test(token) || /^<style\b/i.test(token)) continue;
+
+    if (token.startsWith('<')) {
+      const parsed = token.match(/^<\s*(\/?)\s*([a-zA-Z0-9]+)([^>]*)>$/);
+      if (!parsed) {
+        // A malformed `<` must never reach Telegram as a tag.
+        output += escapeHtml(token);
+        continue;
+      }
+
+      const closing = Boolean(parsed[1]);
+      const rawName = parsed[2].toLowerCase();
+      const name = TAG_ALIASES[rawName] ?? rawName;
+
+      if (rawName === 'br') {
+        output = `${output.replace(/[ \t]+$/, '')}\n`;
+        continue;
+      }
+
+      if (rawName === 'hr') {
+        output = `${ensureNewline(output.replace(/[ \t]+$/, ''))}——\n`;
+        continue;
+      }
+
+      if (rawName === 'li') {
+        output = ensureNewline(output);
+        if (!closing) output += '• ';
+        continue;
+      }
+
+      if (rawName === 'td' || rawName === 'th') {
+        if (!closing) output = `${output.replace(/[ \t]+$/, '')} | `;
+        continue;
+      }
+
+      if (BLOCK_TAGS.has(rawName)) {
+        output = ensureNewline(output);
+        if (closing) output += '\n';
+        continue;
+      }
+
+      if (!TELEGRAM_TEXT_TAGS.has(name)) {
+        // Unknown/rich-only tag (table, image, collage, checkbox, heading…).
+        // Drop the tag, keep the text that follows.
+        continue;
+      }
+
+      if (BLOCK_SPACING_TAGS.has(name)) {
+        if (closing) {
+          // The inner content already ends with the intended newlines; adding
+          // one here would insert a blank line inside <pre>.
+          output = output.replace(/[ \t]+$/, '');
+        } else {
+          output = ensureNewline(output);
+        }
+      }
+
+      if (closing) {
+        if (openTags[openTags.length - 1] === name) {
+          openTags.pop();
+          output += `</${name}>`;
+          if (BLOCK_SPACING_TAGS.has(name)) output += '\n';
+        }
+        continue;
+      }
+
+      if (name === 'a') {
+        const href = safeHref(parsed[3]);
+        if (!href) continue;
+        output += `<a href="${href}">`;
+        openTags.push('a');
+        continue;
+      }
+
+      output += `<${name}>`;
+      openTags.push(name);
+      continue;
+    }
+
+    if (ENTITY_RE.test(token)) {
+      output += normalizeEntity(token);
+      continue;
+    }
+
+    // Text node. Generated Rich HTML is already escaped, so only the unsafe
+    // characters would ever be double-encoded here; existing entities are
+    // separate tokens.
+    output += token
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/\u00a0/g, ' ');
+  }
+
+  // Defensive: never return HTML with an unclosed tag even for malformed input.
+  while (openTags.length > 0) output += `</${openTags.pop()}>`;
+
+  return output
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+/**
+ * Truncates Telegram HTML without splitting an entity or leaving an open tag.
+ * The raw HTML length is kept below the limit, which is stricter than
+ * Telegram's visible-character limit, so the message is always accepted.
+ */
+function truncateTelegramHtml(value: string, maxChars: number): string {
+  if (value.length <= maxChars) return value;
+
+  const tokens = value.match(new RegExp(`<\\/?[a-zA-Z][^>]*>|${ENTITY}|[\\s\\S]`, 'g')) ?? [];
+  const open: string[] = [];
+  const closingLength = () => open.reduce((total, tag) => total + tag.length + 3, 0);
+
+  let output = '';
+  let truncated = false;
+
+  for (const token of tokens) {
+    if (token.startsWith('<') && token.length > 1) {
+      const closing = token.startsWith('</');
+      const name = (token.match(/^<\/?([a-zA-Z0-9]+)/)?.[1] || '').toLowerCase();
+      if (!name) continue;
+
+      const reserve = closing ? 0 : name.length + 3;
+      if (output.length + token.length + closingLength() + reserve + 1 > maxChars) {
+        truncated = true;
+        break;
+      }
+
+      if (closing) {
+        if (open[open.length - 1] === name) open.pop();
+      } else {
+        open.push(name);
+      }
+      output += token;
+      continue;
+    }
+
+    if (output.length + token.length + closingLength() + 1 > maxChars) {
+      truncated = true;
+      break;
+    }
+    output += token;
+  }
+
+  output = output.replace(/\s+$/, '');
+  if (truncated) output += '…';
+  while (open.length > 0) output += `</${open.pop()}>`;
+
+  return output.length <= maxChars ? output : output.slice(0, maxChars);
+}
+
+/**
+ * Builds the text content used when Telegram rejects a Rich Message inline
+ * payload. It is derived from the rich HTML itself, so the original question
+ * and the answer body survive the downgrade.
+ */
+export function textFromRichMessageHtml(value: unknown): string {
+  return truncateTelegramHtml(richMessageHtmlToTelegramHtml(value), INLINE_MAX_TEXT_MESSAGE_CHARS);
 }
 
 /**
@@ -274,32 +534,50 @@ export function buildInlineAnswer(input: InlineAnswerInput): InlineAnswer {
   if (!isInlineQueryReady(query) || input.ownerOnlyNotice || input.error) {
     answer.button = {
       text: 'Open @PierrotAi_bot',
-      type: 'switch_pm',
-      parameter: input.ownerOnlyNotice ? 'owner_archive' : 'inline',
+      start_parameter: sanitizeStartParameter(input.ownerOnlyNotice ? 'owner_archive' : 'inline'),
     };
   }
 
   return answer;
 }
 
+function sanitizeStartParameter(value: string): string {
+  const cleaned = String(value || '')
+    .replace(/[^A-Za-z0-9_-]/g, '')
+    .slice(0, 64);
+  return cleaned || 'inline';
+}
+
 /**
  * A rich inline payload is optional. If Telegram rejects it, the same answer is
- * returned as text. answerInlineQuery is atomic: a rejected call has not sent
- * anything, so this fallback cannot duplicate a message.
+ * returned as supported text HTML. answerInlineQuery is atomic: a rejected call
+ * has not sent anything, so this fallback cannot duplicate a message.
+ *
+ * The fallback is derived from the rich content itself (question + answer), not
+ * from a static "open the private chat" notice. Unsupported rich tags are
+ * converted to Telegram's text HTML subset and the result is bounded to 4096
+ * characters.
  */
 export function textOnlyInlineAnswer(answer: InlineAnswer): InlineAnswer {
   return {
     ...answer,
-    results: answer.results.map((result) => ({
-      ...result,
-      input_message_content:
-        result.input_message_content.type === 'rich_message'
-          ? {
-              type: 'text' as const,
-              message_text: '<b>Pierrot</b>\nOpen the private chat to view this answer.',
-              parse_mode: 'HTML' as const,
-            }
-          : result.input_message_content,
-    })),
+    results: answer.results.map((result) => {
+      const content = result.input_message_content;
+
+      if (content.type !== 'rich_message') return result;
+
+      const text = textFromRichMessageHtml(content.rich_message.html);
+
+      return {
+        ...result,
+        input_message_content: {
+          type: 'text' as const,
+          // Never send an empty message_text: Telegram requires 1-4096 chars.
+          message_text: text || escapeHtml(result.title || 'Pierrot'),
+          parse_mode: 'HTML' as const,
+          link_preview_options: { is_disabled: false },
+        },
+      };
+    }),
   };
 }
