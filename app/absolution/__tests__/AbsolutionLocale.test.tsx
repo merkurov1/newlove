@@ -4,7 +4,7 @@ import AbsolutionClient from '@/app/absolution/AbsolutionClient';
 import { TempleLocaleProvider } from '@/components/temple/TempleLocaleProvider';
 
 jest.mock('@/components/AuthContext', () => ({
-  useAuth: () => ({ user: null, profile: null }),
+  useAuth: () => ({ user: null, profile: null, session: null }),
 }));
 
 jest.mock('@/hooks/useTempleIdentity', () => ({
@@ -12,10 +12,12 @@ jest.mock('@/hooks/useTempleIdentity', () => ({
   default: () => ({
     displayName: '',
     source: null,
+    status: 'anonymous',
     isLoading: false,
     error: null,
     isTelegram: false,
     refresh: async () => false,
+    getAuthToken: () => null,
   }),
 }));
 

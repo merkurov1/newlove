@@ -11,13 +11,25 @@ interface LogParams {
   message?: string;
   author?: string;
   metadata?: Record<string, unknown>;
+  /**
+   * Optional server-validated idempotency key. Absolution uses it so retries
+   * and repeated taps cannot add a second public completion signal.
+   */
+  completionKey?: string;
+  /**
+   * Signed Telegram session token used only when there is no Supabase access
+   * token. `/api/temple_logs` verifies it; it is never treated as a name.
+   */
+  bearerToken?: string | null;
 }
 
 export async function logTempleEvent({
   event_type,
   message = '',
   author,
-  metadata = {}
+  metadata = {},
+  completionKey,
+  bearerToken
 }: LogParams) {
   // Prefer the author explicitly derived by the ritual. localStorage is only
   // a fallback for callers that do not have a live identity yet.
@@ -28,17 +40,19 @@ export async function logTempleEvent({
 
   try {
     const { data: { session } } = await supabase.auth.getSession();
+    const authToken = session?.access_token || bearerToken || null;
     const response = await fetch('/api/temple_logs', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {})
+        ...(authToken ? { Authorization: `Bearer ${authToken}` } : {})
       },
       keepalive: true,
       body: JSON.stringify({
         event_type,
         message,
         author: resolvedAuthor,
+        ...(completionKey ? { completion_key: completionKey } : {}),
         // Explicit local consent only. Without it the server stores an
         // anonymous public trace even if a display name is available.
         show_identity: readPublicIdentityPreference(),

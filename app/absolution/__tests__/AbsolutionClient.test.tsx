@@ -5,25 +5,46 @@ import AbsolutionClient from '@/app/absolution/AbsolutionClient';
 const logTempleEvent = jest.fn(async () => false);
 const toDataURL = jest.fn(() => 'data:image/png;base64,absolution');
 
+const mockAuthState: {
+  user: Record<string, unknown> | null;
+  profile: Record<string, unknown> | null;
+  session: { access_token?: string } | null;
+} = { user: null, profile: null, session: null };
+
+const mockIdentityState: {
+  displayName: string;
+  source: 'supabase' | 'telegram' | null;
+  status: string;
+  isLoading: boolean;
+  error: string | null;
+  isTelegram: boolean;
+  refresh: () => Promise<boolean>;
+  getAuthToken: () => string | null;
+} = {
+  displayName: '',
+  source: null,
+  status: 'anonymous',
+  isLoading: false,
+  error: null,
+  isTelegram: false,
+  refresh: async () => false,
+  getAuthToken: () => null,
+};
+
+const fetchMock = jest.fn();
+
 jest.mock('html2canvas', () => ({
   __esModule: true,
   default: jest.fn(async () => ({ toDataURL })),
 }));
 
 jest.mock('@/components/AuthContext', () => ({
-  useAuth: () => ({ user: null, profile: null }),
+  useAuth: () => mockAuthState,
 }));
 
 jest.mock('@/hooks/useTempleIdentity', () => ({
   __esModule: true,
-  default: () => ({
-    displayName: '',
-    source: null,
-    isLoading: false,
-    error: null,
-    isTelegram: false,
-    refresh: async () => false,
-  }),
+  default: () => mockIdentityState,
 }));
 
 jest.mock('@/lib/templeLogger', () => ({
@@ -58,6 +79,37 @@ async function flushTrace() {
   });
 }
 
+async function flushAsync() {
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+}
+
+function sampleRecord(overrides: Record<string, unknown> = {}) {
+  return {
+    id: '11111111-1111-4111-8111-111111111111',
+    completionKey: 'completion-key-1234567890',
+    ticketNumber: 'A1B2C3D4E5',
+    burdenKey: 'envy',
+    displayName: 'Alice',
+    schemaVersion: 1,
+    issuedAt: '2026-11-30T10:00:00.000Z',
+    identitySource: 'supabase',
+    ...overrides,
+  };
+}
+
+function absolutionPostCalls() {
+  return fetchMock.mock.calls.filter(
+    ([input, init]) =>
+      String(input).includes('/api/absolution/records') &&
+      (init as RequestInit | undefined)?.method === 'POST'
+  );
+}
+
 describe('Absolution ceremony and trace status', () => {
   beforeEach(() => {
     jest.useFakeTimers();
@@ -66,6 +118,25 @@ describe('Absolution ceremony and trace status', () => {
     html2canvasMock.mockClear();
     toDataURL.mockClear();
     window.localStorage.clear();
+
+    mockAuthState.user = null;
+    mockAuthState.profile = null;
+    mockAuthState.session = null;
+    mockIdentityState.displayName = '';
+    mockIdentityState.source = null;
+    mockIdentityState.status = 'anonymous';
+    mockIdentityState.isLoading = false;
+    mockIdentityState.error = null;
+    mockIdentityState.isTelegram = false;
+    mockIdentityState.getAuthToken = () => null;
+
+    fetchMock.mockReset();
+    fetchMock.mockImplementation(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ ok: true, data: [] }),
+    }));
+    (global as unknown as { fetch: typeof fetchMock }).fetch = fetchMock;
   });
 
   afterEach(async () => {
@@ -344,5 +415,353 @@ describe('Absolution ceremony and trace status', () => {
     expect(
       screen.queryByRole('link', { name: /Back to Temple/i })
     ).not.toBeInTheDocument();
+  });
+
+  it('keeps an anonymous ceremony local-only with no private write attempt', async () => {
+    logTempleEvent.mockResolvedValue(true);
+
+    render(<AbsolutionClient />);
+    startCeremony();
+    await flushAsync();
+    await advanceCeremony();
+
+    expect(
+      screen.getByText(/Local certificate only/i)
+    ).toBeInTheDocument();
+    expect(absolutionPostCalls()).toHaveLength(0);
+  });
+
+  it('saves a verified Supabase certificate only after the server confirms', async () => {
+    logTempleEvent.mockResolvedValue(true);
+    mockAuthState.session = { access_token: 'supabase-access-token' };
+    mockIdentityState.status = 'verified';
+    mockIdentityState.source = 'supabase';
+    mockIdentityState.displayName = 'Alice';
+
+    fetchMock.mockImplementation(async (input, init) => {
+      if (
+        String(input).includes('/api/absolution/records') &&
+        (init as RequestInit | undefined)?.method === 'POST'
+      ) {
+        return {
+          ok: true,
+          status: 201,
+          json: async () => ({
+            ok: true,
+            data: sampleRecord(),
+            replay: false,
+          }),
+        };
+      }
+
+      return { ok: true, status: 200, json: async () => ({ ok: true, data: [] }) };
+    });
+
+    render(<AbsolutionClient />);
+    startCeremony();
+    await flushAsync();
+    await advanceCeremony();
+
+    expect(
+      screen.getByText(/Saved to your private history/i)
+    ).toBeInTheDocument();
+
+    const posts = absolutionPostCalls();
+    expect(posts).toHaveLength(1);
+
+    const [, init] = posts[0] as [string, RequestInit];
+    expect(init.headers).toMatchObject({
+      Authorization: 'Bearer supabase-access-token',
+    });
+
+    const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+    const publicCall = logTempleEvent.mock.calls[0][0] as Record<string, unknown>;
+
+    expect(body).toMatchObject({
+      burdenKey: 'doomscroll',
+      displayName: 'Alice',
+      completionKey: publicCall.completionKey,
+    });
+    expect(body).not.toHaveProperty('userId');
+    expect(body).not.toHaveProperty('identityKey');
+    expect(body).not.toHaveProperty('telegramId');
+  });
+
+  it('uses the signed Telegram token as a bearer fallback', async () => {
+    logTempleEvent.mockResolvedValue(true);
+    mockAuthState.session = null;
+    mockIdentityState.status = 'verified';
+    mockIdentityState.source = 'telegram';
+    mockIdentityState.displayName = 'Anna';
+    mockIdentityState.getAuthToken = () => 'signed-telegram-token';
+
+    fetchMock.mockImplementation(async (input, init) => {
+      if (
+        String(input).includes('/api/absolution/records') &&
+        (init as RequestInit | undefined)?.method === 'POST'
+      ) {
+        return {
+          ok: true,
+          status: 201,
+          json: async () => ({
+            ok: true,
+            data: sampleRecord({
+              displayName: 'Anna',
+              identitySource: 'telegram',
+              completionKey: (
+                JSON.parse(String((init as RequestInit).body)) as Record<string, unknown>
+              ).completionKey,
+            }),
+            replay: false,
+          }),
+        };
+      }
+
+      return { ok: true, status: 200, json: async () => ({ ok: true, data: [] }) };
+    });
+
+    render(<AbsolutionClient />);
+    startCeremony();
+    await flushAsync();
+    await advanceCeremony();
+
+    const [firstPost] = absolutionPostCalls() as [string, RequestInit][];
+
+    expect(firstPost[1].headers).toMatchObject({
+      Authorization: 'Bearer signed-telegram-token',
+    });
+    expect(
+      screen.getByText(/Saved to your private history/i)
+    ).toBeInTheDocument();
+    expect(logTempleEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        completionKey: expect.any(String),
+        bearerToken: 'signed-telegram-token',
+      })
+    );
+  });
+
+  it('keeps a verified Telegram cookie session on the cookie path', async () => {
+    logTempleEvent.mockResolvedValue(true);
+    mockAuthState.session = null;
+    mockIdentityState.status = 'verified';
+    mockIdentityState.source = 'telegram';
+    mockIdentityState.displayName = 'Anna';
+    mockIdentityState.getAuthToken = () => null;
+
+    fetchMock.mockImplementation(async (input, init) => {
+      if (
+        String(input).includes('/api/absolution/records') &&
+        (init as RequestInit | undefined)?.method === 'POST'
+      ) {
+        return {
+          ok: true,
+          status: 201,
+          json: async () => ({
+            ok: true,
+            data: sampleRecord({
+              displayName: 'Anna',
+              identitySource: 'telegram',
+            }),
+            replay: false,
+          }),
+        };
+      }
+
+      return { ok: true, status: 200, json: async () => ({ ok: true, data: [] }) };
+    });
+
+    render(<AbsolutionClient />);
+    startCeremony();
+    await flushAsync();
+    await advanceCeremony();
+
+    const [post] = absolutionPostCalls() as [string, RequestInit][];
+
+    expect(post[1].headers).not.toHaveProperty('Authorization');
+    expect(
+      screen.getByText(/Saved to your private history/i)
+    ).toBeInTheDocument();
+  });
+
+  it('does not write a private record for an unverified Telegram identity', async () => {
+    logTempleEvent.mockResolvedValue(true);
+    mockAuthState.session = null;
+    mockIdentityState.status = 'telegram-unverified';
+    mockIdentityState.source = null;
+    mockIdentityState.isTelegram = true;
+    mockIdentityState.error = 'Telegram could not be verified';
+    mockIdentityState.getAuthToken = () => null;
+
+    render(<AbsolutionClient />);
+    startCeremony();
+    await flushAsync();
+    await advanceCeremony();
+
+    expect(
+      screen.getByText(/Local certificate only/i)
+    ).toBeInTheDocument();
+    expect(absolutionPostCalls()).toHaveLength(0);
+  });
+
+  it('retries a failed private save with the same completion key', async () => {    logTempleEvent.mockResolvedValue(true);
+    mockAuthState.session = { access_token: 'supabase-access-token' };
+    mockIdentityState.status = 'verified';
+    mockIdentityState.source = 'supabase';
+    mockIdentityState.displayName = 'Alice';
+
+    let postAttempt = 0;
+
+    fetchMock.mockImplementation(async (input, init) => {
+      if (
+        String(input).includes('/api/absolution/records') &&
+        (init as RequestInit | undefined)?.method === 'POST'
+      ) {
+        postAttempt += 1;
+
+        if (postAttempt === 1) {
+          return {
+            ok: false,
+            status: 503,
+            json: async () => ({ ok: false, error: 'unavailable' }),
+          };
+        }
+
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ ok: true, data: sampleRecord(), replay: true }),
+        };
+      }
+
+      return { ok: true, status: 200, json: async () => ({ ok: true, data: [] }) };
+    });
+
+    render(<AbsolutionClient />);
+    startCeremony();
+    await flushAsync();
+    await advanceCeremony();
+
+    expect(
+      screen.getByText(/Could not reach your private history/i)
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Retry saving/i }));
+    await flushAsync();
+
+    expect(
+      screen.getByText(/Saved to your private history/i)
+    ).toBeInTheDocument();
+
+    const posts = absolutionPostCalls() as [string, RequestInit][];
+    const keys = posts.map(
+      ([, init]) =>
+        (JSON.parse(String(init.body)) as Record<string, unknown>).completionKey
+    );
+
+    expect(posts).toHaveLength(2);
+    expect(keys[0]).toBe(keys[1]);
+  });
+
+  it('recovers a pending completion after refresh without repeating the ritual', async () => {
+    logTempleEvent.mockResolvedValue(true);
+    mockAuthState.session = { access_token: 'supabase-access-token' };
+    mockIdentityState.status = 'verified';
+    mockIdentityState.source = 'supabase';
+    mockIdentityState.displayName = 'Mira';
+
+    const completionKey = 'pending-completion-key-123456';
+    const pending = {
+      version: 1,
+      completionKey,
+      ticketNumber: 'PENDING1',
+      burdenKey: 'envy',
+      displayName: 'Mira',
+      startedAt: '2026-11-30T09:00:00.000Z',
+      publicStatus: 'saved',
+      record: null,
+    };
+
+    window.localStorage.setItem(
+      'temple:absolution:pending:v1',
+      JSON.stringify(pending)
+    );
+
+    fetchMock.mockImplementation(async (input, init) => {
+      if (
+        String(input).includes('/api/absolution/records') &&
+        (init as RequestInit | undefined)?.method === 'POST'
+      ) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ok: true,
+            data: sampleRecord({
+              completionKey,
+              displayName: 'Mira',
+              issuedAt: '2026-11-30T09:00:05.000Z',
+            }),
+            replay: true,
+          }),
+        };
+      }
+
+      return { ok: true, status: 200, json: async () => ({ ok: true, data: [] }) };
+    });
+
+    render(<AbsolutionClient />);
+    await flushAsync();
+
+    expect(screen.getByTestId('absolution-certificate')).toBeInTheDocument();
+    expect(screen.getByText('Mira')).toBeInTheDocument();
+    expect(
+      screen.getByText(/Saved to your private history/i)
+    ).toBeInTheDocument();
+
+    const [post] = absolutionPostCalls() as [string, RequestInit][];
+    expect(JSON.parse(String(post[1].body))).toMatchObject({
+      completionKey,
+      burdenKey: 'envy',
+      displayName: 'Mira',
+    });
+    expect(logTempleEvent).not.toHaveBeenCalled();
+  });
+
+  it('lists only the verified identity history and reopens a certificate', async () => {
+    mockAuthState.session = { access_token: 'supabase-access-token' };
+    mockIdentityState.status = 'verified';
+    mockIdentityState.source = 'supabase';
+    mockIdentityState.displayName = 'Alice';
+
+    fetchMock.mockImplementation(async (input, init) => {
+      if (
+        String(input).includes('/api/absolution/records') &&
+        (init as RequestInit | undefined)?.method !== 'POST'
+      ) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ ok: true, data: [sampleRecord()] }),
+        };
+      }
+
+      return { ok: true, status: 200, json: async () => ({ ok: true, data: [] }) };
+    });
+
+    render(<AbsolutionClient />);
+    await flushAsync();
+
+    expect(screen.getByText(/Your private absolutions/i)).toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole('button', { name: /Open certificate A1B2C3D4E5/i })
+    );
+
+    expect(screen.getByTestId('absolution-certificate')).toBeInTheDocument();
+    expect(
+      screen.getByText(/Envy: following others' success too closely/i)
+    ).toBeInTheDocument();
+    expect(absolutionPostCalls()).toHaveLength(0);
   });
 });

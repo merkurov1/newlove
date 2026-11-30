@@ -177,6 +177,16 @@ export type TempleCopy = {
     digitalTempleCertificate: string;
     issueDate: string;
     issueId: string;
+    privateSaving: string;
+    privateSaved: string;
+    privateLocal: string;
+    privateError: string;
+    privateRetry: string;
+    privateRetrying: string;
+    historyTitle: string;
+    historyNote: string;
+    historyError: string;
+    historyOpen: string;
   };
   vigil: {
     metaTitle: string;
@@ -616,6 +626,18 @@ export const TEMPLE_COPY = {
       digitalTempleCertificate: 'Digital Temple · Certificate',
       issueDate: 'Date',
       issueId: 'ID',
+      privateSaving: 'Saving to your private history…',
+      privateSaved: 'Saved to your private history.',
+      privateLocal:
+        'Local certificate only — not synced to another device or session.',
+      privateError:
+        'Could not reach your private history. The certificate is still yours.',
+      privateRetry: 'Retry saving',
+      privateRetrying: 'Retrying…',
+      historyTitle: 'Your private absolutions',
+      historyNote: 'Visible only to this verified identity.',
+      historyError: 'Private history is unavailable right now.',
+      historyOpen: 'Open certificate',
     },
     vigil: {
       metaTitle: 'Vigil — Digital Temple | Merkurov Love',
@@ -1049,6 +1071,18 @@ export const TEMPLE_COPY = {
       digitalTempleCertificate: 'Цифровой храм · Сертификат',
       issueDate: 'Дата',
       issueId: 'ID',
+      privateSaving: 'Сохраняем в вашу личную историю…',
+      privateSaved: 'Сохранено в вашей личной истории.',
+      privateLocal:
+        'Сертификат только на этом устройстве — он не синхронизируется с другими устройствами и сессиями.',
+      privateError:
+        'Личная история сейчас недоступна. Сертификат остается у вас.',
+      privateRetry: 'Повторить сохранение',
+      privateRetrying: 'Повторяем…',
+      historyTitle: 'Ваши личные отпущения',
+      historyNote: 'Видно только этому подтвержденному профилю.',
+      historyError: 'Личная история сейчас недоступна.',
+      historyOpen: 'Открыть сертификат',
     },
     vigil: {
       metaTitle: 'Бдение — Цифровой храм | Merkurov Love',
@@ -1473,6 +1507,18 @@ export const TEMPLE_COPY = {
       digitalTempleCertificate: 'Digitaler Tempel · Zertifikat',
       issueDate: 'Datum',
       issueId: 'ID',
+      privateSaving: 'Wird in Ihrer privaten Historie gespeichert…',
+      privateSaved: 'In Ihrer privaten Historie gespeichert.',
+      privateLocal:
+        'Zertifikat nur auf diesem Gerät — nicht mit anderen Geräten oder Sitzungen synchronisiert.',
+      privateError:
+        'Die private Historie ist gerade nicht erreichbar. Das Zertifikat bleibt bei Ihnen.',
+      privateRetry: 'Speichern erneut versuchen',
+      privateRetrying: 'Wird erneut versucht…',
+      historyTitle: 'Ihre privaten Absolutionen',
+      historyNote: 'Nur für diese bestätigte Identität sichtbar.',
+      historyError: 'Die private Historie ist gerade nicht verfügbar.',
+      historyOpen: 'Zertifikat öffnen',
     },
     vigil: {
       metaTitle: 'Vigil — Digitaler Tempel | Merkurov Love',

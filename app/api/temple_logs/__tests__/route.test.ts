@@ -7,6 +7,9 @@ const USER_ID = '11111111-1111-4111-8111-111111111111';
 const mockIdentity = jest.fn();
 const mockInvalidate = jest.fn();
 const mockInsert = jest.fn();
+const mockSignalSelect = jest.fn();
+const mockSignalEq = jest.fn();
+const mockSignalMaybeSingle = jest.fn();
 
 const mockSupabase = {
   from: (table: string) => {
@@ -14,7 +17,12 @@ const mockSupabase = {
       throw new Error(`Unexpected table ${table}`);
     }
 
-    return { insert: mockInsert };
+    return {
+      insert: mockInsert,
+      select: mockSignalSelect,
+      eq: mockSignalEq,
+      maybeSingle: mockSignalMaybeSingle,
+    };
   },
 };
 
@@ -57,6 +65,17 @@ beforeEach(() => {
       single: async () => ({ data: { id: 'trace-1', ...row }, error: null }),
     }),
   }));
+
+  const signalChain = {
+    eq: (...args: unknown[]) => {
+      mockSignalEq(...args);
+      return signalChain;
+    },
+    maybeSingle: (...args: unknown[]) => mockSignalMaybeSingle(...args),
+  };
+
+  mockSignalSelect.mockImplementation(() => signalChain);
+  mockSignalMaybeSingle.mockResolvedValue({ data: null, error: null });
 });
 
 describe('POST /api/temple_logs identity attribution', () => {
@@ -251,5 +270,114 @@ describe('POST /api/temple_logs identity attribution', () => {
     }
 
     expect(mockInsert).not.toHaveBeenCalled();
+  });
+
+  it('replays an Absolution completion signal with the same completion key', async () => {
+    const existing = {
+      id: 'trace-existing',
+      event_type: 'ABSOLUTION',
+      author: 'Anonymous',
+      message: 'Completed the Absolution ritual.',
+      created_at: '2026-11-30T10:00:00.000Z',
+      audio_url: null,
+      is_public_identity: false,
+    };
+
+    mockSignalMaybeSingle.mockResolvedValue({ data: existing, error: null });
+
+    const response = await POST(
+      makeRequest({
+        event_type: 'ABSOLUTION',
+        message: 'Completed the Absolution ritual.',
+        completion_key: 'completion-key-1234567890',
+      })
+    );
+    const payload = (await response.json()) as Record<string, unknown>;
+
+    expect(response.status).toBe(200);
+    expect(payload).toMatchObject({
+      ok: true,
+      replay: true,
+      data: existing,
+    });
+    expect(mockInsert).not.toHaveBeenCalled();
+  });
+
+  it('stores a validated signal key on a new Absolution completion', async () => {
+    const response = await POST(
+      makeRequest({
+        event_type: 'ABSOLUTION',
+        message: 'Completed the Absolution ritual.',
+        completion_key: 'completion-key-1234567890',
+      })
+    );
+
+    expect(response.status).toBe(201);
+    expect(insertedRow()).toMatchObject({
+      event_type: 'ABSOLUTION',
+      author: 'Anonymous',
+      message: 'Completed the Absolution ritual.',
+      signal_key: 'completion-key-1234567890',
+    });
+  });
+
+  it('rejects a completion key on a non-Absolution event', async () => {
+    const response = await POST(
+      makeRequest({
+        event_type: 'ASH',
+        message: 'Released a burden',
+        completion_key: 'completion-key-1234567890',
+      })
+    );
+
+    expect(response.status).toBe(400);
+    expect(mockInsert).not.toHaveBeenCalled();
+  });
+
+  it('rejects a malformed completion key', async () => {
+    const response = await POST(
+      makeRequest({
+        event_type: 'ABSOLUTION',
+        message: 'Completed the Absolution ritual.',
+        completion_key: 'short',
+      })
+    );
+
+    expect(response.status).toBe(400);
+    expect(mockInsert).not.toHaveBeenCalled();
+  });
+
+  it('recovers the existing row when a concurrent signal insert wins the race', async () => {
+    const existing = {
+      id: 'trace-winner',
+      event_type: 'ABSOLUTION',
+      author: 'Anonymous',
+      message: 'Completed the Absolution ritual.',
+      created_at: '2026-11-30T10:00:00.000Z',
+      audio_url: null,
+      is_public_identity: false,
+    };
+
+    mockSignalMaybeSingle
+      .mockResolvedValueOnce({ data: null, error: null })
+      .mockResolvedValueOnce({ data: existing, error: null });
+
+    mockInsert.mockImplementation(() => ({
+      select: () => ({
+        single: async () => ({ data: null, error: { code: '23505' } }),
+      }),
+    }));
+
+    const response = await POST(
+      makeRequest({
+        event_type: 'ABSOLUTION',
+        message: 'Completed the Absolution ritual.',
+        completion_key: 'completion-key-1234567890',
+      })
+    );
+    const payload = (await response.json()) as Record<string, unknown>;
+
+    expect(response.status).toBe(200);
+    expect(payload).toMatchObject({ ok: true, replay: true, data: existing });
   });
 });

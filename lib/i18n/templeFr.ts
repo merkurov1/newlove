@@ -275,6 +275,18 @@ export const TEMPLE_COPY_FR = {
     digitalTempleCertificate: 'Temple numérique · Certificat',
     issueDate: 'Date',
     issueId: 'ID',
+    privateSaving: 'Enregistrement dans votre historique privé…',
+    privateSaved: 'Enregistré dans votre historique privé.',
+    privateLocal:
+      'Certificat local uniquement — non synchronisé avec un autre appareil ou une autre session.',
+    privateError:
+      'L’historique privé est injoignable pour l’instant. Le certificat reste à vous.',
+    privateRetry: 'Réessayer l’enregistrement',
+    privateRetrying: 'Nouvelle tentative…',
+    historyTitle: 'Vos absolutions privées',
+    historyNote: 'Visible uniquement par cette identité vérifiée.',
+    historyError: 'L’historique privé est indisponible pour l’instant.',
+    historyOpen: 'Ouvrir le certificat',
   },
   vigil: {
     metaTitle: 'Veille — Temple numérique | Merkurov Love',

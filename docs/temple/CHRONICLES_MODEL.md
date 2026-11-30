@@ -8,7 +8,7 @@ Scope: `public.temple_log`, `public.temple_chronicle_signals`, `/api/temple_logs
 
 | Layer                   | Table / route                                     | Audience                        | Contents                                                                                                                                                       |
 | ----------------------- | ------------------------------------------------- | ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Private operational log | `public.temple_log`                               | service role only               | raw event rows: `id`, `user_id` (Supabase UUID when verified), `author` label, `event_type`, stored `message`, `audio_url`, `created_at`, `is_public_identity` |
+| Private operational log | `public.temple_log`                               | service role only               | raw event rows: `id`, `user_id` (Supabase UUID when verified), `author` label, `event_type`, stored `message`, `audio_url`, `created_at`, `is_public_identity`, optional `signal_key` |
 | Public projection       | `/api/temple_logs`, `/api/temple_logs/chronicles` | public HTTP                     | allowlisted fields only: id, canonical ritual, label, fixed description, UTC timestamp, opt-in visitor name                                                    |
 | Public Realtime hint    | `public.temple_chronicle_signals`                 | `anon` / `authenticated` SELECT | `log_id`, `event_type`, optional opted-in `public_name`, `occurred_at`                                                                                         |
 
@@ -30,7 +30,13 @@ returns:
   `ABSOLUTION`, and the author is not a generic label.
 
 It never returns `user_id`, Telegram id, email, `identity_key`, raw confession,
-Cast answer, stored message, audio URL or any private metadata.
+Cast answer, stored message, audio URL or any private metadata. `signal_key` is
+an optional idempotency key used only for the anonymous Absolution completion
+signal; the feed never selects it.
+
+Absolution has an additional private certificate store
+(`temple_absolution_records`). It is not part of this public projection; see
+`docs/temple/ABSOLUTION_PRIVATE_RECORDS.md`.
 
 ## Realtime signal
 

@@ -131,10 +131,10 @@ There are no group-scoped, per-entry or per-chat counters.
 
 | Exception                                                             | Why it is not a protected mutation                                                                                                                                                                                 |
 | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Calm, Let It Go, Absolution trace writes                              | The ritual itself is local; the trace is a public, best-effort chronicle. It changes no ownership, payment or private record. A verified name is used when available, but an anonymous label grants nothing.       |
+| Calm, Let It Go, Absolution trace writes                              | The ritual itself is local; the trace is a public, best-effort chronicle. It changes no ownership, payment or private record. A verified name is used when available, but an anonymous label grants nothing. Absolution additionally persists a private certificate under the verified `tg:`/`sb:` namespace; see `docs/temple/ABSOLUTION_PRIVATE_RECORDS.md`. |
 | Cast without an account                                               | Cast is intentionally open. When a credential is supplied it is verified and recorded; an invalid credential is ignored rather than converted into a privileged identity.                                          |
 | Tribute checkout                                                      | The product requirement is a guest donation. Identity is not needed to pay; payment truth comes only from Stripe server retrieval/webhook, never from the browser.                                                 |
-| Legacy `POST /api/temple/log` and `POST /api/absolution/save-receipt` | Not called by any current ritual UI. They remain public utilities and are not used for ownership or payment. They should be removed or guarded in a separate cleanup, not silently given a new auth contract here. |
+| Legacy `POST /api/temple/log`                                         | Not called by any current ritual UI and not used for ownership or payment. It should be removed or guarded in a separate cleanup, not silently given a new auth contract here.                                     |
 
 ## 7. Payment invariants
 
