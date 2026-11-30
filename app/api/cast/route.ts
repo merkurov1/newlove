@@ -7,7 +7,7 @@ import { resolveTempleIdentity, type TempleIdentity } from '@/lib/temple/identit
 import { publicTempleTraceMessage } from '@/lib/temple/publicTrace';
 import {
   appendTempleAnalyticsCookies,
-  recordTempleAnalyticsEvent,
+  tryRecordTempleAnalyticsEvent,
 } from '@/lib/temple/analytics.server';
 import { templeAnalyticsActionKey } from '@/lib/temple/analytics';
 
@@ -737,7 +737,7 @@ export async function POST(
 
     // Server-derived completion analytics. The public ritual log remains the
     // source of truth; this private event only feeds owner aggregates.
-    const analytics = await recordTempleAnalyticsEvent(supabase, req, {
+    const analytics = await tryRecordTempleAnalyticsEvent(supabase, req, {
       eventName: 'ritual_complete',
       identity,
       ritual: 'CAST',

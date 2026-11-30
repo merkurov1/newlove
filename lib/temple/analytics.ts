@@ -76,6 +76,31 @@ export type TempleAnalyticsRitualBreakdown = {
   completions: number;
 };
 
+export type TempleAnalyticsTrendPoint = {
+  /** `YYYY-MM-DD` for daily points, `YYYY-MM` for monthly points. */
+  key: string;
+  /** Inclusive UTC bucket start. */
+  since: string;
+  /** Exclusive UTC bucket end. */
+  until: string;
+  activeVisitors: number;
+  /** Visitors whose first observed event in the covered period is in this bucket. */
+  newVisitors: number;
+  sessions: number;
+  pageViews: number;
+  ritualStarts: number;
+  ritualCompletions: number;
+  byChannel: Record<string, TempleAnalyticsBreakdown>;
+};
+
+export type TempleAnalyticsTrendSeries = {
+  available: boolean;
+  granularity: 'day' | 'month';
+  /** Null when no reliable event exists in the requested window. */
+  reliableSince: string | null;
+  points: TempleAnalyticsTrendPoint[];
+};
+
 export type TempleAnalyticsReport = {
   since: string;
   until: string;
@@ -85,6 +110,8 @@ export type TempleAnalyticsReport = {
   pageViews: number;
   ritualStarts: number;
   ritualCompletions: number;
+  /** Completed Tributes from the verified `tributes` ledger. Null if unavailable. */
+  tributeCompletions: number | null;
   /** completions / starts, bounded to 0..1. Null when there are no starts. */
   conversionRate: number | null;
   /** Visitors active on at least two distinct UTC days. */
@@ -96,6 +123,12 @@ export type TempleAnalyticsReport = {
   byChannel: Record<string, TempleAnalyticsBreakdown>;
   bySource: Record<string, TempleAnalyticsBreakdown>;
   byRitual: Record<string, TempleAnalyticsRitualBreakdown>;
+  /** Daily/monthly series only inside the period covered by reliable events. */
+  trends: {
+    daily: TempleAnalyticsTrendSeries;
+    monthly: TempleAnalyticsTrendSeries;
+  };
+  ritualDefinitions: Record<string, string>;
   /**
    * Earliest observed analytics event in the requested window. Historical
    * anonymous temple_log traffic is never converted into visitor counts, so
@@ -107,15 +140,49 @@ export type TempleAnalyticsReport = {
 };
 
 export const TEMPLE_ANALYTICS_METHODOLOGY =
-  'Pseudonymous visitor keys only (guest cookie hash, tg: hash or sb: hash). Visitors are identities, not verified people; guest and signed-in keys are never merged by name. Sessions are 30-minute server-cookie windows and do not restart on refresh. D1 means active on the next UTC day; D7 means active on or after the seventh UTC day. Historical temple_log rows are not backfilled and never produce visitor counts.';
+  'Pseudonymous visitor keys only (guest cookie hash, tg: hash or sb: hash). Visitors are identities, not verified people; guest and signed-in keys are never merged by name. Sessions are 30-minute server-cookie windows and do not restart on refresh. Channels are surfaces: web and telegram Mini App. D1 means active on the next UTC day; D7 means active on or after the seventh UTC day. Historical temple_log rows are not backfilled and never produce visitor or profile counts.';
+
+/**
+ * Explicit definitions shown next to owner metrics. A ritual is only listed as
+ * a start/completion where a trusted server path emits that event.
+ */
+export const TEMPLE_RITUAL_METRIC_DEFINITIONS: Record<string, string> = {
+  MEDITATION:
+    'Calm completions only after the shared minimum presence threshold; starts are ritual_open events.',
+  ASH: 'Let It Go completions; starts are ritual_open events.',
+  VIGIL_SPARK:
+    'Accepted Vigil sparks from the trusted claim route. Starts are visits to the Vigil surface (ritual_open), not accepted-spark starts.',
+  ABSOLUTION:
+    'Anonymous Absolution completions; no identity or confession content is stored in analytics.',
+  CAST: 'Completed Cast readings from the trusted Cast route; raw answers are never stored.',
+  TRIBUTE:
+    'Verified paid Tribute sessions from the private tributes ledger. Starts are visits to the Tribute surface, not checkout starts.',
+  WHISPER: 'Whisper completions; the message content is never stored in analytics.',
+  SILENCE: 'Silence completions; the content is never stored in analytics.',
+  HEARTANDANGEL: 'Heart & Angel completions; only the canonical event name and time are stored.',
+  UNKNOWN:
+    'A legacy event whose ritual could not be normalised. It is never presented as a named ritual.',
+};
 
 const ALLOWED_PATH_PREFIXES = [
   '/temple',
   '/vigil',
   '/absolution',
   '/cast',
+  '/tribute',
   '/heartandangel',
 ] as const;
+
+const TEMPLE_LOCALE_PREFIX = /^\/(ru|de|fr|es)(?=\/|$)/;
+
+const RITUAL_PATH_ALIASES: ReadonlyArray<readonly [string, string]> = [
+  ['/heartandangel/calm', 'MEDITATION'],
+  ['/heartandangel/letitgo', 'ASH'],
+  ['/absolution', 'ABSOLUTION'],
+  ['/cast', 'CAST'],
+  ['/vigil', 'VIGIL_SPARK'],
+  ['/tribute', 'TRIBUTE'],
+];
 
 const RITUAL_ALIASES: Record<string, string> = {
   CALM: 'MEDITATION',
@@ -197,13 +264,36 @@ export function sanitizeTempleAnalyticsPath(value: unknown): string | null {
 
   if (!withoutQuery.startsWith('/')) return null;
 
+  const canonical = withoutQuery.replace(TEMPLE_LOCALE_PREFIX, '') || '/';
+
   const allowed = ALLOWED_PATH_PREFIXES.some(
-    (prefix) => withoutQuery === prefix || withoutQuery.startsWith(`${prefix}/`)
+    (prefix) => canonical === prefix || canonical.startsWith(`${prefix}/`)
   );
 
   if (!allowed) return null;
 
   return withoutQuery.slice(0, 120);
+}
+
+/**
+ * Maps an allowlisted Temple surface to the canonical ritual it contains.
+ * Locale prefixes (`/ru`, `/de`, `/fr`, `/es`) are treated as presentation
+ * only; they never create a separate ritual namespace.
+ */
+export function templeRitualFromPath(value: unknown): string | null {
+  const path = sanitizeTempleAnalyticsPath(value);
+
+  if (!path) return null;
+
+  const canonical = path.replace(TEMPLE_LOCALE_PREFIX, '') || '/';
+
+  for (const [prefix, ritual] of RITUAL_PATH_ALIASES) {
+    if (canonical === prefix || canonical.startsWith(`${prefix}/`)) {
+      return ritual;
+    }
+  }
+
+  return null;
 }
 
 /**
@@ -284,6 +374,208 @@ function utcDay(value: string): number | null {
   return Math.floor(ms / 86_400_000);
 }
 
+function parseTime(value: unknown): number | null {
+  if (typeof value !== 'string') return null;
+
+  const ms = Date.parse(value);
+
+  return Number.isFinite(ms) ? ms : null;
+}
+
+type MutableTrendBucket = {
+  key: string;
+  startMs: number;
+  endMs: number;
+  visitors: Set<string>;
+  sessions: Set<string>;
+  pageViews: number;
+  ritualStarts: number;
+  ritualCompletions: number;
+  channels: Map<
+    string,
+    {
+      visitors: Set<string>;
+      sessions: Set<string>;
+      pageViews: number;
+      ritualStarts: number;
+      ritualCompletions: number;
+    }
+  >;
+};
+
+function dayBuckets(ms: number): { key: string; startMs: number; endMs: number } {
+  const start = new Date(ms);
+  start.setUTCHours(0, 0, 0, 0);
+  const startMs = start.getTime();
+
+  return {
+    key: start.toISOString().slice(0, 10),
+    startMs,
+    endMs: startMs + 86_400_000,
+  };
+}
+
+function monthBuckets(ms: number): { key: string; startMs: number; endMs: number } {
+  const date = new Date(ms);
+  const startMs = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1);
+  const endMs = Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1);
+
+  return {
+    key: new Date(startMs).toISOString().slice(0, 7),
+    startMs,
+    endMs,
+  };
+}
+
+function trendBucket(
+  map: Map<string, MutableTrendBucket>,
+  range: { key: string; startMs: number; endMs: number }
+): MutableTrendBucket {
+  const existing = map.get(range.key);
+
+  if (existing) return existing;
+
+  const bucket: MutableTrendBucket = {
+    key: range.key,
+    startMs: range.startMs,
+    endMs: range.endMs,
+    visitors: new Set<string>(),
+    sessions: new Set<string>(),
+    pageViews: 0,
+    ritualStarts: 0,
+    ritualCompletions: 0,
+    channels: new Map(),
+  };
+
+  map.set(range.key, bucket);
+  return bucket;
+}
+
+function channelBucket(bucket: MutableTrendBucket, channel: string) {
+  const existing = bucket.channels.get(channel);
+
+  if (existing) return existing;
+
+  const created = {
+    visitors: new Set<string>(),
+    sessions: new Set<string>(),
+    pageViews: 0,
+    ritualStarts: 0,
+    ritualCompletions: 0,
+  };
+
+  bucket.channels.set(channel, created);
+  return created;
+}
+
+function addTrendEvent(
+  bucket: MutableTrendBucket,
+  channel: string,
+  visitorKey: string,
+  sessionKey: string,
+  eventName: string
+): void {
+  bucket.visitors.add(visitorKey);
+  bucket.sessions.add(sessionKey);
+
+  const channelRow = channelBucket(bucket, channel);
+  channelRow.visitors.add(visitorKey);
+  channelRow.sessions.add(sessionKey);
+
+  if (eventName === 'page_view') {
+    bucket.pageViews += 1;
+    channelRow.pageViews += 1;
+  } else if (eventName === 'ritual_open') {
+    bucket.ritualStarts += 1;
+    channelRow.ritualStarts += 1;
+  } else if (eventName === 'ritual_complete') {
+    bucket.ritualCompletions += 1;
+    channelRow.ritualCompletions += 1;
+  }
+}
+
+function serializeTrend(
+  buckets: Map<string, MutableTrendBucket>,
+  granularity: 'day' | 'month',
+  coverageStartMs: number | null,
+  untilMs: number,
+  firstVisitorMs: Map<string, number>
+): TempleAnalyticsTrendSeries {
+  if (coverageStartMs === null) {
+    return {
+      available: false,
+      granularity,
+      reliableSince: null,
+      points: [],
+    };
+  }
+
+  const rangeFor = granularity === 'day' ? dayBuckets : monthBuckets;
+  const ranges: Array<{ key: string; startMs: number; endMs: number }> = [];
+  const lastRange = rangeFor(Math.max(coverageStartMs, untilMs));
+
+  for (
+    let cursor = rangeFor(coverageStartMs).startMs;
+    cursor <= lastRange.startMs;
+    cursor = rangeFor(cursor).endMs
+  ) {
+    ranges.push(rangeFor(cursor));
+  }
+
+  const points = ranges.map((range) => {
+    const bucket = buckets.get(range.key) ?? {
+      key: range.key,
+      startMs: range.startMs,
+      endMs: range.endMs,
+      visitors: new Set<string>(),
+      sessions: new Set<string>(),
+      pageViews: 0,
+      ritualStarts: 0,
+      ritualCompletions: 0,
+      channels: new Map(),
+    };
+    let newVisitors = 0;
+
+    firstVisitorMs.forEach((firstMs) => {
+      if (firstMs >= coverageStartMs && firstMs >= bucket.startMs && firstMs < bucket.endMs) {
+        newVisitors += 1;
+      }
+    });
+
+    const byChannel: Record<string, TempleAnalyticsBreakdown> = {};
+
+    bucket.channels.forEach((value, key) => {
+      byChannel[key] = {
+        visitors: value.visitors.size,
+        sessions: value.sessions.size,
+        pageViews: value.pageViews,
+        ritualStarts: value.ritualStarts,
+        ritualCompletions: value.ritualCompletions,
+      };
+    });
+
+    return {
+      key: bucket.key,
+      since: new Date(Math.max(bucket.startMs, coverageStartMs)).toISOString(),
+      until: new Date(bucket.endMs).toISOString(),
+      activeVisitors: bucket.visitors.size,
+      newVisitors,
+      sessions: bucket.sessions.size,
+      pageViews: bucket.pageViews,
+      ritualStarts: bucket.ritualStarts,
+      ritualCompletions: bucket.ritualCompletions,
+      byChannel,
+    } satisfies TempleAnalyticsTrendPoint;
+  });
+
+  return {
+    available: points.length > 0,
+    granularity,
+    reliableSince: new Date(coverageStartMs).toISOString(),
+    points,
+  };
+}
+
 /**
  * Builds the owner-facing report from event rows. It is pure so the metric
  * definitions are testable without a database, and it defensively de-duplicates
@@ -295,6 +587,7 @@ export function buildTempleAnalyticsReport(
     nowMs?: number;
     windowDays?: number;
     reliableSince?: string | null;
+    tributeCompletions?: number | null;
   } = {}
 ): TempleAnalyticsReport {
   const nowMs = options.nowMs ?? Date.now();
@@ -313,6 +606,9 @@ export function buildTempleAnalyticsReport(
   const byChannel: Record<string, TempleAnalyticsBreakdown> = {};
   const bySource: Record<string, TempleAnalyticsBreakdown> = {};
   const byRitual: Record<string, TempleAnalyticsRitualBreakdown> = {};
+  const dailyTrend = new Map<string, MutableTrendBucket>();
+  const monthlyTrend = new Map<string, MutableTrendBucket>();
+  const firstVisitorMs = new Map<string, number>();
 
   let pageViews = 0;
   let ritualStarts = 0;
@@ -358,6 +654,12 @@ export function buildTempleAnalyticsReport(
 
     if (earliest === null || occurredMs < earliest) earliest = occurredMs;
 
+    const previousFirst = firstVisitorMs.get(visitorKey);
+
+    if (previousFirst === undefined || occurredMs < previousFirst) {
+      firstVisitorMs.set(visitorKey, occurredMs);
+    }
+
     visitors.add(visitorKey);
     sessions.add(sessionKey);
     addToSet(channelVisitors, channel, visitorKey);
@@ -370,6 +672,21 @@ export function buildTempleAnalyticsReport(
       days.add(day);
       visitorDays.set(visitorKey, days);
     }
+
+    addTrendEvent(
+      trendBucket(dailyTrend, dayBuckets(occurredMs)),
+      channel,
+      visitorKey,
+      sessionKey,
+      row.event_name
+    );
+    addTrendEvent(
+      trendBucket(monthlyTrend, monthBuckets(occurredMs)),
+      channel,
+      visitorKey,
+      sessionKey,
+      row.event_name
+    );
 
     const channelBreakdown = bucket(byChannel, channel);
     const sourceBreakdown = bucket(bySource, source);
@@ -423,6 +740,26 @@ export function buildTempleAnalyticsReport(
     }
   });
 
+  const tributeCompletions =
+    typeof options.tributeCompletions === 'number' &&
+    Number.isFinite(options.tributeCompletions) &&
+    options.tributeCompletions >= 0
+      ? Math.floor(options.tributeCompletions)
+      : null;
+
+  if (tributeCompletions !== null) {
+    byRitual.TRIBUTE = byRitual.TRIBUTE ?? { starts: 0, completions: 0 };
+    byRitual.TRIBUTE.completions = tributeCompletions;
+  }
+
+  const explicitReliableSince = parseTime(options.reliableSince);
+  const reliableSinceMs =
+    explicitReliableSince === null
+      ? earliest
+      : earliest === null
+        ? explicitReliableSince
+        : Math.max(earliest, explicitReliableSince);
+
   return {
     since: new Date(sinceMs).toISOString(),
     until: new Date(untilMs).toISOString(),
@@ -432,6 +769,7 @@ export function buildTempleAnalyticsReport(
     pageViews,
     ritualStarts,
     ritualCompletions,
+    tributeCompletions,
     conversionRate:
       ritualStarts === 0
         ? null
@@ -442,8 +780,12 @@ export function buildTempleAnalyticsReport(
     byChannel,
     bySource,
     byRitual,
-    reliableSince:
-      options.reliableSince ?? (earliest === null ? null : new Date(earliest).toISOString()),
+    trends: {
+      daily: serializeTrend(dailyTrend, 'day', reliableSinceMs, untilMs, firstVisitorMs),
+      monthly: serializeTrend(monthlyTrend, 'month', reliableSinceMs, untilMs, firstVisitorMs),
+    },
+    ritualDefinitions: TEMPLE_RITUAL_METRIC_DEFINITIONS,
+    reliableSince: reliableSinceMs === null ? null : new Date(reliableSinceMs).toISOString(),
     methodology: TEMPLE_ANALYTICS_METHODOLOGY,
   };
 }

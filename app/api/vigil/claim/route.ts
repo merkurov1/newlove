@@ -11,7 +11,7 @@ import { resolveVigilIdentity } from '@/lib/vigil/identity';
 import { awardFragments, resolveHeartOwner } from '@/lib/heart/fragments.server';
 import {
   appendTempleAnalyticsCookies,
-  recordTempleAnalyticsEvent,
+  tryRecordTempleAnalyticsEvent,
 } from '@/lib/temple/analytics.server';
 import { templeAnalyticsActionKey } from '@/lib/temple/analytics';
 
@@ -197,7 +197,7 @@ export async function POST(req: Request) {
 
     // Conversion analytics is server-derived from the accepted claim, never
     // from a browser event. The key is stable for the same spark window.
-    const analytics = await recordTempleAnalyticsEvent(supabaseAdmin, req, {
+    const analytics = await tryRecordTempleAnalyticsEvent(supabaseAdmin, req, {
       eventName: 'ritual_complete',
       identity,
       ritual: 'VIGIL_SPARK',

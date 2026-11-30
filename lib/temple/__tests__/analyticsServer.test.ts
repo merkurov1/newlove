@@ -11,6 +11,7 @@ import {
   resolveTempleAnalyticsVisitor,
   templeAnalyticsChannelFromRequest,
   templeAnalyticsSourceFromRequest,
+  tryRecordTempleAnalyticsEvent,
 } from '@/lib/temple/analytics.server';
 
 const USER_ID = '11111111-1111-4111-8111-111111111111';
@@ -173,6 +174,25 @@ describe('Temple analytics privacy', () => {
     }>;
 
     expect(rows[rows.length - 1].event_key).toBe('stable-client-key');
+  });
+});
+
+describe('Temple analytics failure isolation', () => {
+  it('never throws into a completed ritual when the analytics client explodes', async () => {
+    const brokenClient = {
+      from() {
+        throw new Error('analytics table unavailable');
+      },
+    } as unknown as SupabaseClient;
+
+    const result = await tryRecordTempleAnalyticsEvent(brokenClient, request(), {
+      eventName: 'ritual_complete',
+      ritual: 'VIGIL_SPARK',
+      eventKey: 'vigil:1:now',
+    });
+
+    expect(result.ok).toBe(false);
+    expect(result.setCookies).toEqual([]);
   });
 });
 

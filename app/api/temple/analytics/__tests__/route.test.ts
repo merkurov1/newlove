@@ -6,7 +6,7 @@ const mockRequireAdmin = jest.fn();
 const mockGetClient = jest.fn(() => ({ service: true }));
 const mockResolveIdentity = jest.fn();
 const mockRecord = jest.fn();
-const mockLoad = jest.fn();
+const mockLoadSnapshot = jest.fn();
 const mockAppend = jest.fn();
 
 jest.mock('@/lib/serverAuth', () => ({
@@ -27,8 +27,11 @@ jest.mock('@/lib/temple/identity', () => ({
 
 jest.mock('@/lib/temple/analytics.server', () => ({
   appendTempleAnalyticsCookies: (...args: unknown[]) => mockAppend(...args),
-  loadTempleAnalyticsEvents: (...args: unknown[]) => mockLoad(...args),
   recordTempleAnalyticsEvent: (...args: unknown[]) => mockRecord(...args),
+}));
+
+jest.mock('@/lib/temple/audience.server', () => ({
+  loadTempleAudienceSnapshot: (...args: unknown[]) => mockLoadSnapshot(...args),
 }));
 
 const { GET, POST } = require('../route') as {
@@ -52,7 +55,22 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockResolveIdentity.mockResolvedValue(null);
   mockRecord.mockResolvedValue({ ok: true, setCookies: ['session=1'] });
-  mockLoad.mockResolvedValue([]);
+  mockLoadSnapshot.mockResolvedValue({
+    report: {
+      windowDays: 7,
+      uniqueVisitors: 1,
+      sessions: 1,
+      pageViews: 1,
+      trends: { daily: { available: true, points: [] }, monthly: { available: true, points: [] } },
+    },
+    telegram: {
+      available: true,
+      totalProfiles: 13,
+      active: { day: 1, week: 4, month: 9 },
+      newProfiles: { available: false, daily: [], monthly: [] },
+    },
+    sources: { analyticsEvents: true, telegramProfiles: true, tributeLedger: true },
+  });
 });
 
 describe('POST /api/temple/analytics', () => {
@@ -95,44 +113,60 @@ describe('POST /api/temple/analytics', () => {
 });
 
 describe('GET /api/temple/analytics', () => {
-  it('denies anonymous visitors', async () => {
+  it('denies anonymous visitors before loading any private source', async () => {
     mockRequireAdmin.mockRejectedValue(new Error('Unauthorized'));
 
     const response = await GET(getRequest());
 
     expect(response.status).toBe(401);
-    expect(mockLoad).not.toHaveBeenCalled();
+    expect(mockLoadSnapshot).not.toHaveBeenCalled();
   });
 
-  it('returns aggregates only for an admin', async () => {
+  it('returns only aggregate report and Telegram profile counts for an admin', async () => {
     mockRequireAdmin.mockResolvedValue({ id: 'admin', role: 'ADMIN' });
-    mockLoad.mockResolvedValue([
-      {
-        event_key: 'e1',
-        event_name: 'page_view',
-        occurred_at: new Date().toISOString(),
-        visitor_key: 'v1:secret-hash',
-        session_key: 's1',
-        identity_kind: 'guest',
-        channel: 'web',
-        source: 'direct',
-        path: '/temple',
-        ritual: null,
-      },
-    ]);
 
     const response = await GET(getRequest('?days=7'));
     const payload = (await response.json()) as Record<string, unknown>;
-    const report = payload.report as Record<string, unknown>;
 
     expect(response.status).toBe(200);
-    expect(report).toMatchObject({
-      windowDays: 7,
-      uniqueVisitors: 1,
-      sessions: 1,
-      pageViews: 1,
+    expect(payload).toMatchObject({
+      ok: true,
+      report: {
+        windowDays: 7,
+        uniqueVisitors: 1,
+        sessions: 1,
+        pageViews: 1,
+      },
+      telegram: {
+        totalProfiles: 13,
+        active: { day: 1, week: 4, month: 9 },
+      },
+      sources: { analyticsEvents: true, telegramProfiles: true, tributeLedger: true },
     });
-    expect(JSON.stringify(payload)).not.toContain('v1:secret-hash');
+    expect(mockLoadSnapshot).toHaveBeenCalledWith(expect.anything(), {
+      nowMs: expect.any(Number),
+      windowDays: 7,
+    });
     expect(JSON.stringify(payload)).not.toContain('visitor_key');
+    expect(JSON.stringify(payload)).not.toContain('telegram_id');
+  });
+
+  it('keeps serving partial sources when one loader reports an error', async () => {
+    mockRequireAdmin.mockResolvedValue({ id: 'admin', role: 'ADMIN' });
+    mockLoadSnapshot.mockResolvedValue({
+      report: { windowDays: 30, uniqueVisitors: 0, sessions: 0, pageViews: 0 },
+      telegram: {
+        available: false,
+        totalProfiles: null,
+        active: { day: null, week: null, month: null },
+      },
+      sources: { analyticsEvents: false, telegramProfiles: false, tributeLedger: false },
+    });
+
+    const response = await GET(getRequest('?days=30'));
+    const payload = (await response.json()) as Record<string, unknown>;
+
+    expect(response.status).toBe(200);
+    expect(payload.telegram).toMatchObject({ totalProfiles: null });
   });
 });

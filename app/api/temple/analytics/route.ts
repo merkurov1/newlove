@@ -9,16 +9,15 @@ import { checkRateLimit, getClientIp } from '@/lib/rateLimit';
 import { resolveTempleIdentity, type TempleIdentity } from '@/lib/temple/identity';
 import {
   TEMPLE_ANALYTICS_CLIENT_EVENT_NAMES,
-  buildTempleAnalyticsReport,
   isTempleAnalyticsClientEventName,
   sanitizeTempleAnalyticsPath,
   sanitizeTempleAnalyticsSource,
 } from '@/lib/temple/analytics';
 import {
   appendTempleAnalyticsCookies,
-  loadTempleAnalyticsEvents,
   recordTempleAnalyticsEvent,
 } from '@/lib/temple/analytics.server';
+import { loadTempleAudienceSnapshot } from '@/lib/temple/audience.server';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -150,22 +149,20 @@ export async function GET(req: Request) {
   const url = new URL(req.url);
   const windowDays = dayWindow(url.searchParams.get('days'));
   const nowMs = Date.now();
-  const sinceMs = nowMs - windowDays * 86_400_000;
 
   try {
     const client = getServerSupabaseClient({ useServiceRole: true });
-    const rows = await loadTempleAnalyticsEvents(client, {
-      sinceMs,
-      untilMs: nowMs,
+    const snapshot = await loadTempleAudienceSnapshot(client, {
+      nowMs,
+      windowDays,
     });
 
     return NextResponse.json(
       {
         ok: true,
-        report: buildTempleAnalyticsReport(rows, {
-          nowMs,
-          windowDays,
-        }),
+        report: snapshot.report,
+        telegram: snapshot.telegram,
+        sources: snapshot.sources,
       },
       { status: 200, headers: NO_STORE }
     );

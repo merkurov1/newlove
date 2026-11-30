@@ -10,6 +10,8 @@ function read(file: string): string {
 const PRIVACY = read('migrations/2026-11-27_temple_privacy_hardening.sql');
 const ANALYTICS = read('migrations/2026-11-27_temple_analytics.sql');
 const RECONCILE = read('migrations/2026-11-27_vigil_spark_metrics_reconcile.sql');
+const FIRST_SEEN = read('migrations/2026-12-22_temple_telegram_first_seen.sql');
+const SECURITY = read('migrations/2026-10-30_security_hardening_private_data.sql');
 const CLAIM_ROUTE = read('app/api/vigil/claim/route.ts');
 const CONTROLLER = read('app/vigil/useVigilController.ts');
 
@@ -139,5 +141,25 @@ describe('Temple analytics schema privacy', () => {
     );
     expect(RECONCILE).toContain('security definer');
     expect(RECONCILE).toContain("set search_path = ''");
+  });
+
+  it('keeps temple_users private while adding exact first-seen tracking', () => {
+    expect(SECURITY).toContain('revoke all on table public.temple_users from anon, authenticated');
+    expect(FIRST_SEEN).toContain('add column if not exists first_seen_at');
+    expect(FIRST_SEEN).toContain('before insert on public.temple_users');
+    expect(FIRST_SEEN).toContain('security definer');
+    expect(FIRST_SEEN).toContain("set search_path = ''");
+    expect(FIRST_SEEN).toContain(
+      'revoke all on table public.temple_users from public, anon, authenticated'
+    );
+    expect(FIRST_SEEN).toContain(
+      'revoke all on function public.set_temple_user_first_seen() from anon, authenticated'
+    );
+    expect(FIRST_SEEN).toContain(
+      'grant select, insert, update on table public.temple_users to service_role'
+    );
+    // Historical first launches are unknown and must never be reconstructed.
+    expect(FIRST_SEEN).not.toMatch(/update\s+public\.temple_users/i);
+    expect(FIRST_SEEN).toContain('NULL for historical rows');
   });
 });

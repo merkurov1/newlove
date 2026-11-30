@@ -8,6 +8,7 @@ import {
   sanitizeTempleAnalyticsPath,
   sanitizeTempleAnalyticsSource,
   templeAnalyticsActionKey,
+  templeRitualFromPath,
   type TempleAnalyticsEventRow,
 } from '@/lib/temple/analytics';
 
@@ -128,9 +129,23 @@ describe('Temple analytics event contract', () => {
     expect(sanitizeTempleAnalyticsPath('/temple')).toBe('/temple');
     expect(sanitizeTempleAnalyticsPath('/vigil?token=secret')).toBe('/vigil');
     expect(sanitizeTempleAnalyticsPath('/temple/whispers#x')).toBe('/temple/whispers');
+    expect(sanitizeTempleAnalyticsPath('/ru/temple?lang=ru')).toBe('/ru/temple');
+    expect(sanitizeTempleAnalyticsPath('/de/heartandangel/calm')).toBe('/de/heartandangel/calm');
     expect(sanitizeTempleAnalyticsPath('/admin/users')).toBeNull();
+    expect(sanitizeTempleAnalyticsPath('/ru/admin/users')).toBeNull();
     expect(sanitizeTempleAnalyticsPath('https://evil.test/temple')).toBeNull();
     expect(sanitizeTempleAnalyticsPath(null)).toBeNull();
+  });
+
+  it('attributes shared MODAL_OPEN surfaces to canonical rituals', () => {
+    expect(templeRitualFromPath('/heartandangel/calm')).toBe('MEDITATION');
+    expect(templeRitualFromPath('/ru/heartandangel/letitgo')).toBe('ASH');
+    expect(templeRitualFromPath('/absolution')).toBe('ABSOLUTION');
+    expect(templeRitualFromPath('/fr/cast')).toBe('CAST');
+    expect(templeRitualFromPath('/vigil')).toBe('VIGIL_SPARK');
+    expect(templeRitualFromPath('/de/tribute')).toBe('TRIBUTE');
+    expect(templeRitualFromPath('/temple')).toBeNull();
+    expect(templeRitualFromPath('/admin/temple')).toBeNull();
   });
 
   it('reduces sources to a coarse host or campaign token', () => {

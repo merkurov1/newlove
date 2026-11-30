@@ -7,6 +7,7 @@ const mockClaim = jest.fn();
 const mockStatus = jest.fn();
 const mockNotify = jest.fn();
 const mockRpc = jest.fn();
+let analyticsFails = false;
 
 type HeartState = {
   events: Map<string, string>;
@@ -135,6 +136,7 @@ jest.mock('@supabase/supabase-js', () => ({
       }
 
       if (table === 'temple_analytics_sessions' || table === 'temple_analytics_events') {
+        if (analyticsFails) throw new Error('analytics unavailable');
         return { upsert: async () => ({ error: null }) };
       }
 
@@ -169,6 +171,7 @@ function rpcCalls() {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  analyticsFails = false;
   resetHeartState();
   mockIdentity.mockResolvedValue(identity);
   mockClaim.mockResolvedValue({
@@ -252,6 +255,18 @@ describe('/api/vigil/claim', () => {
 
   it('keeps the Vigil successful when the channel announcement fails', async () => {
     mockNotify.mockRejectedValueOnce(new Error('Telegram unavailable'));
+
+    const response = await POST(makeRequest());
+    const payload = (await response.json()) as Record<string, unknown>;
+
+    expect(response.status).toBe(200);
+    expect(payload.ok).toBe(true);
+    expect(mockNotify).toHaveBeenCalledTimes(1);
+    expect(mockRpc).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the successful spark when analytics writes are unavailable', async () => {
+    analyticsFails = true;
 
     const response = await POST(makeRequest());
     const payload = (await response.json()) as Record<string, unknown>;

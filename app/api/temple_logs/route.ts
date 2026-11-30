@@ -18,9 +18,9 @@ import {
 } from '@/lib/temple/publicTrace'
 import {
   appendTempleAnalyticsCookies,
-  recordTempleAnalyticsEvent,
+  tryRecordTempleAnalyticsEvent,
 } from '@/lib/temple/analytics.server'
-import { templeAnalyticsActionKey } from '@/lib/temple/analytics'
+import { templeAnalyticsActionKey, templeRitualFromPath } from '@/lib/temple/analytics'
 
 export const runtime = 'nodejs'
 
@@ -204,11 +204,21 @@ export async function POST(req: Request) {
         data && typeof data === 'object'
           ? (data as { id?: unknown }).id
           : null
-      const analytics = await recordTempleAnalyticsEvent(supabase, req, {
+      const analyticsPath =
+        typeof metadata.path === 'string' ? metadata.path : null
+      // MODAL_OPEN is shared by every ritual surface. Attribute it to the
+      // canonical ritual from the allowlisted path instead of emitting one
+      // anonymous UNKNOWN bucket for Calm, Cast, Absolution and Vigil.
+      const analyticsRitual =
+        eventType === 'MODAL_OPEN'
+          ? templeRitualFromPath(analyticsPath) ??
+            (typeof metadata.ritual === 'string' ? metadata.ritual : eventType)
+          : eventType
+      const analytics = await tryRecordTempleAnalyticsEvent(supabase, req, {
         eventName: analyticsEvent,
         identity,
-        ritual: eventType,
-        path: typeof metadata.path === 'string' ? metadata.path : null,
+        ritual: analyticsRitual,
+        path: analyticsPath,
         eventKey:
           logId === null || logId === undefined
             ? null

@@ -354,6 +354,28 @@ export async function recordTempleAnalyticsEvent(
   }
 }
 
+/**
+ * Never-throw wrapper for ritual/auth call sites. Even if the analytics module
+ * itself fails in an unexpected way, the committed ritual or authentication
+ * result must stay successful.
+ */
+export async function tryRecordTempleAnalyticsEvent(
+  client: SupabaseClient,
+  request: Request,
+  input: RecordTempleAnalyticsOptions
+): Promise<RecordTempleAnalyticsResult> {
+  try {
+    return await recordTempleAnalyticsEvent(client, request, input);
+  } catch (error) {
+    console.warn(
+      'Temple analytics event skipped:',
+      error instanceof Error ? error.message : String(error)
+    );
+
+    return { ok: false, setCookies: [], error: 'analytics unavailable' };
+  }
+}
+
 export function appendTempleAnalyticsCookies(
   response: Response,
   setCookies: readonly string[]

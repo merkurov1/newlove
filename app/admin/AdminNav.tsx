@@ -23,7 +23,10 @@ const groups = [
   },
   {
     title: 'Аудитория',
-    links: [{ href: '/admin/users', label: 'Пользователи и подписчики', icon: '○' }],
+    links: [
+      { href: '/admin/users', label: 'Пользователи и подписчики', icon: '○' },
+      { href: '/admin/temple', label: 'Temple · аудитория', icon: '◌' },
+    ],
   },
   {
     title: 'Integrations',

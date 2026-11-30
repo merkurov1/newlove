@@ -238,6 +238,21 @@ describe('POST /api/temple_logs identity attribution', () => {
     expect(mockInsert).not.toHaveBeenCalled();
   });
 
+  it('keeps a successful ritual when the analytics sink is unavailable', async () => {
+    const response = await POST(
+      makeRequest({
+        event_type: 'ASH',
+        message: 'Released a burden',
+        author: 'Mallory',
+      })
+    );
+
+    expect(response.status).toBe(201);
+    expect(insertedRow()).toMatchObject({ event_type: 'ASH' });
+    // The fake client only knows temple_log; analytics tables fail closed.
+    expect(mockInsert).toHaveBeenCalledTimes(1);
+  });
+
   it('still rejects event types owned by trusted server routes', async () => {
     for (const eventType of ['VIGIL', 'VIGIL_SPARK', 'CAST', 'TRIBUTE']) {
       const response = await POST(

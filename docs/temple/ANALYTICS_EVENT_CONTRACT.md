@@ -75,7 +75,12 @@ message is stored.
 The report is served by `GET /api/temple/analytics?days=30`. It requires
 `requireAdminFromRequest` (admin secret, allowlisted Telegram Mini App admin,
 Supabase admin JWT or admin cookie session). It returns aggregates only, never
-rows.
+rows. The response also contains `telegram` profile totals/active windows and
+`report.trends` daily/monthly points. The owner page is `/admin/temple`.
+
+See `docs/temple/AUDIENCE_ANALYTICS.md` for the exact/approximate/unavailable
+classification, the Telegram-profile first-seen migration and the historical
+gap disclosure.
 
 ## Retention and privacy
 
