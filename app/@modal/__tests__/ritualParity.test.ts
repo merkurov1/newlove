@@ -92,6 +92,17 @@ describe('ritual modal and standalone route parity', () => {
     );
   });
 
+  it('keeps Tribute in the shared modal without a second header or background', () => {
+    const modalSource = read('app/@modal/(.)tribute/page.tsx');
+    const tributeSource = read('app/tribute/TributeExperience.tsx');
+
+    expect(modalSource).toContain('RitualModal');
+    expect(modalSource).toContain('<TributeExperience embedded />');
+    expect(modalSource).not.toContain('TempleTopBar');
+    expect(tributeSource).toContain('!embedded && <TempleTopBar');
+    expect(tributeSource).toContain("data-tribute-surface=\"night-chapel\"");
+  });
+
   it('keeps Absolution in the shared RitualModal shell with no second dialog', () => {
     const modalSource = read('app/@modal/(.)absolution/page.tsx');
     const shellSource = read('components/temple/RitualModal.tsx');

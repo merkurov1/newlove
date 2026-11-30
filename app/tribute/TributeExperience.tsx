@@ -2,9 +2,10 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createClient } from '@/lib/supabase-browser';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 
 import TempleTopBar from '@/components/TempleTopBar';
+import styles from './tribute.module.css';
 import { readPierrotTributeAttribution } from '@/lib/pierrot/orderAttribution';
 import {
   MAX_TRIBUTE_AMOUNT,
@@ -12,10 +13,7 @@ import {
   isPartialTributeAmount,
   parseTributeAmountInput,
 } from '@/lib/tributes/amount';
-import {
-  isTributeTempleLogEvent,
-  tributeSignalDonorName,
-} from '@/lib/tributes/realtime';
+import { isTributeTempleLogEvent, tributeSignalDonorName } from '@/lib/tributes/realtime';
 import {
   markTributeConfirmedOnce,
   trackTributeAmountSelected,
@@ -41,12 +39,7 @@ const FOCUS_VERIFY_THROTTLE_MS = 5_000;
 
 const supabase = createClient();
 
-type PaymentState =
-  | 'verifying'
-  | 'confirmed'
-  | 'processing'
-  | 'cancelled'
-  | 'failed';
+type PaymentState = 'verifying' | 'confirmed' | 'processing' | 'cancelled' | 'failed';
 
 type PaymentResult = {
   state: PaymentState;
@@ -94,15 +87,10 @@ type CheckoutResponse = {
 };
 
 type TelegramWebApp = {
-  openLink?: (
-    url: string,
-    options?: { try_instant_view?: boolean }
-  ) => void;
+  openLink?: (url: string, options?: { try_instant_view?: boolean }) => void;
   HapticFeedback?: {
     impactOccurred?: (style: 'light' | 'medium' | 'heavy') => void;
-    notificationOccurred?: (
-      type: 'success' | 'error' | 'warning'
-    ) => void;
+    notificationOccurred?: (type: 'success' | 'error' | 'warning') => void;
   };
 };
 
@@ -161,6 +149,7 @@ export default function TributeExperience({
 } = {}) {
   const { copy, language } = useTempleLocale();
   const t = copy.tribute;
+  const reduceMotion = useReducedMotion() === true;
   const selectedPreset = presetAmount(initialAmount);
   const [amount, setAmount] = useState<number>(selectedPreset ?? 20);
   const [isCustom, setIsCustom] = useState(false);
@@ -173,16 +162,10 @@ export default function TributeExperience({
   const [lastDonor, setLastDonor] = useState<string | null>(null);
 
   const [result, setResult] = useState<PaymentResult | null>(null);
-  const [pendingSessionId, setPendingSessionId] = useState<string | null>(
-    null
-  );
-  const [checkoutFallbackUrl, setCheckoutFallbackUrl] = useState<string | null>(
-    null
-  );
+  const [pendingSessionId, setPendingSessionId] = useState<string | null>(null);
+  const [checkoutFallbackUrl, setCheckoutFallbackUrl] = useState<string | null>(null);
 
-  const channelNameRef = useRef(
-    `tribute-live-${Math.random().toString(36).slice(2, 10)}`
-  );
+  const channelNameRef = useRef(`tribute-live-${Math.random().toString(36).slice(2, 10)}`);
 
   const pulseTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const donorTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -237,35 +220,29 @@ export default function TributeExperience({
     }
   }, []);
 
-  const triggerHaptic = useCallback(
-    (style: 'light' | 'medium' | 'heavy') => {
-      try {
-        const tg = getTelegramWebApp();
+  const triggerHaptic = useCallback((style: 'light' | 'medium' | 'heavy') => {
+    try {
+      const tg = getTelegramWebApp();
 
-        if (tg?.HapticFeedback?.impactOccurred) {
-          tg.HapticFeedback.impactOccurred(style);
-        }
-      } catch {
-        // Telegram haptics are optional.
+      if (tg?.HapticFeedback?.impactOccurred) {
+        tg.HapticFeedback.impactOccurred(style);
       }
-    },
-    []
-  );
+    } catch {
+      // Telegram haptics are optional.
+    }
+  }, []);
 
-  const triggerNotification = useCallback(
-    (type: 'success' | 'error' | 'warning') => {
-      try {
-        const tg = getTelegramWebApp();
+  const triggerNotification = useCallback((type: 'success' | 'error' | 'warning') => {
+    try {
+      const tg = getTelegramWebApp();
 
-        if (tg?.HapticFeedback?.notificationOccurred) {
-          tg.HapticFeedback.notificationOccurred(type);
-        }
-      } catch {
-        // Telegram haptics are optional.
+      if (tg?.HapticFeedback?.notificationOccurred) {
+        tg.HapticFeedback.notificationOccurred(type);
       }
-    },
-    []
-  );
+    } catch {
+      // Telegram haptics are optional.
+    }
+  }, []);
 
   const triggerPulse = useCallback(
     (donorName: string | null) => {
@@ -320,9 +297,7 @@ export default function TributeExperience({
           }
         );
 
-        const payload: VerificationPayload = await response
-          .json()
-          .catch(() => ({}));
+        const payload: VerificationPayload = await response.json().catch(() => ({}));
 
         if (payload.status === 'confirmed') {
           const received =
@@ -419,13 +394,11 @@ export default function TributeExperience({
           filter: 'event_type=eq.TRIBUTE',
         },
         (payload) => {
-          const newRow = payload.new as
-            | {
-                event_type?: unknown;
-                public_name?: unknown;
-                author?: unknown;
-              }
-            | null;
+          const newRow = payload.new as {
+            event_type?: unknown;
+            public_name?: unknown;
+            author?: unknown;
+          } | null;
 
           if (!isTributeTempleLogEvent(newRow)) return;
 
@@ -556,16 +529,12 @@ export default function TributeExperience({
   const busy = loading || result?.state === 'verifying';
 
   const handleTribute = async () => {
-    const submitAmount = isCustom
-      ? parseTributeAmountInput(customText)
-      : amount;
+    const submitAmount = isCustom ? parseTributeAmountInput(customText) : amount;
 
     if (busy) return;
 
     if (submitAmount === null || !Number.isFinite(submitAmount)) {
-      setErrorMsg(
-        t.errors.amount
-      );
+      setErrorMsg(t.errors.amount);
       return;
     }
 
@@ -618,17 +587,11 @@ export default function TributeExperience({
       }
 
       if (!res.ok) {
-        throw new Error(
-          data.error ||
-            data.message ||
-            t.errors.generic
-        );
+        throw new Error(data.error || data.message || t.errors.generic);
       }
 
       if (!data.url) {
-        throw new Error(
-          t.errors.generic
-        );
+        throw new Error(t.errors.generic);
       }
 
       if (typeof data.sessionId === 'string' && data.sessionId) {
@@ -672,11 +635,7 @@ export default function TributeExperience({
       console.error('Tribute checkout error:', error);
 
       setErrorMsg(
-        localizeCheckoutError(
-          error instanceof Error ? error.message : '',
-          language,
-          t.errors
-        )
+        localizeCheckoutError(error instanceof Error ? error.message : '', language, t.errors)
       );
       setLoading(false);
       triggerNotification('error');
@@ -685,26 +644,24 @@ export default function TributeExperience({
   };
 
   const getHeartStyle = () => {
-    let filter =
-      'grayscale(80%) sepia(60%) brightness(0.8) contrast(1.1)';
+    let filter = 'grayscale(62%) sepia(18%) brightness(0.84) contrast(1.06) saturate(0.88)';
     let scale = 1;
-    let opacity = 0.9;
+    let opacity = 0.92;
 
     if (total24h > 50) {
-      filter =
-        'grayscale(20%) sepia(30%) brightness(1.1) contrast(1.05) saturate(1.3)';
-      opacity = 1;
+      filter = 'grayscale(34%) sepia(24%) brightness(0.96) contrast(1.05) saturate(1.06)';
+      opacity = 0.97;
     }
 
     if (total24h > 200) {
-      filter =
-        'grayscale(0%) sepia(0%) brightness(1.2) contrast(1.0) saturate(1.6)';
-      scale = 1.06;
+      filter = 'grayscale(14%) sepia(18%) brightness(1.02) contrast(1.02) saturate(1.14)';
+      scale = 1.018;
+      opacity = 1;
     }
 
     if (pulse) {
-      scale = 1.25;
-      filter = 'brightness(1.5) saturate(2.2)';
+      scale = 1.055;
+      filter = 'brightness(1.15) saturate(1.22)';
       opacity = 1;
     }
 
@@ -715,97 +672,75 @@ export default function TributeExperience({
     };
   };
 
-  const style = getHeartStyle();
-
-  const resultStyles: Record<PaymentState, string> = {
-    verifying: 'border-stone-600/60 bg-stone-900/80 text-stone-200',
-    confirmed: 'border-amber-300/50 bg-amber-950/30 text-amber-100',
-    processing: 'border-amber-300/30 bg-stone-900/80 text-stone-200',
-    cancelled: 'border-stone-700/70 bg-stone-900/80 text-stone-300',
-    failed: 'border-rose-500/40 bg-rose-950/25 text-rose-100',
-  };
+  const heartStyle = getHeartStyle();
 
   return (
     <div
-      className={
-        embedded
-          ? 'relative flex w-full flex-col overflow-x-hidden bg-[#141210] font-sans text-stone-200'
-          : 'tribute-page relative flex w-full flex-col overflow-x-hidden bg-[#141210] font-sans text-stone-200'
-      }
-      style={{
-        backgroundImage:
-          'radial-gradient(circle at 50% 40%, rgba(55, 40, 32, 0.75) 0%, rgba(20, 18, 16, 1) 90%)',
-      }}
+      className={`${embedded ? styles.pageModal : styles.page} tribute-page`}
+      data-tribute-surface="night-chapel"
+      data-tribute-variant={embedded ? 'modal' : 'page'}
+      data-temple-theme={embedded ? undefined : 'dark'}
     >
-      {!embedded && <div className="noise-overlay" />}
-
-      <div className="pointer-events-none absolute left-1/2 top-1/2 z-0 h-[600px] w-[600px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-gradient-to-tr from-amber-900/40 via-orange-950/20 to-transparent blur-[120px]" />
+      {!embedded && <div className={styles.grain} aria-hidden="true" />}
+      {!embedded && <div className={styles.aura} aria-hidden="true" />}
 
       {!embedded && <TempleTopBar backTo="temple" />}
 
-      <section
-        className={
-          embedded
-            ? 'relative z-10 mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center px-4 pb-6 pt-3'
-            : 'tribute-main relative z-10 mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center px-5 sm:px-8'
-        }
-      >
-        <header className={embedded ? 'mb-3 text-center' : 'mb-5 text-center sm:mb-6'}>
+      <section className={styles.stage}>
+        <header className={styles.header}>
           {!embedded && (
-            <h1 className="text-2xl font-semibold tracking-[0.3em] text-stone-100 sm:text-3xl">
-              {t.title.toUpperCase()}
-            </h1>
+            <>
+              <p className={styles.eyebrow}>{t.eyebrow}</p>
+              <h1 className={styles.title}>{t.title}</h1>
+              <p className={styles.subtitle}>{t.subtitle}</p>
+              <span className={styles.rule} aria-hidden="true" />
+            </>
           )}
 
-          <div
-            className="mt-2 font-mono text-[10px] font-medium uppercase tracking-[0.22em] text-stone-400"
-            aria-live="polite"
-          >
+          <p className={styles.statistic} aria-live="polite">
+            <span className={styles.statisticMark} aria-hidden="true">
+              ✦
+            </span>
             {t.tributes24h(total24h.toFixed(0))}
-          </div>
+          </p>
         </header>
 
         {result && (
           <div
-            className={`mb-5 w-full rounded-2xl border px-4 py-3 text-center shadow-lg backdrop-blur-md ${resultStyles[result.state]}`}
+            className={`${styles.notice} ${styles[result.state]}`}
             role={result.state === 'failed' ? 'alert' : 'status'}
             aria-live={result.state === 'failed' ? 'assertive' : 'polite'}
           >
-            <p className="font-serif text-sm tracking-wide">{result.title}</p>
-
-            <p className="mt-1 font-mono text-[10px] uppercase leading-relaxed tracking-[0.12em] opacity-80">
-              {result.detail}
-            </p>
+            <p className={styles.noticeTitle}>{result.title}</p>
+            <p className={styles.noticeDetail}>{result.detail}</p>
 
             {result.state === 'processing' && pendingSessionId && (
               <button
                 type="button"
                 onClick={() => void verifySession(pendingSessionId)}
-                className="mt-3 min-h-[44px] rounded-full border border-amber-300/30 bg-white/5 px-4 font-mono text-[10px] uppercase tracking-[0.14em] text-amber-100 transition-colors hover:bg-white/10"
+                className={styles.noticeAction}
               >
                 {t.checkStatus}
               </button>
             )}
 
             {result.state === 'cancelled' && (
-              <button
-                type="button"
-                onClick={() => setResult(null)}
-                className="mt-3 min-h-[44px] rounded-full border border-white/15 bg-white/5 px-4 font-mono text-[10px] uppercase tracking-[0.14em] text-stone-200 transition-colors hover:bg-white/10"
-              >
+              <button type="button" onClick={() => setResult(null)} className={styles.noticeAction}>
                 {t.offerAgain}
               </button>
             )}
           </div>
         )}
 
-        <div className="tribute-heart relative mb-6 flex h-44 w-44 items-center justify-center sm:mb-7 sm:h-56 sm:w-56">
-          <div
-            className="absolute inset-0 rounded-full bg-amber-700/10 blur-3xl transition-opacity duration-700"
+        <div className={styles.altar}>
+          <span
+            className={styles.altarHalo}
+            aria-hidden="true"
             style={{
-              opacity: pulse ? 1 : Math.max(total24h / 250, 0.35),
+              opacity: pulse ? 1 : Math.max(total24h / 250, 0.28),
             }}
           />
+          <span className={styles.altarRing} aria-hidden="true" />
 
           <video
             src={HEART_VIDEO}
@@ -815,49 +750,42 @@ export default function TributeExperience({
             playsInline
             preload="metadata"
             aria-label={t.heartAria}
-            className="relative h-full w-full rounded-full border border-white/10 object-cover"
+            className={styles.heartVideo}
             style={{
-              filter: style.filter,
-              transform: `scale(${style.scale})`,
-              opacity: style.opacity,
-              transition:
-                'all 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275)',
+              filter: heartStyle.filter,
+              transform: `scale(${heartStyle.scale})`,
+              opacity: heartStyle.opacity,
               boxShadow: pulse
-                ? '0 0 80px rgba(245,158,11,0.45)'
-                : '0 0 55px rgba(120,75,20,0.25)',
+                ? '0 0 44px -16px color-mix(in srgb, var(--coral) 68%, transparent)'
+                : undefined,
             }}
           />
 
-          <AnimatePresence>
-            {lastDonor && (
-              <motion.div
-                initial={{
-                  opacity: 0,
-                  y: 20,
-                  scale: 0.9,
-                }}
-                animate={{
-                  opacity: 1,
-                  y: 0,
-                  scale: 1,
-                }}
-                exit={{
-                  opacity: 0,
-                  y: -15,
-                  scale: 0.9,
-                }}
-                role="status"
-                className="absolute -bottom-9 w-full rounded-full border border-amber-300/25 bg-stone-950/75 px-3 py-1.5 text-center font-mono text-[10px] uppercase tracking-[0.14em] text-stone-200 shadow-lg backdrop-blur-md"
-              >
-                <span className="text-amber-400">♥</span>{' '}
-                {t.offeredTribute(lastDonor)}
-              </motion.div>
-            )}
-          </AnimatePresence>
+          <div className={styles.donorAnchor}>
+            <AnimatePresence>
+              {lastDonor && (
+                <motion.div
+                  initial={reduceMotion ? false : { opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={reduceMotion ? undefined : { opacity: 0, y: -5 }}
+                  transition={{ duration: reduceMotion ? 0 : 0.24, ease: 'easeOut' }}
+                  role="status"
+                  className={styles.donor}
+                >
+                  <span className={styles.donorHeart} aria-hidden="true">
+                    ♥
+                  </span>{' '}
+                  {t.offeredTribute(lastDonor)}
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
         </div>
 
-        <div className="w-full rounded-3xl border border-stone-800/80 bg-stone-900/90 p-5 shadow-2xl backdrop-blur-xl sm:p-8">
-          <div className="flex gap-2.5">
+        <div className={styles.panel}>
+          <p className={styles.amountLabel}>{t.amountTitle}</p>
+
+          <div className={styles.amounts} role="group" aria-label={t.amountTitle}>
             {PRESETS.map((value) => {
               const active = amount === value && !isCustom;
 
@@ -873,11 +801,8 @@ export default function TributeExperience({
                     triggerHaptic('light');
                     trackTributeAmountSelected(value, true);
                   }}
-                  className={`h-11 min-h-[44px] flex-1 rounded-full border px-3 font-mono text-xs tracking-wider transition-all active:scale-95 ${
-                    active
-                      ? 'border-amber-300/60 bg-white/15 text-amber-200 shadow-[0_0_20px_rgba(245,158,11,0.12)]'
-                      : 'border-white/15 bg-white/5 text-stone-400 hover:border-amber-300/40 hover:bg-white/10 hover:text-stone-200'
-                  }`}
+                  className={`${styles.amount} ${active ? styles.amountActive : ''}`}
+                  aria-pressed={active}
                 >
                   ${value}
                 </button>
@@ -893,10 +818,8 @@ export default function TributeExperience({
                 setErrorMsg(null);
                 triggerHaptic('light');
               }}
-              className={`h-11 min-h-[44px] w-12 rounded-full border font-mono text-xs transition-all active:scale-95 ${
-                isCustom
-                  ? 'border-amber-300/60 bg-white/15 text-amber-200'
-                  : 'border-white/15 bg-white/5 text-stone-400 hover:border-amber-300/40 hover:bg-white/10 hover:text-stone-200'
+              className={`${styles.amount} ${styles.amountCustom} ${
+                isCustom ? styles.amountActive : ''
               }`}
               aria-label={t.customAria}
               aria-pressed={isCustom}
@@ -905,28 +828,20 @@ export default function TributeExperience({
             </button>
           </div>
 
-          <AnimatePresence>
-            {isCustom && (
-              <motion.input
-                initial={{
-                  height: 0,
-                  opacity: 0,
-                }}
-                animate={{
-                  height: 'auto',
-                  opacity: 1,
-                }}
-                exit={{
-                  height: 0,
-                  opacity: 0,
-                }}
+          {isCustom && (
+            <div className={styles.customField}>
+              <label className={styles.srOnly} htmlFor="tribute-custom-amount">
+                {t.customAmount}
+              </label>
+              <input
+                id="tribute-custom-amount"
                 type="text"
                 inputMode="decimal"
                 autoComplete="off"
                 pattern="[0-9]*[.,]?[0-9]{0,2}"
                 aria-label={t.customAria}
-                className="mt-4 min-h-[48px] w-full rounded-xl border border-white/15 bg-white/5 p-3.5 text-center font-mono text-lg text-amber-200 outline-none transition-colors placeholder:text-stone-600 focus:border-amber-400/60 focus:bg-white/10"
-                placeholder={t.enterAmount}
+                className={styles.input}
+                placeholder={t.customPlaceholder}
                 value={customText}
                 onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
                   const next = e.target.value;
@@ -934,39 +849,29 @@ export default function TributeExperience({
                   if (!isPartialTributeAmount(next)) return;
 
                   setCustomText(next);
-                  setAmount(
-                    parseTributeAmountInput(next) ?? 0
-                  );
+                  setAmount(parseTributeAmountInput(next) ?? 0);
                   setErrorMsg(null);
                 }}
                 autoFocus
               />
-            )}
-          </AnimatePresence>
-
-          {errorMsg && (
-            <div
-              className="mt-4 text-center font-mono text-[10px] uppercase tracking-widest text-rose-400"
-              role="alert"
-            >
-              {errorMsg}
             </div>
           )}
 
+          {errorMsg && (
+            <p className={styles.error} role="alert">
+              {errorMsg}
+            </p>
+          )}
+
           {checkoutFallbackUrl && (
-            <div
-              className="mt-4 rounded-2xl border border-amber-300/25 bg-amber-950/20 p-4 text-center"
-              role="status"
-            >
-              <p className="font-mono text-[10px] uppercase leading-relaxed tracking-[0.14em] text-amber-100/90">
-                {t.telegramFallback}
-              </p>
+            <div className={styles.fallback} role="status">
+              <p className={styles.fallbackText}>{t.telegramFallback}</p>
 
               <a
                 href={checkoutFallbackUrl}
                 target="_blank"
                 rel="noreferrer noopener"
-                className="mt-3 inline-flex min-h-[44px] items-center justify-center rounded-full border border-amber-300/40 bg-white/10 px-5 font-serif text-[10px] uppercase tracking-[0.16em] text-amber-50"
+                className={styles.fallbackLink}
               >
                 {t.openInBrowser}
               </a>
@@ -975,7 +880,7 @@ export default function TributeExperience({
                 <button
                   type="button"
                   onClick={() => void verifySession(pendingSessionId)}
-                  className="mt-2 block w-full min-h-[44px] rounded-full border border-white/15 bg-white/5 px-4 font-mono text-[10px] uppercase tracking-[0.14em] text-stone-200"
+                  className={styles.noticeAction}
                 >
                   {t.checkStatus}
                 </button>
@@ -987,7 +892,7 @@ export default function TributeExperience({
             type="button"
             onClick={handleTribute}
             disabled={busy || !canSubmit}
-            className="mt-5 flex h-12 min-h-[48px] w-full items-center justify-center rounded-full border border-amber-300/30 bg-white/10 px-5 font-serif text-xs uppercase tracking-[0.18em] text-stone-100 shadow-md backdrop-blur-md transition-all hover:border-amber-300/60 hover:bg-white/15 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40"
+            className={styles.primary}
           >
             {busy
               ? result?.state === 'verifying'
@@ -998,25 +903,13 @@ export default function TributeExperience({
                 : t.enterAmount}
           </button>
 
-          <p className="mt-5 text-center font-mono text-[9px] uppercase leading-relaxed tracking-[0.12em] text-stone-500">
+          <p className={styles.note}>
             {t.keepsOpen}
             <br />
             {t.thankLight}
           </p>
         </div>
       </section>
-
-      { }
-      <style jsx global>{`
-        .noise-overlay {
-          position: fixed;
-          inset: 0;
-          pointer-events: none;
-          opacity: 0.04;
-          background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.65' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' fill='white'/%3E%3C/svg%3E");
-          z-index: 1;
-        }
-      `}</style>
     </div>
   );
 }

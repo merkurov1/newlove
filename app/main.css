@@ -1446,12 +1446,8 @@ body.custom-footer-route > footer {
   min-height: 100%;
 }
 .temple-modal__content .vigil-page,
-.temple-modal__content .tribute-page,
-.temple-modal__content .tribute-main {
+.temple-modal__content .tribute-page {
   padding-top: 1rem;
-}
-.temple-modal__content .tribute-main {
-  padding-bottom: 1.5rem;
 }
 /*
  * Cast shares the full-screen RitualModal shell. Its modal variant owns no
@@ -1567,26 +1563,6 @@ body.ritual-route > header {
   min-height: var(--tg-viewport-stable-height, 100dvh);
 }
 
-/*
- * In-place Tribute sheet: keep its cap on the real Telegram viewport instead
- * of a possibly stale browser 100dvh.
- */
-.tribute-panel {
-  max-height: calc(100dvh - 0.5rem);
-  max-height: calc(
-    min(var(--tg-viewport-stable-height, 100dvh), 100dvh) - 0.5rem
-  );
-}
-
-@media (min-width: 640px) {
-  .tribute-panel {
-    max-height: calc(100dvh - 2rem);
-    max-height: calc(
-      min(var(--tg-viewport-stable-height, 100dvh), 100dvh) - 2rem
-    );
-  }
-}
-
 .vigil-page {
   padding-top: max(
     6.5rem,
@@ -1597,19 +1573,6 @@ body.ritual-route > header {
     1.25rem,
     calc(env(safe-area-inset-bottom) + 0.75rem),
     calc(var(--tg-safe-area-bottom, 0px) + 0.75rem)
-  );
-}
-
-.tribute-main {
-  padding-top: max(
-    6.75rem,
-    calc(env(safe-area-inset-top) + 5rem),
-    calc(var(--tg-safe-area-top, 0px) + 5rem)
-  );
-  padding-bottom: max(
-    1.5rem,
-    calc(env(safe-area-inset-bottom) + 1rem),
-    calc(var(--tg-safe-area-bottom, 0px) + 1rem)
   );
 }
 
@@ -1624,19 +1587,6 @@ body.ritual-route > header {
       2rem,
       calc(env(safe-area-inset-bottom) + 1rem),
       calc(var(--tg-safe-area-bottom, 0px) + 1rem)
-    );
-  }
-
-  .tribute-main {
-    padding-top: max(
-      7rem,
-      calc(env(safe-area-inset-top) + 5.5rem),
-      calc(var(--tg-safe-area-top, 0px) + 5.5rem)
-    );
-    padding-bottom: max(
-      2rem,
-      calc(env(safe-area-inset-bottom) + 1.25rem),
-      calc(var(--tg-safe-area-bottom, 0px) + 1.25rem)
     );
   }
 }
@@ -1684,36 +1634,6 @@ body.ritual-route > header {
   .vigil-control > div {
     padding: 1rem 1.25rem !important;
     gap: 0.75rem !important;
-  }
-}
-
-/*
- * Short portrait phones (e.g. iPhone SE). Keep the same composition, but
- * tighten the vertical rhythm so the amount controls are visible without the
- * visitor having to hunt for them.
- */
-@media (orientation: portrait) and (max-height: 640px) and (max-width: 480px) {
-  .tribute-main {
-    padding-top: max(
-      5.5rem,
-      calc(env(safe-area-inset-top) + 4rem),
-      calc(var(--tg-safe-area-top, 0px) + 4rem)
-    );
-    padding-bottom: max(
-      0.75rem,
-      calc(env(safe-area-inset-bottom) + 0.5rem),
-      calc(var(--tg-safe-area-bottom, 0px) + 0.5rem)
-    );
-  }
-
-  .tribute-main > header {
-    margin-bottom: 1rem;
-  }
-
-  .tribute-heart {
-    width: 9rem !important;
-    height: 9rem !important;
-    margin-bottom: 1.75rem !important;
   }
 }
 

@@ -25,7 +25,7 @@ const MODAL_ACCENTS: Record<string, string> = {
   '/absolution': '#ff9d8a',
   '/cast': '#b7a8df',
   '/vigil': '#c8202b',
-  '/tribute': '#9a7437',
+  '/tribute': '#e2c58b',
 };
 
 export default function RitualModal({

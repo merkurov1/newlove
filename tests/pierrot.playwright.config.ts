@@ -18,6 +18,7 @@ export default defineConfig({
     'pierrot-browser.spec.ts',
     'absolution-redesign.spec.ts',
     'cast-redesign.spec.ts',
+    'tribute-redesign.spec.ts',
     'temple-sanctuary.spec.ts',
     'temple-fullscreen.spec.ts',
     'telegram-navigation.spec.ts',
