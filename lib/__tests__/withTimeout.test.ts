@@ -27,6 +27,38 @@ describe('withTimeout', () => {
     }
   });
 
+  it('calls onTimeout so the caller can abort the underlying work', async () => {
+    jest.useFakeTimers();
+
+    try {
+      const onTimeout = jest.fn();
+      const pending = withTimeout(
+        new Promise<string>(() => undefined),
+        1_000,
+        'Supabase',
+        { onTimeout }
+      );
+      const assertion = expect(pending).rejects.toThrow('timed out');
+
+      expect(onTimeout).not.toHaveBeenCalled();
+      jest.advanceTimersByTime(1_000);
+      await assertion;
+      expect(onTimeout).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('does not call onTimeout when the dependency settles first', async () => {
+    const onTimeout = jest.fn();
+
+    await expect(
+      withTimeout(Promise.resolve('ready'), 1_000, 'Supabase', { onTimeout })
+    ).resolves.toBe('ready');
+
+    expect(onTimeout).not.toHaveBeenCalled();
+  });
+
   it('observes a late rejection after the timeout', async () => {
     jest.useFakeTimers();
 

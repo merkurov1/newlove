@@ -44,26 +44,35 @@ type MetricsResult = {
  */
 export async function getVigilPublicState(
   supabaseAdmin: SupabaseClient,
-  nowMs: number = Date.now()
+  nowMs: number = Date.now(),
+  signal?: AbortSignal
 ): Promise<VigilPublicState> {
   const windowStartedAt = new Date(
     nowMs - VIGIL_SUPPORTER_WINDOW_MS
   ).toISOString();
 
+  const claimQuery = supabaseAdmin
+    .from('vigil_spark_claims')
+    .select('*', { count: 'exact', head: true })
+    .gt('last_spark_at', windowStartedAt);
+  const flameQuery = supabaseAdmin
+    .from('vigil_hearts')
+    .select('last_lit_at')
+    .eq('id', VIGIL_CANONICAL_HEART_ID);
+  const metricsQuery = supabaseAdmin
+    .from(METRICS_VIEW)
+    .select('*');
+
+  if (signal) {
+    claimQuery.abortSignal(signal);
+    flameQuery.abortSignal(signal);
+    metricsQuery.abortSignal(signal);
+  }
+
   const [claimResult, flameResult, metricsResult] = await Promise.all([
-    supabaseAdmin
-      .from('vigil_spark_claims')
-      .select('*', { count: 'exact', head: true })
-      .gt('last_spark_at', windowStartedAt) as unknown as Promise<CountResult>,
-    supabaseAdmin
-      .from('vigil_hearts')
-      .select('last_lit_at')
-      .eq('id', VIGIL_CANONICAL_HEART_ID)
-      .maybeSingle() as unknown as Promise<FlameResult>,
-    supabaseAdmin
-      .from(METRICS_VIEW)
-      .select('*')
-      .maybeSingle() as unknown as Promise<MetricsResult>,
+    claimQuery as unknown as Promise<CountResult>,
+    flameQuery.maybeSingle() as unknown as Promise<FlameResult>,
+    metricsQuery.maybeSingle() as unknown as Promise<MetricsResult>,
   ]);
 
   if (claimResult.error) {

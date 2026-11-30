@@ -98,10 +98,16 @@ export async function GET(req: Request) {
   }
 
   try {
+    const controller = new AbortController();
     const state = await withTimeout(
-      getVigilPublicState(supabaseAdmin),
+      getVigilPublicState(supabaseAdmin, Date.now(), controller.signal),
       STATE_QUERY_TIMEOUT_MS + 1_000,
-      'Vigil state query'
+      'Vigil state query',
+      {
+        // The SDK timeout bounds each request; this also aborts the remaining
+        // parallel reads if the route's overall deadline is reached.
+        onTimeout: () => controller.abort(),
+      }
     );
 
     if (STATE_CACHE_TTL_MS > 0) {

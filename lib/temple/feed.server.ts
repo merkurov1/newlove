@@ -64,6 +64,16 @@ function messageOf(error: unknown): string {
   return String(error);
 }
 
+function abortedError(): Error {
+  const error = new Error('Temple feed aborted before the next page');
+  error.name = 'AbortError';
+  return error;
+}
+
+function assertNotAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) throw abortedError();
+}
+
 /**
  * The seven-ish most recent eligible ritual rows are selected by PostgREST:
  * case-insensitive include patterns, newest first, bounded fetch. The canonical
@@ -72,15 +82,22 @@ function messageOf(error: unknown): string {
 export async function fetchRecentRitualRows(
   client: QueryClient,
   nowMs: number = Date.now(),
-  limit: number = TEMPLE_TRACE_FETCH_LIMIT
+  limit: number = TEMPLE_TRACE_FETCH_LIMIT,
+  signal?: AbortSignal
 ): Promise<TempleLogRow[]> {
-  const { data, error } = await client
+  assertNotAborted(signal);
+
+  let query = client
     .from('temple_log')
     .select('id,event_type,author,created_at,audio_url,is_public_identity')
     .or(TEMPLE_RITUAL_OR_FILTER)
     .lte('created_at', iso(nowMs))
     .order('created_at', { ascending: false })
     .limit(limit);
+
+  if (signal) query = query.abortSignal(signal);
+
+  const { data, error } = await query;
 
   if (error) throw error;
 
@@ -95,14 +112,20 @@ export async function fetchRecentRitualRows(
 export async function fetchWindowRitualRows(
   client: QueryClient,
   windowStartMs: number,
-  windowEndMs: number
+  windowEndMs: number,
+  signal?: AbortSignal
 ): Promise<{ rows: TempleLogRow[]; truncated: boolean }> {
   const rows: TempleLogRow[] = [];
   let from = 0;
   let truncated = false;
 
+  // A deadline must stop the whole paging loop, not just the HTTP call that
+  // happened to be in flight. Without this check the loop would keep opening
+  // new PostgREST requests after the route had already returned a timeout.
   while (true) {
-    const { data, error } = await client
+    assertNotAborted(signal);
+
+    let query = client
       .from('temple_log')
       .select('id,event_type,author,created_at,is_public_identity')
       .or(TEMPLE_RITUAL_OR_FILTER)
@@ -111,6 +134,12 @@ export async function fetchWindowRitualRows(
       .order('created_at', { ascending: false })
       .order('id', { ascending: false })
       .range(from, from + TEMPLE_AGGREGATE_PAGE_SIZE - 1);
+
+    if (signal) query = query.abortSignal(signal);
+
+    const { data, error } = await query;
+
+    assertNotAborted(signal);
 
     if (error) throw error;
 
@@ -142,14 +171,16 @@ export type TempleAggregateStats = {
  */
 export async function loadTemplePublicAggregates(
   client: QueryClient,
-  nowMs: number = Date.now()
+  nowMs: number = Date.now(),
+  signal?: AbortSignal
 ): Promise<TempleAggregateStats> {
   const windowStartMs = nowMs - TEMPLE_CHRONICLES_WINDOW_MS;
   const windowEndMs = nowMs;
   const result = await fetchWindowRitualRows(
     client,
     windowStartMs,
-    windowEndMs
+    windowEndMs,
+    signal
   );
   const aggregate = aggregateTempleRows(
     result.rows,
@@ -171,6 +202,7 @@ export async function loadTemplePublicAggregates(
 
 export type LoadTempleFeedOptions = {
   nowMs?: number;
+  signal?: AbortSignal;
 };
 
 export async function loadTempleFeed(
@@ -178,10 +210,11 @@ export async function loadTempleFeed(
   options: LoadTempleFeedOptions = {}
 ): Promise<TempleFeedPayload> {
   const nowMs = options.nowMs ?? Date.now();
+  const signal = options.signal;
 
   const [traceRows, aggregate] = await Promise.all([
-    fetchRecentRitualRows(client, nowMs),
-    loadTemplePublicAggregates(client, nowMs),
+    fetchRecentRitualRows(client, nowMs, TEMPLE_TRACE_FETCH_LIMIT, signal),
+    loadTemplePublicAggregates(client, nowMs, signal),
   ]);
 
   const traces = selectTempleTraces(traceRows, TEMPLE_TRACE_LIMIT);
@@ -242,10 +275,19 @@ export async function resolveTempleFeed(
   }
 
   try {
+    const controller = new AbortController();
     const payload = await withTimeout(
-      loadTempleFeed(options.getClient(), { nowMs }),
+      loadTempleFeed(options.getClient(), {
+        nowMs,
+        signal: controller.signal,
+      }),
       TEMPLE_FEED_QUERY_TIMEOUT_MS,
-      'Temple feed'
+      'Temple feed',
+      {
+        // Promise.race() alone would leave the paging loop running. Abort the
+        // active PostgREST request and make the loop stop before page N+1.
+        onTimeout: () => controller.abort(),
+      }
     );
     cache.set(payload, nowMs);
 

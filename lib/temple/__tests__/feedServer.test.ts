@@ -8,6 +8,7 @@ import {
   type TempleLogRow,
 } from '@/lib/temple/feed';
 import {
+  TEMPLE_FEED_QUERY_TIMEOUT_MS,
   fetchRecentRitualRows,
   fetchWindowRitualRows,
   loadTempleFeed,
@@ -28,6 +29,7 @@ type FakeCall = {
   orders: Array<{ column: string; ascending: boolean }>;
   limit: number | null;
   range: [number, number] | null;
+  signal: AbortSignal | null;
 };
 
 type FakeResult = {
@@ -53,6 +55,7 @@ class FakeQuery {
       orders: [],
       limit: null,
       range: null,
+      signal: null,
     };
   }
 
@@ -92,6 +95,11 @@ class FakeQuery {
 
   range(from: number, to: number) {
     this.call.range = [from, to];
+    return this;
+  }
+
+  abortSignal(signal: AbortSignal) {
+    this.call.signal = signal;
     return this;
   }
 
@@ -336,5 +344,128 @@ describe('feed assembly and cache behaviour', () => {
 
     expect(noSnapshot.cache).toBe('error');
     expect(noSnapshot.payload).toBeNull();
+  });
+});
+
+describe('Temple feed cancellation', () => {
+  it('passes the caller signal to every PostgREST read', async () => {
+    const controller = new AbortController();
+    const client = clientFor(ritualRows());
+
+    await fetchRecentRitualRows(
+      client as unknown as TempleFeedQueryClient,
+      NOW,
+      undefined,
+      controller.signal
+    );
+    await fetchWindowRitualRows(
+      client as unknown as TempleFeedQueryClient,
+      NOW - 30 * 24 * 60 * 60 * 1000,
+      NOW,
+      controller.signal
+    );
+
+    expect(client.calls.length).toBeGreaterThan(0);
+    expect(client.calls.every((call) => call.signal === controller.signal)).toBe(
+      true
+    );
+  });
+
+  it('stops opening new pages once the deadline aborts the signal', async () => {
+    const controller = new AbortController();
+    const client = new FakeClient((call) => {
+      if (call.range?.[0] === 0) {
+        controller.abort();
+      }
+
+      return {
+        data: Array.from({ length: TEMPLE_AGGREGATE_PAGE_SIZE }, (_, index) =>
+          row(
+            `row-${call.range?.[0] ?? 0}-${index}`,
+            'ASH',
+            new Date(NOW - index * 1_000).toISOString()
+          )
+        ),
+        error: null,
+      };
+    });
+
+    await expect(
+      fetchWindowRitualRows(
+        client as unknown as TempleFeedQueryClient,
+        NOW - 30 * 24 * 60 * 60 * 1000,
+        NOW,
+        controller.signal
+      )
+    ).rejects.toMatchObject({ name: 'AbortError' });
+
+    expect(client.calls).toHaveLength(1);
+  });
+
+  it('aborts the paging signal when the overall feed deadline expires', async () => {
+    jest.useFakeTimers();
+
+    try {
+      const signals: AbortSignal[] = [];
+
+      const hangingClient = {
+        from: () => {
+          const builder = {
+            select: () => builder,
+            or: () => builder,
+            gte: () => builder,
+            lte: () => builder,
+            order: () => builder,
+            limit: () => builder,
+            range: () => builder,
+            abortSignal: (signal: AbortSignal) => {
+              signals.push(signal);
+              return builder;
+            },
+            then: (
+              _resolve: (value: never) => void,
+              reject: (reason: Error) => void
+            ) =>
+              new Promise<never>((_, rejectPending) => {
+                const signal = signals[signals.length - 1];
+                if (!signal) {
+                  reject(new Error('missing abort signal'));
+                  return;
+                }
+                if (signal.aborted) {
+                  rejectPending(new Error('aborted'));
+                  return;
+                }
+                signal.addEventListener(
+                  'abort',
+                  () => rejectPending(new Error('aborted')),
+                  { once: true }
+                );
+              }),
+          };
+
+          return builder;
+        },
+      } as unknown as TempleFeedQueryClient;
+
+      const cache = new TtlCache<TempleFeedPayload>(60_000);
+      const pending = resolveTempleFeed({
+        getClient: () => hangingClient,
+        nowMs: NOW,
+        cache,
+      });
+      const assertion = expect(pending).resolves.toMatchObject({
+        cache: 'error',
+        payload: null,
+      });
+
+      jest.advanceTimersByTime(TEMPLE_FEED_QUERY_TIMEOUT_MS);
+      await assertion;
+
+      expect(signals.length).toBeGreaterThan(0);
+      expect(signals.every((signal) => signal.aborted)).toBe(true);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

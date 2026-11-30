@@ -1,9 +1,10 @@
--- Roll back 2026-12-21_public_read_performance.sql.
+-- Roll back 2026-12-22_public_read_performance.sql.
 --
 -- Restores the previous multi-scan view and removes the indexes added by the
 -- forward migration. Safe to run after the forward migration.
-
-begin;
+--
+-- DROP INDEX CONCURRENTLY cannot run inside a transaction. Apply each
+-- statement separately in autocommit mode.
 
 create or replace view public.vigil_spark_metrics as
 select
@@ -34,8 +35,5 @@ comment on view public.vigil_spark_metrics is
 revoke all on public.vigil_spark_metrics from public, anon, authenticated;
 grant select on public.vigil_spark_metrics to service_role;
 
-drop index if exists public.vigil_spark_claims_identity_prefix_idx;
-drop index if exists public.vigil_spark_claims_spark_count_idx;
-drop index if exists public.vigil_spark_claims_last_spark_idx;
-
-commit;
+drop index concurrently if exists public.vigil_spark_claims_last_spark_idx;
+drop index concurrently if exists public.media_archive_records_created_idx;

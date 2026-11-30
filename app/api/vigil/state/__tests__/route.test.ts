@@ -16,6 +16,10 @@ const { GET } = require('../route') as {
   GET: (request: Request) => Promise<Response>;
 };
 
+const { createClient } = require('@supabase/supabase-js') as {
+  createClient: jest.Mock;
+};
+
 const state = {
   supporterCount: 9,
   lastLitAt: '2026-11-24T12:00:00.000Z',
@@ -50,6 +54,22 @@ describe('GET /api/vigil/state', () => {
       'public, s-maxage=30, stale-while-revalidate=60'
     );
     expect(payload).toEqual(state);
+
+    expect(createClient).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.any(String),
+      expect.objectContaining({
+        db: expect.objectContaining({
+          timeout: expect.any(Number),
+          retry: false,
+        }),
+      })
+    );
+
+    const signal = mockGetState.mock.calls[0][2] as AbortSignal;
+    expect(signal).toBeInstanceOf(AbortSignal);
+    expect(signal.aborted).toBe(false);
+
     expect(Object.keys(payload).sort()).toEqual(
       [
         'supporterCount',

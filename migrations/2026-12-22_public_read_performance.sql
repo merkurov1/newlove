@@ -1,31 +1,43 @@
 -- Public read performance for the Temple and Vigil surfaces.
 --
--- The public /temple and /api/vigil/state reads were doing several full scans
--- of public.vigil_spark_claims on every request. Under load that kept database
--- sessions open long enough to exhaust the pooler, and every retry made the
--- queue longer.
+-- Supersedes the never-applied 2026-12-21 file. The earlier version was unsafe
+-- to apply during the incident because it used plain CREATE INDEX inside a
+-- transaction (a long write lock on public.vigil_spark_claims) and indexed
+-- predicates the planner does not use.
 --
--- This migration is additive and safe to re-run:
---   1. index the rolling 24h supporter window;
---   2. collapse the six independent scans in vigil_spark_metrics into one
---      aggregate pass;
---   3. add covering indexes for the aggregate predicates.
+-- Ordering: allocate the next managed version strictly above
+-- max(supabase_migrations.schema_migrations.version) before applying. The
+-- intended logical date is 2026-12-22 (version 20261222000000); confirm the
+-- production maximum first. Never rewrite an already-applied version.
 --
--- Apply it during a quiet window. It does not rewrite or delete any row.
+-- This file is additive and idempotent. It does not delete or rewrite rows.
+--
+-- OPERATIONAL NOTE: CREATE INDEX CONCURRENTLY cannot run inside a transaction.
+-- Apply each statement below separately in autocommit mode (psql/SQL editor),
+-- or use a migration runner that does not wrap the file. Do not add
+-- begin/commit around this file.
+--
+-- Before/after the index changes, verify the plans with:
+--   explain (analyze, buffers)
+--   select count(*) from public.vigil_spark_claims
+--    where last_spark_at > now() - interval '24 hours';
+--
+--   explain (analyze, buffers)
+--   select * from public.vigil_spark_metrics;
 
-begin;
+-- The rolling 24h supporter count filters on last_spark_at. Without this index
+-- every public state refresh scans the entire claim table.
+create index concurrently if not exists vigil_spark_claims_last_spark_idx
+  on public.vigil_spark_claims (last_spark_at);
 
-create index if not exists vigil_spark_claims_last_spark_idx
-  on public.vigil_spark_claims (last_spark_at desc);
+-- Public media reads order by created_at desc (limit 5000/500). Without this
+-- index PostgreSQL scans the whole table and sorts it on every regeneration.
+create index concurrently if not exists media_archive_records_created_idx
+  on public.media_archive_records (created_at desc);
 
-create index if not exists vigil_spark_claims_spark_count_idx
-  on public.vigil_spark_claims (spark_count)
-  where spark_count > 0;
-
-create index if not exists vigil_spark_claims_identity_prefix_idx
-  on public.vigil_spark_claims ((left(identity_key, 3)))
-  where spark_count > 0;
-
+-- The previous view ran five independent count/min subqueries over the same
+-- table. One aggregate pass returns the same values with one scan.
+-- Column names, order and types are unchanged, so CREATE OR REPLACE is safe.
 create or replace view public.vigil_spark_metrics as
 select
   (select lifetime_total from public.vigil_spark_stats where id = 1)
@@ -46,5 +58,3 @@ comment on view public.vigil_spark_metrics is
 
 revoke all on public.vigil_spark_metrics from public, anon, authenticated;
 grant select on public.vigil_spark_metrics to service_role;
-
-commit;
