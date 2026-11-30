@@ -872,7 +872,9 @@ test.describe('Temple Sanctuary', () => {
     await expect(page.getByRole('heading', { name: 'Stripe Hosted Checkout' })).toBeVisible();
   });
 
-  test('the generic CTA opens the non-modal payment step and never /tribute', async ({ page }) => {
+  test('the generic CTA opens the canonical Tribute page with checkout above the fold', async ({
+    page,
+  }) => {
     const checkoutBodies: Array<Record<string, unknown>> = [];
 
     await page.route('**/api/tribute/checkout', async (route) => {
@@ -901,17 +903,21 @@ test.describe('Temple Sanctuary', () => {
 
     await page.getByRole('link', { name: /support the temple/i }).click();
 
-    await page.waitForURL('**/temple/support');
-    expect(new URL(page.url()).pathname).toBe('/temple/support');
-    expect(page.url()).not.toContain('/tribute');
+    await page.waitForURL('**/tribute');
+    expect(new URL(page.url()).pathname).toBe('/tribute');
     expect(checkoutBodies).toHaveLength(0);
     await expect(page.getByRole('dialog')).toHaveCount(0);
 
+    // No account, name, email or message is required before payment.
+    await expect(page.getByRole('textbox')).toHaveCount(1);
+    await expect(page.getByRole('textbox')).not.toHaveAttribute('required', '');
+
     await page.screenshot({
-      path: path.join(ARTIFACT_DIR, 'support-step-1440x900.png'),
+      path: path.join(ARTIFACT_DIR, 'tribute-step-1440x900.png'),
     });
 
-    await page.getByRole('button', { name: /Support the Temple with \$20/ }).click();
+    // One amount choice is the whole instruction: Stripe opens immediately.
+    await page.getByRole('button', { name: /Offer \$20 for the Temple/ }).click();
     await page.waitForURL('https://checkout.stripe.com/**');
 
     expect(checkoutBodies).toHaveLength(1);

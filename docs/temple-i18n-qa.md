@@ -51,7 +51,12 @@ new slug was invented.
 | Cast | `/cast` | `/ru/cast` | `/de/cast` |
 | Vigil | `/vigil` | `/ru/vigil` | `/de/vigil` |
 | Tribute | `/tribute` | `/ru/tribute` | `/de/tribute` |
-| Support / checkout step | `/temple/support` | `/ru/temple/support` | `/de/temple/support` |
+| Support / checkout step | `/temple/support` → `/tribute` | `/ru/temple/support` → `/ru/tribute` | `/de/temple/support` → `/de/tribute` |
+
+`/temple/support` and its localized variants are permanent redirects (HTTP 308)
+to the localized `/tribute` page. Only the optional `amount` and opaque
+`pierrot` query parameters survive; Stripe `session_id`/`status` are dropped.
+The alias has no page, metadata or sitemap entry.
 
 `/temple/whispers` remains a private, noindex admin surface and is intentionally
 not localized. The global site footer is intentionally English and was not
@@ -76,11 +81,14 @@ changed. `/fr/...` and `/ar/...` were not added for the Temple.
   load with the correct server HTML and cannot be captured by ritual modal
   interceptors.
 - CANONICAL, hreflang and sitemap entries are generated from the same real route
-  table. No FR/AR Temple URL is emitted. `/temple/support` stays `noindex` and
-  out of the sitemap.
-- Tribute checkout accepts an optional `locale` (`en` / `ru` / `de`) and returns
-  Stripe success/cancel to the same localized `/tribute` page. Payment semantics
-  and verification are unchanged.
+  table. No FR/AR Temple URL is emitted. `/tribute` is the only indexed support
+  page; `/temple/support` redirects and is absent from the sitemap.
+- `/tribute` is the single payment page. Its preset amounts open Stripe
+  Checkout immediately, the custom amount is optional, and no login, name,
+  email or message is required before checkout. Checkout accepts an optional
+  `locale` (`en` / `ru` / `de` / `fr` / `es`) and returns Stripe success/cancel
+  to the same localized `/tribute` page. Payment semantics and verification are
+  unchanged.
 - Temple trace and Chronicles wording is translated on RU/DE; visitor names,
   confessions, answers, private records and other user-generated content are
   never translated or altered. The shared footer is untouched.
@@ -105,12 +113,13 @@ changed. `/fr/...` and `/ar/...` were not added for the Temple.
 /de/temple       <html lang="de">  canonical /de/temple
 /ru/cast         <html lang="ru">  canonical /ru/cast
 /de/vigil        <html lang="de">  canonical /de/vigil
-/de/temple/support <html lang="de"> robots noindex, nofollow
+/de/tribute     <html lang="de">  canonical /de/tribute
+/de/temple/support → HTTP 308 Location /de/tribute
 ```
 
 Each response carries the complete self + EN + RU + DE hreflang cluster with
 `x-default` pointing at the English page. `/sitemap.xml` contains the localized
-Temple and ritual URLs, and no `/fr/...` Temple URL or `/temple/support` URL.
+Temple and ritual URLs, and no `/temple/support` URL.
 
 ### Diagnostics of the original production behaviour
 

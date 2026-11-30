@@ -27,12 +27,11 @@ describe('Temple route classification', () => {
     expect(isTelegramNavigationHidden('/heartandangel/calm')).toBe(true);
     expect(isTelegramNavigationHidden('/heartandangel/letitgo')).toBe(true);
     expect(isTelegramNavigationHidden('/vigil')).toBe(true);
-    expect(isTelegramNavigationHidden('/temple/support')).toBe(true);
+    expect(isTelegramNavigationHidden('/tribute')).toBe(true);
   });
 
   it('keeps the shared Temple audio across every ritual route', () => {
     expect(isTempleAudioRoute('/temple')).toBe(true);
-    expect(isTempleAudioRoute('/temple/support')).toBe(true);
     expect(isTempleAudioRoute('/cast')).toBe(true);
     expect(isTempleAudioRoute('/vigil')).toBe(true);
     expect(isTempleAudioRoute('/tribute')).toBe(true);
@@ -59,7 +58,7 @@ describe('Temple route classification', () => {
 
       expect(isTelegramNavigationHidden(`/${language}/temple`)).toBe(false);
       expect(isTelegramNavigationHidden(`/${language}/vigil`)).toBe(true);
-      expect(isTelegramNavigationHidden(`/${language}/temple/support`)).toBe(true);
+      expect(isTelegramNavigationHidden(`/${language}/tribute`)).toBe(true);
     }
 
     expect(isImmersiveRoute('/ru/advising')).toBe(false);

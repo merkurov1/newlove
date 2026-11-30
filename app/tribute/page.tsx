@@ -1,5 +1,10 @@
 import TributeExperience from './TributeExperience';
+import { TempleLocaleProvider } from '@/components/temple/TempleLocaleProvider';
 
 export default function TributePage() {
-  return <TributeExperience />;
+  return (
+    <TempleLocaleProvider language="en">
+      <TributeExperience />
+    </TempleLocaleProvider>
+  );
 }

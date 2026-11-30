@@ -105,6 +105,11 @@ export async function POST(req: Request) {
 
     const session =
       await getStripe().checkout.sessions.create({
+        // Deliberately no `payment_method_types`: hosted Checkout uses the
+        // account's automatic payment methods, so Apple Pay, Google Pay, Link
+        // and other wallets appear only when Stripe reports them available
+        // for this account, currency, country and device. The page never
+        // advertises a method on its own.
         line_items: [
           {
             price_data: {

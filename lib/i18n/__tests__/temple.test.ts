@@ -2,9 +2,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   TEMPLE_LANGUAGES,
+  TEMPLE_ROUTE_PATHS,
   equivalentTemplePath,
+  legacyTempleRedirectPath,
   localizedTemplePath,
   templeLanguageAlternates,
+  templeLegacyRedirectFromPath,
   templeRouteFromPath,
   TEMPLE_ROUTE_KEYS,
 } from '../config';
@@ -54,15 +57,46 @@ describe('Temple locale routing', () => {
     }
   });
 
-  it('does not mistake a ritual path for the Sanctuary or support route', () => {
-    expect(templeRouteFromPath('/temple/support')).toEqual({
-      route: 'support',
+  it('does not mistake a canonical ritual path for a legacy support alias', () => {
+    expect(templeRouteFromPath('/temple/support')).toBeNull();
+    expect(templeRouteFromPath('/ru/temple/support')).toBeNull();
+
+    expect(templeLegacyRedirectFromPath('/temple/support')).toEqual({
+      route: 'tribute',
       language: 'en',
     });
-    expect(templeRouteFromPath('/ru/temple/support')).toEqual({
-      route: 'support',
+    expect(templeLegacyRedirectFromPath('/ru/temple/support')).toEqual({
+      route: 'tribute',
       language: 'ru',
     });
+    expect(legacyTempleRedirectPath('/de/temple/support')).toBe('/de/tribute');
+    expect(legacyTempleRedirectPath('/es/temple/support')).toBe('/es/tribute');
+  });
+
+  it('keeps /tribute as the only canonical support route', () => {
+    expect(TEMPLE_ROUTE_PATHS.tribute).toBe('/tribute');
+    expect(TEMPLE_ROUTE_PATHS).not.toHaveProperty('support');
+    expect(localizedTemplePath('tribute', 'fr')).toBe('/fr/tribute');
+  });
+
+  it('ships a redirect route for every legacy support alias', () => {
+    for (const language of TEMPLE_LANGUAGES) {
+      const alias = localizedTemplePath('tribute', language).replace(
+        /\/tribute$/,
+        '/temple/support'
+      );
+      const route = path.join(
+        process.cwd(),
+        'app',
+        ...alias.split('/').filter(Boolean),
+        'route.ts'
+      );
+
+      expect({ alias, exists: fs.existsSync(route) }).toEqual({
+        alias,
+        exists: true,
+      });
+    }
   });
 
   it('returns an equivalent ritual path and a Sanctuary fallback', () => {
@@ -291,9 +325,12 @@ describe('Temple metadata', () => {
     expect(es.description).toBe(TEMPLE_COPY.es.meta.vigil.description);
   });
 
-  it('does not index the checkout support route', () => {
-    const metadata = templeMetadata('support', 'de');
+  it('indexes the canonical Tribute page and exposes no support metadata', () => {
+    const metadata = templeMetadata('tribute', 'de');
+    const alternates = metadata.alternates as Record<string, unknown>;
 
-    expect(metadata.robots).toMatchObject({ index: false, follow: false });
+    expect(metadata.robots).toMatchObject({ index: true, follow: true });
+    expect(alternates.canonical).toContain('/de/tribute');
+    expect(metadata.description).toBe(TEMPLE_COPY.de.meta.tribute.description);
   });
 });

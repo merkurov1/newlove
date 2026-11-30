@@ -136,26 +136,6 @@ export type TempleCopy = {
     newestOnWay: string;
     days: { today: string; yesterday: string };
   };
-  support: {
-    metaTitle: string;
-    metaDescription: string;
-    backToTemple: string;
-    eyebrow: string;
-    heading: string;
-    lead: string;
-    chooseAmount: string;
-    customAria: string;
-    customPlaceholder: string;
-    continue: string;
-    opening: string;
-    status: string;
-    invalidAmount: (min: string, max: string) => string;
-    stripe: string;
-    thanks: string;
-    supportAmount: (amount: number) => string;
-    supportAmountTitle: (amount: number) => string;
-    checkoutError: string;
-  };
   absolution: {
     metaTitle: string;
     metaDescription: string;
@@ -265,13 +245,17 @@ export type TempleCopy = {
     title: string;
     subtitle: string;
     amountTitle: string;
+    chooseAmount: string;
     customAmount: string;
     customPlaceholder: string;
+    continue: string;
     offer: string;
     opening: string;
     total: string;
     lastDonor: string;
     anonymous: string;
+    status: string;
+    invalidAmount: (min: string, max: string) => string;
     return: {
       successTitle: string;
       cancelTitle: string;
@@ -429,12 +413,6 @@ export const TEMPLE_COPY = {
         ogTitle: 'Tribute — Digital Temple',
         ogDescription: 'Support the Digital Temple. Secure checkout, handled by Stripe.',
       },
-      support: {
-        title: 'Support the Temple — The Sanctuary | Merkurov Love',
-        description: 'Choose an amount and continue to secure checkout. Payment is handled by Stripe.',
-        ogTitle: 'Support the Temple — The Sanctuary',
-        ogDescription: 'Choose an amount and continue to secure checkout.',
-      },
     },
     nav: {
       world: 'World',
@@ -590,28 +568,6 @@ export const TEMPLE_COPY = {
         'The newest entries are still on their way. The older ones remain here.',
       days: { today: 'Today', yesterday: 'Yesterday' },
     },
-    support: {
-      metaTitle: 'Support the Temple — The Sanctuary | Merkurov Love',
-      metaDescription:
-        'Choose an amount and continue to secure checkout. Payment is handled by Stripe.',
-      backToTemple: 'Temple',
-      eyebrow: 'THE SANCTUARY',
-      heading: 'Support the Temple',
-      lead: 'Choose an amount. Secure checkout opens right away; nothing is charged until you confirm it there.',
-      chooseAmount: 'Choose an amount',
-      customAria: 'Custom tribute amount in US dollars',
-      customPlaceholder: 'Custom amount',
-      continue: 'Continue',
-      opening: 'Opening secure checkout…',
-      status: 'Preset amounts open secure checkout right away.',
-      invalidAmount: (min, max) => `Enter an amount between $${min} and $${max}.`,
-      stripe:
-        'Payment is handled securely by Stripe. Nothing is charged until you confirm it there.',
-      thanks: 'Your tribute helps keep the Temple open. Thank you.',
-      supportAmount: (amount) => `Support the Temple with $${amount}`,
-      supportAmountTitle: (amount) => `Continue to secure checkout for $${amount}`,
-      checkoutError: 'The secure checkout could not be opened. Please try again.',
-    },
     absolution: {
       metaTitle: 'Absolution — Digital Temple | Merkurov Love',
       metaDescription:
@@ -726,17 +682,22 @@ export const TEMPLE_COPY = {
       metaDescription:
         'Support the Digital Temple with a tribute. Secure checkout, handled by Stripe.',
       backToTemple: 'Back to Temple',
-      eyebrow: 'Heart & Angel · Digital Temple',
+      eyebrow: 'THE SANCTUARY',
       title: 'Tribute',
-      subtitle: 'Support the Digital Temple. Choose an amount and continue to secure checkout.',
+      subtitle:
+        'Choose an amount. Secure checkout opens right away; nothing is charged until you confirm it there.',
       amountTitle: 'Choose an amount',
+      chooseAmount: 'Choose an amount',
       customAmount: 'Custom amount',
       customPlaceholder: 'Custom amount',
+      continue: 'Continue',
       offer: 'Offer',
       opening: 'Opening…',
       total: 'Total tributes',
       lastDonor: 'Last tribute',
       anonymous: 'Anonymous',
+      status: 'Preset amounts open secure checkout right away.',
+      invalidAmount: (min, max) => `Enter an amount between $${min} and $${max}.`,
       return: {
         successTitle: 'Confirming your tribute',
         cancelTitle: 'Checkout closed',
@@ -867,13 +828,6 @@ export const TEMPLE_COPY = {
           'Поддержите Цифровой храм даром. Выберите сумму и перейдите к безопасной оплате через Stripe.',
         ogTitle: 'Дар — Цифровой храм',
         ogDescription: 'Поддержите Цифровой храм. Безопасная оплата через Stripe.',
-      },
-      support: {
-        title: 'Поддержать храм — Святилище | Merkurov Love',
-        description:
-          'Выберите сумму и перейдите к безопасной оплате. Платеж обрабатывается Stripe.',
-        ogTitle: 'Поддержать храм — Святилище',
-        ogDescription: 'Выберите сумму и перейдите к безопасной оплате.',
       },
     },
     nav: {
@@ -1047,28 +1001,6 @@ export const TEMPLE_COPY = {
       newestOnWay: 'Новые записи еще в пути. Более ранние остаются здесь.',
       days: { today: 'Сегодня', yesterday: 'Вчера' },
     },
-    support: {
-      metaTitle: 'Поддержать храм — Святилище | Merkurov Love',
-      metaDescription:
-        'Выберите сумму и перейдите к безопасной оплате. Платеж обрабатывается Stripe.',
-      backToTemple: 'Храм',
-      eyebrow: 'СВЯТИЛИЩЕ',
-      heading: 'Поддержать храм',
-      lead: 'Выберите сумму. Безопасная оплата откроется сразу; списание произойдет только после вашего подтверждения.',
-      chooseAmount: 'Выберите сумму',
-      customAria: 'Своя сумма дара в долларах США',
-      customPlaceholder: 'Своя сумма',
-      continue: 'Продолжить',
-      opening: 'Открываем безопасную оплату…',
-      status: 'Готовые суммы сразу открывают безопасную оплату.',
-      invalidAmount: (min, max) => `Введите сумму от $${min} до $${max}.`,
-      stripe:
-        'Платеж безопасно обрабатывается Stripe. Списание произойдет только после вашего подтверждения.',
-      thanks: 'Ваш дар помогает храму оставаться открытым. Спасибо.',
-      supportAmount: (amount) => `Поддержать храм на $${amount}`,
-      supportAmountTitle: (amount) => `Перейти к безопасной оплате на $${amount}`,
-      checkoutError: 'Не удалось открыть безопасную оплату. Попробуйте еще раз.',
-    },
     absolution: {
       metaTitle: 'Отпущение — Цифровой храм | Merkurov Love',
       metaDescription:
@@ -1193,17 +1125,22 @@ export const TEMPLE_COPY = {
       metaDescription:
         'Поддержите Цифровой храм даром. Безопасная оплата через Stripe.',
       backToTemple: 'Назад в Храм',
-      eyebrow: 'Heart & Angel · Цифровой храм',
+      eyebrow: 'СВЯТИЛИЩЕ',
       title: 'Дар',
-      subtitle: 'Поддержите Цифровой храм. Выберите сумму и перейдите к безопасной оплате.',
+      subtitle:
+        'Выберите сумму. Безопасная оплата откроется сразу; списание произойдет только после вашего подтверждения.',
       amountTitle: 'Выберите сумму',
+      chooseAmount: 'Выберите сумму',
       customAmount: 'Своя сумма',
       customPlaceholder: 'Своя сумма',
+      continue: 'Продолжить',
       offer: 'Принести дар',
       opening: 'Открываем…',
       total: 'Всего даров',
       lastDonor: 'Последний дар',
       anonymous: 'Аноним',
+      status: 'Готовые суммы сразу открывают безопасную оплату.',
+      invalidAmount: (min, max) => `Введите сумму от $${min} до $${max}.`,
       return: {
         successTitle: 'Подтверждаем ваш дар',
         cancelTitle: 'Оплата закрыта',
@@ -1334,13 +1271,6 @@ export const TEMPLE_COPY = {
           'Unterstützen Sie den Digitalen Tempel mit einem Tribut. Wählen Sie einen Betrag und fahren Sie mit der sicheren Zahlung über Stripe fort.',
         ogTitle: 'Tribut — Digitaler Tempel',
         ogDescription: 'Unterstützen Sie den Digitalen Tempel. Sichere Zahlung über Stripe.',
-      },
-      support: {
-        title: 'Den Tempel unterstützen — Das Heiligtum | Merkurov Love',
-        description:
-          'Wählen Sie einen Betrag und fahren Sie mit der sicheren Zahlung fort. Die Zahlung wird von Stripe abgewickelt.',
-        ogTitle: 'Den Tempel unterstützen — Das Heiligtum',
-        ogDescription: 'Wählen Sie einen Betrag und fahren Sie mit der sicheren Zahlung fort.',
       },
     },
     nav: {
@@ -1495,28 +1425,6 @@ export const TEMPLE_COPY = {
       newestOnWay: 'Die neuesten Einträge sind noch unterwegs. Die älteren bleiben hier.',
       days: { today: 'Heute', yesterday: 'Gestern' },
     },
-    support: {
-      metaTitle: 'Den Tempel unterstützen — Das Heiligtum | Merkurov Love',
-      metaDescription:
-        'Wählen Sie einen Betrag und fahren Sie mit der sicheren Zahlung fort. Die Zahlung wird von Stripe abgewickelt.',
-      backToTemple: 'Tempel',
-      eyebrow: 'DAS HEILIGTUM',
-      heading: 'Den Tempel unterstützen',
-      lead: 'Wählen Sie einen Betrag. Die sichere Zahlung öffnet sich sofort; nichts wird berechnet, bevor Sie dort bestätigen.',
-      chooseAmount: 'Betrag wählen',
-      customAria: 'Eigener Tributbetrag in US-Dollar',
-      customPlaceholder: 'Eigener Betrag',
-      continue: 'Weiter',
-      opening: 'Sichere Zahlung wird geöffnet…',
-      status: 'Voreingestellte Beträge öffnen die sichere Zahlung sofort.',
-      invalidAmount: (min, max) => `Geben Sie einen Betrag zwischen $${min} und $${max} ein.`,
-      stripe:
-        'Die Zahlung wird sicher von Stripe abgewickelt. Nichts wird berechnet, bevor Sie dort bestätigen.',
-      thanks: 'Ihr Tribut hilft, den Tempel offen zu halten. Danke.',
-      supportAmount: (amount) => `Den Tempel mit $${amount} unterstützen`,
-      supportAmountTitle: (amount) => `Weiter zur sicheren Zahlung über $${amount}`,
-      checkoutError: 'Die sichere Zahlung konnte nicht geöffnet werden. Bitte versuchen Sie es erneut.',
-    },
     absolution: {
       metaTitle: 'Absolution — Digitaler Tempel | Merkurov Love',
       metaDescription:
@@ -1631,17 +1539,22 @@ export const TEMPLE_COPY = {
       metaDescription:
         'Unterstützen Sie den Digitalen Tempel mit einem Tribut. Sichere Zahlung über Stripe.',
       backToTemple: 'Zurück zum Tempel',
-      eyebrow: 'Heart & Angel · Digitaler Tempel',
+      eyebrow: 'DAS HEILIGTUM',
       title: 'Tribut',
-      subtitle: 'Unterstützen Sie den Digitalen Tempel. Wählen Sie einen Betrag und fahren Sie mit der sicheren Zahlung fort.',
+      subtitle:
+        'Wählen Sie einen Betrag. Die sichere Zahlung öffnet sich sofort; nichts wird berechnet, bis Sie dort bestätigen.',
       amountTitle: 'Betrag wählen',
+      chooseAmount: 'Betrag wählen',
       customAmount: 'Eigener Betrag',
       customPlaceholder: 'Eigener Betrag',
+      continue: 'Weiter',
       offer: 'Tribut darbringen',
       opening: 'Wird geöffnet…',
       total: 'Tributen insgesamt',
       lastDonor: 'Letzter Tribut',
       anonymous: 'Anonym',
+      status: 'Voreingestellte Beträge öffnen die sichere Zahlung sofort.',
+      invalidAmount: (min, max) => `Geben Sie einen Betrag zwischen $${min} und $${max} ein.`,
       return: {
         successTitle: 'Ihr Tribut wird bestätigt',
         cancelTitle: 'Zahlung geschlossen',

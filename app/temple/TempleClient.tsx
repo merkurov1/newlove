@@ -746,10 +746,10 @@ export default function TempleClient({
       } catch (error) {
         console.error('Temple tribute checkout error:', error);
         setPendingAmount(null);
-        setPaymentError(error instanceof Error ? error.message : copy.support.checkoutError);
+        setPaymentError(error instanceof Error ? error.message : copy.tribute.errors.checkout);
       }
     },
-    [copy.support.checkoutError, language, pendingAmount, t.tributeCopy]
+    [copy.tribute.errors.checkout, language, pendingAmount, t.tributeCopy]
   );
 
   const clearHeartHold = useCallback(() => {
@@ -1323,14 +1323,14 @@ export default function TempleClient({
                 </h2>
                 <p className={styles.sectionNote}>{t.tributeCopy}</p>
               </div>
-              <Link
-                href={path('support')}
+              <a
+                href={path('tribute')}
                 onClick={() => hapticSelection()}
                 className={styles.candleSupport}
                 data-testid="support-temple-generic"
               >
                 {t.supportTemple} <span aria-hidden="true">→</span>
-              </Link>
+              </a>
             </div>
 
             <div className={styles.candleRow} role="group" aria-label={t.supportAmountGroup}>

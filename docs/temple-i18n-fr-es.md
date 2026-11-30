@@ -149,7 +149,8 @@ fixed price. Dates use a per-locale frozen `Intl` locale through
 - `hreflang` alternates include `en`, `ru`, `de`, `fr`, `es` and `x-default`;
   they are generated from the real route table, never invented.
 - The sitemap lists each real localized Temple URL with the full hreflang
-  cluster. `/temple/support` stays `noindex` and out of the sitemap.
+  cluster. `/tribute` is the only indexed support page;
+  `/temple/support` is a permanent redirect and stays out of the sitemap.
 - The language switcher uses plain anchors, preserves the current ritual and
   keeps the Telegram launch fragment. `equivalentTemplePath` falls back to the
   localized Sanctuary only when the current path is not a Temple route.

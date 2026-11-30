@@ -130,7 +130,6 @@ describe('TempleLanguageSwitcher', () => {
     'cast',
     'vigil',
     'tribute',
-    'support',
   ];
 
   const ROUTE_CASES = RITUAL_ROUTES.flatMap((route) =>

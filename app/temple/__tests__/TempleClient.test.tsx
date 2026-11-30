@@ -807,7 +807,7 @@ describe('Temple home composition', () => {
 
     expect(within(tribute).getByRole('link', { name: /support the temple/i })).toHaveAttribute(
       'href',
-      '/temple/support'
+      '/tribute'
     );
     expect(
       within(tribute).getByRole('button', { name: /Support the Temple with \$5/ })
@@ -877,13 +877,13 @@ describe('Temple home composition', () => {
     expect(links).toHaveLength(4);
   });
 
-  it('sends the generic Support CTA to the non-modal payment step', () => {
+  it('sends the generic Support CTA to the canonical Tribute page', () => {
     render(<TempleClient />);
 
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.getByRole('link', { name: /support the temple/i })).toHaveAttribute(
       'href',
-      '/temple/support'
+      '/tribute'
     );
     expect(checkoutClient.createTributeCheckout).not.toHaveBeenCalled();
   });

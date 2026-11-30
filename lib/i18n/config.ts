@@ -118,8 +118,7 @@ export type TempleRouteKey =
   | 'absolution'
   | 'cast'
   | 'vigil'
-  | 'tribute'
-  | 'support';
+  | 'tribute';
 
 /** Canonical English paths. Localized routes reuse the same slugs. */
 export const TEMPLE_ROUTE_PATHS: Record<TempleRouteKey, string> = {
@@ -130,7 +129,17 @@ export const TEMPLE_ROUTE_PATHS: Record<TempleRouteKey, string> = {
   cast: '/cast',
   vigil: '/vigil',
   tribute: '/tribute',
-  support: '/temple/support',
+};
+
+/**
+ * Legacy English aliases that no longer render a page.
+ *
+ * `/temple/support` was the temporary checkout step. Tribute is now the one
+ * canonical support page, so the alias only redirects and never enters the
+ * sitemap, hreflang map or language switcher.
+ */
+export const TEMPLE_LEGACY_ROUTE_PATHS: Record<string, TempleRouteKey> = {
+  '/temple/support': 'tribute',
 };
 
 export const TEMPLE_ROUTE_KEYS = Object.keys(
@@ -198,6 +207,42 @@ export function templeRouteFromPath(pathname: string): TemplePathMatch | null {
   }
 
   return null;
+}
+
+/**
+ * Resolves a legacy Temple alias (English or prefixed) to the canonical ritual
+ * and locale it should redirect to. Aliases never render and never get their
+ * own metadata.
+ */
+export function templeLegacyRedirectFromPath(
+  pathname: string
+): TemplePathMatch | null {
+  if (!pathname) return null;
+
+  const normalized =
+    pathname.length > 1 && pathname.endsWith('/')
+      ? pathname.slice(0, -1)
+      : pathname;
+
+  for (const language of TEMPLE_LANGUAGES) {
+    const prefix = language === 'en' ? '' : `/${language}`;
+
+    for (const [legacyPath, route] of Object.entries(
+      TEMPLE_LEGACY_ROUTE_PATHS
+    )) {
+      if (normalized === `${prefix}${legacyPath}`) {
+        return { route, language };
+      }
+    }
+  }
+
+  return null;
+}
+
+/** The localized canonical URL a legacy alias must permanently redirect to. */
+export function legacyTempleRedirectPath(pathname: string): string | null {
+  const match = templeLegacyRedirectFromPath(pathname);
+  return match ? localizedTemplePath(match.route, match.language) : null;
 }
 
 /**
