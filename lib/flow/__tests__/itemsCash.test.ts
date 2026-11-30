@@ -120,6 +120,17 @@ describe('loadFlowItemsPage', () => {
     expect(result.items[0].title).toBe('Русская заметка');
     expect(result.items[0].contentType).toBeTruthy();
     expect(result.items[0].canonicalUrl).toContain('/flow/item-1');
+
+    expect(mockedCreateClient).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.any(String),
+      expect.objectContaining({
+        db: expect.objectContaining({
+          timeout: expect.any(Number),
+          retry: false,
+        }),
+      })
+    );
   });
 
   it('serializes the saved item title instead of a linked page Open Graph title', async () => {

@@ -5,6 +5,7 @@ import {
   type SupabaseClient,
 } from '@supabase/supabase-js';
 import { createClient } from '@/lib/supabase/server';
+import { resolveSupabaseRequestTimeoutMs } from '@/lib/supabase/timeout';
 import crypto from 'crypto';
 import { verifyTelegramInitData } from '@/lib/telegram/initData';
 import { AuthenticationError, isAuthenticationError } from '@/lib/auth/errors';
@@ -74,16 +75,8 @@ export function getServerSupabaseClient(
     );
   }
 
-  const configuredTimeout = Number(process.env.SUPABASE_REQUEST_TIMEOUT_MS);
-  const fallbackTimeout =
-    process.env.NEXT_PHASE === 'phase-production-build' ? 8_000 : 30_000;
   const dbOptions: { timeout: number; retry?: boolean } = {
-    timeout:
-      options.requestTimeoutMs && options.requestTimeoutMs > 0
-        ? options.requestTimeoutMs
-        : Number.isFinite(configuredTimeout) && configuredTimeout > 0
-          ? configuredTimeout
-          : fallbackTimeout,
+    timeout: resolveSupabaseRequestTimeoutMs(options.requestTimeoutMs),
   };
 
   if (options.retry !== undefined) {

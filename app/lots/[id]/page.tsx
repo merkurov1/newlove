@@ -2,12 +2,19 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { createClient } from '@supabase/supabase-js';
+import { resolveSupabaseRequestTimeoutMs } from '@/lib/supabase/timeout';
 
 export const revalidate = 3600;
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!
+  process.env.SUPABASE_SERVICE_ROLE_KEY!,
+  {
+    db: {
+      timeout: resolveSupabaseRequestTimeoutMs(),
+      retry: false,
+    },
+  }
 );
 
 function getAuctionHouseName(lot: any): string {

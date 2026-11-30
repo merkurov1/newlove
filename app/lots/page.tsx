@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { createClient } from '@supabase/supabase-js';
+import { resolveSupabaseRequestTimeoutMs } from '@/lib/supabase/timeout';
 import { pageMetadata } from '@/lib/seo';
 import { JsonLd } from '@/components/seo/JsonLd';
 import { PageEvent } from '@/components/analytics/PageEvent';
@@ -19,7 +20,13 @@ export const revalidate = 300; // Vault changes are infrequent; ISR avoids a DB 
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!
+  process.env.SUPABASE_SERVICE_ROLE_KEY!,
+  {
+    db: {
+      timeout: resolveSupabaseRequestTimeoutMs(),
+      retry: false,
+    },
+  }
 );
 
 export default async function LotsGalleryPage() {

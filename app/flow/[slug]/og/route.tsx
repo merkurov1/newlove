@@ -1,5 +1,6 @@
 import { ImageResponse } from 'next/og';
 import { createClient } from '@supabase/supabase-js';
+import { resolveSupabaseRequestTimeoutMs } from '@/lib/supabase/timeout';
 
 import {
   normalizeFlowItem,
@@ -29,6 +30,10 @@ async function getItem(slug: string): Promise<FlowRow | null> {
     auth: {
       autoRefreshToken: false,
       persistSession: false,
+    },
+    db: {
+      timeout: resolveSupabaseRequestTimeoutMs(),
+      retry: false,
     },
   });
 

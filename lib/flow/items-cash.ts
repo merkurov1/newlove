@@ -1,6 +1,7 @@
 
 import { revalidatePath, revalidateTag, unstable_cache } from 'next/cache';
 import { createClient } from '@supabase/supabase-js';
+import { resolveSupabaseRequestTimeoutMs } from '@/lib/supabase/timeout';
 import { normalizeFlowItem, type FlowItemInput } from './content';
 
 export const FLOW_ITEMS_CACHE_TAG = 'flow-items';
@@ -40,6 +41,14 @@ function getSupabaseAdmin() {
       autoRefreshToken: false,
       persistSession: false,
       detectSessionInUrl: false,
+    },
+    // /flow is statically generated (revalidate=3600). Without this bound a
+    // degraded Supabase kept the page open past Vercel's 60s build limit and
+    // Next retried it three times. A build read now aborts in 8s and the page
+    // renders its empty/client-fetch state; runtime reads are bounded at 30s.
+    db: {
+      timeout: resolveSupabaseRequestTimeoutMs(),
+      retry: false,
     },
   });
 }
