@@ -300,6 +300,9 @@ test.describe('Cast shares the night-chapel identity', () => {
 
     const templeStage = await openTemple(page);
     const templeTokens = await readTokens(page, '[data-temple-theme="dark"]');
+    const templeWash = await templeStage.evaluate(
+      (element) => getComputedStyle(element).backgroundImage
+    );
     const templeBody = await page.evaluate(
       () => getComputedStyle(document.body).backgroundColor
     );
@@ -313,11 +316,17 @@ test.describe('Cast shares the night-chapel identity', () => {
     await openStandalone(page);
 
     const castTokens = await readTokens(page, '.cast-page[data-cast-variant="page"]');
+    const castWash = await page
+      .locator('.cast-page[data-cast-variant="page"]')
+      .evaluate((element) => getComputedStyle(element).backgroundImage);
     const castBody = await page.evaluate(
       () => getComputedStyle(document.body).backgroundColor
     );
 
     expect(castTokens).toEqual(templeTokens);
+    // The page wash is the literal Sanctuary wash, not a Cast gradient.
+    expect(castWash).toBe(templeWash);
+    expect(castWash).toContain('radial-gradient');
     expect(castBody).toBe(templeBody);
     expect(castTokens['--ink']).toBe('#f1e9d8');
     expect(castTokens['--muted']).toBe('#c1bbd8');
@@ -341,8 +350,11 @@ test.describe('Cast shares the night-chapel identity', () => {
   test('modal Cast keeps the same tokens and the Sanctuary modal chrome', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
 
-    await openTemple(page);
+    const templeStage = await openTemple(page);
     const templeTokens = await readTokens(page, '[data-temple-theme="dark"]');
+    const templeWash = await templeStage.evaluate(
+      (element) => getComputedStyle(element).backgroundImage
+    );
 
     await openModal(page);
 
@@ -350,8 +362,12 @@ test.describe('Cast shares the night-chapel identity', () => {
       page,
       '.cast-page[data-cast-variant="modal"]'
     );
+    const modalWash = await page
+      .locator('.cast-page[data-cast-variant="modal"]')
+      .evaluate((element) => getComputedStyle(element).backgroundImage);
 
     expect(modalTokens).toEqual(templeTokens);
+    expect(modalWash).toBe(templeWash);
     expect(modalTokens['--ink']).toBe('#f1e9d8');
     expect(modalTokens['--gold']).toBe('#e2c58b');
     expect(modalTokens['--void']).toBe('#080817');

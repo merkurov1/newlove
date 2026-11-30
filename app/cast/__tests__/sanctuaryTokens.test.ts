@@ -30,12 +30,12 @@ describe('Cast Sanctuary tokens', () => {
   const stage = cssBlock(templeCss, '.stage');
 
   it('composes the shared night-chapel scope on both Cast surfaces', () => {
+    // Both presentations share one composition so they cannot drift apart.
     expect(castCss).toMatch(
-      /\.page\s*\{[^}]*composes:\s*chapel\s+from\s+'\.\.\/temple\/temple\.module\.css'/s
+      /\.page,\s*\.pageModal\s*\{[^}]*composes:\s*chapel\s+from\s+'\.\.\/temple\/temple\.module\.css'/s
     );
-    expect(castCss).toMatch(
-      /\.pageModal\s*\{[^}]*composes:\s*chapel\s+from\s+'\.\.\/temple\/temple\.module\.css'/s
-    );
+    expect(castCss).toMatch(/\.page\s*\{\s*min-height:\s*100dvh;/s);
+    expect(castCss).toMatch(/\.pageModal\s*\{\s*min-height:\s*100%;/s);
 
     expect(templeCss).toContain('.chapel {');
     expect(castCss).not.toContain('composes: tokens ');
@@ -91,13 +91,18 @@ describe('Cast Sanctuary tokens', () => {
       /\b(?:bg|text|border)-(?:amber|stone|slate|gray|red|white|black)(?:-\d{2,3})?\b/
     );
     expect(castCss).not.toMatch(/parchment|lamplight|daylight/i);
+
+    // Both presentations paint the exact Sanctuary wash and grain instead of a
+    // page-level aura or a second background gradient system.
+    expect(castCss).toContain('background: var(--page-wash);');
+    expect(castCss).toContain('background-image: var(--grain);');
+    expect(castCss).not.toMatch(/\.page::after|\.pageModal::after/);
   });
 
-  it('marks standalone Cast as the dark chapel and the modal as the same night scope', () => {
+  it('marks both Cast presentations as the same night scope', () => {
     expect(castClient).toContain("data-temple-theme={isModal ? undefined : 'dark'}");
-    expect(castClient).toContain(
-      "data-cast-surface={isModal ? 'lamplight' : 'night-chapel'}"
-    );
+    expect(castClient).toContain('data-cast-surface="night-chapel"');
+    expect(castClient).not.toContain('lamplight');
     expect(castClient).not.toContain("'light'");
     expect(castClient).not.toMatch(/#FAF8F5|#141210/i);
     expect(castClient).not.toMatch(

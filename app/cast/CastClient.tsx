@@ -742,7 +742,7 @@ export default function CastClient({
         isModal ? styles.pageModal : styles.page
       }`}
       data-cast-variant={variant}
-      data-cast-surface={isModal ? 'lamplight' : 'night-chapel'}
+      data-cast-surface="night-chapel"
       data-temple-theme={isModal ? undefined : 'dark'}
       lang={activeLanguage}
     >
