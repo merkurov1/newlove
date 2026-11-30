@@ -38,7 +38,6 @@ import {
 } from '@/lib/i18n/config';
 import { GoogleAnalytics } from '@/components/analytics/GoogleAnalytics';
 import { TELEGRAM_SDK_BOOTSTRAP } from '@/lib/telegram/sdkBootstrap';
-import { unstable_cache } from 'next/cache';
 
 import UserSidebar from '@/components/lazy/UserSidebarLazy';
 
@@ -144,79 +143,6 @@ export const metadata: Metadata = {
 
 export const revalidate = 300;
 
-const getPublicProjects = unstable_cache(
-  async () => {
-    try {
-      const { getServerSupabaseClient } = await import('@/lib/serverAuth');
-
-      const supabase = getServerSupabaseClient({
-        useServiceRole: true,
-      });
-
-      let projects: any[] = [];
-
-      if (supabase) {
-        const res = await supabase
-          .from('projects')
-          .select('id,slug,title,publishedAt')
-          .eq('published', true)
-          .order('publishedAt', {
-            ascending: false,
-          })
-          .limit(10);
-
-        projects = res && res.data ? res.data : [];
-      }
-
-      if (!Array.isArray(projects)) {
-        return [];
-      }
-
-      return projects.map((p) => ({
-        id: p.id,
-        slug: p.slug,
-        title: p.title,
-      }));
-    } catch (e) {
-      console.error('SSR getPublicProjects fatal error', e);
-      return [];
-    }
-  },
-  ['public-projects'],
-  { revalidate: 300 }
-);
-
-const getSubscriberCount = unstable_cache(
-  async () => {
-    try {
-      const { getServerSupabaseClient } = await import('@/lib/serverAuth');
-
-      const supabase = getServerSupabaseClient({
-        useServiceRole: true,
-      });
-
-      if (!supabase) {
-        return 0;
-      }
-
-      const res = await supabase
-        .from('subscribers')
-        .select('id', {
-          count: 'exact',
-          head: true,
-        })
-        .eq('isActive', true)
-        .not('confirmedAt', 'is', null);
-
-      return res && typeof res.count === 'number' ? Number(res.count) : 0;
-    } catch {
-      return 0;
-    }
-  },
-  ['active-subscriber-count'],
-  { revalidate: 300 }
-);
-
 // Определение системных стеков вместо сетевых шрифтов
 const systemSans =
   'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, Cantarell, sans-serif';
@@ -229,9 +155,6 @@ export default async function RootLayout({
   children: React.ReactNode;
   modal: React.ReactNode;
 }) {
-  const projects = await getPublicProjects();
-  const subscriberCount = await getSubscriberCount();
-
   // The locale is resolved from the real URL in middleware and passed as a
   // request header, so the first byte of HTML already carries the correct
   // `lang`/`dir`. Never correct this only after hydration.
