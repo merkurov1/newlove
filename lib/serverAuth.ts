@@ -14,6 +14,14 @@ export { AuthenticationError, isAuthenticationError };
 
 type ServerAuthOptions = {
   useServiceRole?: boolean;
+  /**
+   * Upper bound for a single PostgREST request. A degraded database can accept
+   * a request and never answer; the transport abort releases the connection
+   * instead of letting the route (and its database session) hang forever.
+   */
+  requestTimeoutMs?: number;
+  /** Disable PostgREST retries for latency-sensitive public reads. */
+  retry?: boolean;
 };
 
 export interface AuthenticatedUser {
@@ -66,11 +74,19 @@ export function getServerSupabaseClient(
     );
   }
 
+  const requestTimeoutMs =
+    options.requestTimeoutMs ??
+    (Number(process.env.SUPABASE_REQUEST_TIMEOUT_MS) || 20_000);
+
   return createSupabaseClient(supabaseUrl, supabaseKey, {
     auth: {
       autoRefreshToken: false,
       persistSession: false,
       detectSessionInUrl: false,
+    },
+    db: {
+      timeout: requestTimeoutMs,
+      ...(options.retry === undefined ? {} : { retry: options.retry }),
     },
   });
 }

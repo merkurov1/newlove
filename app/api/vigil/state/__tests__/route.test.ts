@@ -46,7 +46,9 @@ describe('GET /api/vigil/state', () => {
     const payload = (await response.json()) as Record<string, unknown>;
 
     expect(response.status).toBe(200);
-    expect(response.headers.get('Cache-Control')).toBe('no-store');
+    expect(response.headers.get('Cache-Control')).toBe(
+      'public, s-maxage=30, stale-while-revalidate=60'
+    );
     expect(payload).toEqual(state);
     expect(Object.keys(payload).sort()).toEqual(
       [
