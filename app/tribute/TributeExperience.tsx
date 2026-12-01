@@ -1,11 +1,10 @@
 'use client';
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import Link from 'next/link';
 import { Heart, LockKeyhole } from 'lucide-react';
+import TempleTopBar from '@/components/TempleTopBar';
 import { createClient } from '@/lib/supabase-browser';
 import { TempleLocaleProvider, useTempleLocale } from '@/components/temple/TempleLocaleProvider';
-import TempleLanguageSwitcher from '@/components/i18n/TempleLanguageSwitcher';
 import {
   MAX_TRIBUTE_AMOUNT,
   MIN_TRIBUTE_AMOUNT,
@@ -28,8 +27,10 @@ import { parseTributeReturn } from '@/lib/tributes/returnFlow';
 import { readPublicIdentityPreference } from '@/lib/temple/publicIdentity';
 import type { TempleCopy } from '@/lib/i18n/temple';
 import type { TempleLanguage } from '@/lib/i18n/config';
-import styles from '@/app/temple/temple.module.css';
+import styles from './tribute.module.css';
 
+const HEART_VIDEO =
+  'https://txvkqcitalfbjytmnawq.supabase.co/storage/v1/object/public/media/-5300087847065473569.mp4';
 const PRESETS = [5, 20, 100] as const;
 const PENDING_SESSION_KEY = 'tribute_pending_session_v1';
 const OPEN_TIMEOUT_MS = 20_000;
@@ -209,7 +210,6 @@ function TributeSurface({
   embedded: boolean;
   initialAmount?: number;
 }) {
-  const { path } = useTempleLocale();
   const t = copy.tribute;
   const [customText, setCustomText] = useState('');
   const [pending, setPending] = useState<number | null>(null);
@@ -656,201 +656,253 @@ function TributeSurface({
 
   const resultClass =
     result?.state === 'confirmed'
-      ? `${styles.supportResult} ${styles.supportResultConfirmed}`
+      ? `${styles.result} ${styles.resultConfirmed}`
       : result?.state === 'failed'
-        ? `${styles.supportResult} ${styles.supportResultFailed}`
+        ? `${styles.result} ${styles.resultFailed}`
         : result?.state === 'cancelled'
-          ? `${styles.supportResult} ${styles.supportResultQuiet}`
-          : styles.supportResult;
+          ? `${styles.result} ${styles.resultQuiet}`
+          : styles.result;
 
   const liveLine = t.tributes24h(total24h.toFixed(0));
 
+  let heartFilter =
+    'grayscale(62%) sepia(18%) brightness(0.84) contrast(1.06) saturate(0.88)';
+  let heartScale = 1;
+  let heartOpacity = 0.92;
+
+  if (total24h > 50) {
+    heartFilter =
+      'grayscale(34%) sepia(24%) brightness(0.96) contrast(1.05) saturate(1.06)';
+    heartOpacity = 0.97;
+  }
+
+  if (total24h > 200) {
+    heartFilter =
+      'grayscale(14%) sepia(18%) brightness(1.02) contrast(1.02) saturate(1.14)';
+    heartScale = 1.018;
+    heartOpacity = 1;
+  }
+
+  if (pulse) {
+    heartScale = 1.055;
+    heartFilter = 'brightness(1.15) saturate(1.22)';
+    heartOpacity = 1;
+  }
+
   return (
-    <div className={styles.supportStage} data-temple-theme="light" data-testid="tribute-page">
-      <div className={styles.supportShell}>
-        {!embedded && (
-          <header className={styles.supportHeader}>
-            <Link href={path('sanctuary')} className={styles.navLink}>
-              <span aria-hidden="true">←</span>
-              <span>{t.backToTemple}</span>
-            </Link>
-            <div className="flex items-center gap-3">
-              <TempleLanguageSwitcher />
-              <span className={styles.navMark}>Heart &amp; Angel</span>
-            </div>
-          </header>
-        )}
+    <div
+      className={embedded ? styles.pageModal : styles.page}
+      data-testid="tribute-page"
+      data-tribute-surface="night-chapel"
+      data-tribute-variant={embedded ? 'modal' : 'page'}
+      data-temple-theme={embedded ? undefined : 'dark'}
+    >
+      {!embedded && <div className={styles.grain} aria-hidden="true" />}
+      {!embedded && <div className={styles.aura} aria-hidden="true" />}
 
-        <main>
-          <div className={styles.supportHero}>
-            <p className={styles.supportEyebrow}>{t.eyebrow}</p>
-            <h1 className={styles.supportHeading}>{t.title}</h1>
-            <p className={styles.supportLead}>{t.subtitle}</p>
-          </div>
+      {!embedded && <TempleTopBar backTo="temple" tone="sanctuary" />}
 
-          {result && (
-            <div
-              className={resultClass}
-              role={result.state === 'failed' ? 'alert' : 'status'}
-              aria-live={result.state === 'failed' ? 'assertive' : 'polite'}
-            >
-              <p className={styles.supportResultTitle}>{result.title}</p>
-              <p className={styles.supportResultBody}>{result.detail}</p>
-
-              {result.state === 'processing' && pendingSessionId && (
-                <button
-                  type="button"
-                  onClick={() => void verifySession(pendingSessionId)}
-                  className={styles.supportResultAction}
-                >
-                  {t.checkStatus}
-                </button>
-              )}
-
-              {result.state === 'cancelled' && (
-                <button
-                  type="button"
-                  onClick={() => setResult(null)}
-                  className={styles.supportResultAction}
-                >
-                  {t.offerAgain}
-                </button>
-              )}
-            </div>
+      <section className={styles.stage}>
+        <header className={styles.header}>
+          {!embedded && (
+            <>
+              <p className={styles.eyebrow}>{t.eyebrow}</p>
+              <h1 className={styles.title}>{t.title}</h1>
+              <p className={styles.subtitle}>{t.subtitle}</p>
+            </>
           )}
 
-          <section className={styles.supportForm} aria-labelledby="tribute-amount-title">
-            <p id="tribute-amount-title" className={styles.supportFormLabel}>
-              {t.chooseAmount}
-            </p>
+          <p className={styles.statistic} aria-live="polite">
+            <span className={styles.statisticMark} aria-hidden="true">
+              ✦
+            </span>
+            {liveLine}
+          </p>
+        </header>
 
-            <div className={styles.supportPresets}>
-              {PRESETS.map((amount) => {
-                const active = suggestedAmount === amount;
+        {result && (
+          <div
+            className={resultClass}
+            role={result.state === 'failed' ? 'alert' : 'status'}
+            aria-live={result.state === 'failed' ? 'assertive' : 'polite'}
+          >
+            <p className={styles.resultTitle}>{result.title}</p>
+            <p className={styles.resultBody}>{result.detail}</p>
 
-                return (
-                  <button
-                    key={amount}
-                    type="button"
-                    onClick={() => {
-                      setSuggestedAmount(amount);
-                      void startCheckout(amount, true);
-                    }}
-                    disabled={busy}
-                    className={`${styles.supportPreset} ${
-                      active ? styles.supportPresetActive : ''
-                    }`}
-                    aria-label={t.offerCta(String(amount))}
-                    title={t.offerCta(String(amount))}
-                  >
-                    {pending === amount ? t.opening : `$${amount}`}
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className={styles.customRow}>
-              <input
-                type="text"
-                inputMode="decimal"
-                autoComplete="off"
-                pattern="[0-9]*[.,]?[0-9]{0,2}"
-                aria-label={t.customAria}
-                placeholder={t.customPlaceholder}
-                className={styles.customInput}
-                value={customText}
-                onChange={(event) => {
-                  const next = event.target.value;
-
-                  if (!isPartialTributeAmount(next)) return;
-
-                  setCustomText(next);
-                  setErrorMsg(null);
-                }}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter') {
-                    event.preventDefault();
-                    startCustomCheckout();
-                  }
-                }}
-              />
+            {result.state === 'processing' && pendingSessionId && (
               <button
                 type="button"
-                onClick={startCustomCheckout}
-                disabled={busy || !customText.trim()}
-                className={styles.supportSubmit}
+                onClick={() => void verifySession(pendingSessionId)}
+                className={styles.resultAction}
               >
-                {pending !== null ? t.opening : t.continue}
+                {t.checkStatus}
               </button>
-            </div>
-
-            {errorMsg && (
-              <p className={styles.supportError} role="alert">
-                {errorMsg}
-              </p>
             )}
 
-            <p className={styles.supportStatus} aria-live="polite">
-              {pending !== null ? t.opening : t.status}
-            </p>
-          </section>
-
-          {checkoutFallbackUrl && (
-            <div className={styles.supportFallback} role="status">
-              <p className={styles.supportFallbackText}>{t.telegramFallback}</p>
-
-              <a
-                href={checkoutFallbackUrl}
-                target="_blank"
-                rel="noreferrer noopener"
-                className={styles.supportFallbackLink}
+            {result.state === 'cancelled' && (
+              <button
+                type="button"
+                onClick={() => setResult(null)}
+                className={styles.resultAction}
               >
-                {t.openInBrowser}
-              </a>
+                {t.offerAgain}
+              </button>
+            )}
+          </div>
+        )}
 
-              {pendingSessionId && (
-                <button
-                  type="button"
-                  onClick={() => void verifySession(pendingSessionId)}
-                  className={styles.supportResultAction}
-                >
-                  {t.checkStatus}
-                </button>
-              )}
-            </div>
-          )}
+        <div className={styles.altar}>
+          <span
+            className={styles.altarHalo}
+            aria-hidden="true"
+            style={{
+              opacity: pulse ? 1 : Math.max(total24h / 250, 0.28),
+            }}
+          />
+          <span className={styles.altarRing} aria-hidden="true" />
 
-          <p className={styles.secureNote}>
-            <LockKeyhole
-              size={12}
-              aria-hidden="true"
-              style={{ display: 'inline', verticalAlign: '-2px' }}
-            />{' '}
-            {t.secureNote}
-          </p>
+          <video
+            src={HEART_VIDEO}
+            autoPlay
+            loop
+            muted
+            playsInline
+            preload="metadata"
+            aria-label={t.heartAria}
+            className={styles.heartVideo}
+            style={{
+              filter: heartFilter,
+              transform: `scale(${heartScale})`,
+              opacity: heartOpacity,
+            }}
+          />
 
-          <p className={styles.secureNote}>
-            <Heart
-              size={12}
-              aria-hidden="true"
-              style={{ display: 'inline', verticalAlign: '-2px' }}
-            />{' '}
-            {t.thankLight}
-          </p>
-
-          <div
-            className={`${styles.supportLive} ${pulse ? styles.supportLiveActive : ''}`}
-            aria-live="polite"
-          >
-            <span className={styles.supportLiveCount}>{liveLine}</span>
+          <div className={styles.donorAnchor}>
             {lastDonor && (
-              <span className={styles.supportLiveDonor}>
-                <span aria-hidden="true">♥</span> {t.offeredTribute(lastDonor)}
+              <span className={styles.donor} role="status">
+                <span className={styles.donorHeart} aria-hidden="true">
+                  ♥
+                </span>{' '}
+                {t.offeredTribute(lastDonor)}
               </span>
             )}
           </div>
-        </main>
-      </div>
+        </div>
+
+        <section
+          className={styles.form}
+          aria-labelledby="tribute-amount-title"
+        >
+          <p id="tribute-amount-title" className={styles.formLabel}>
+            {t.chooseAmount}
+          </p>
+
+          <div className={styles.presets}>
+            {PRESETS.map((amount) => {
+              const active = suggestedAmount === amount;
+
+              return (
+                <button
+                  key={amount}
+                  type="button"
+                  onClick={() => {
+                    setSuggestedAmount(amount);
+                    void startCheckout(amount, true);
+                  }}
+                  disabled={busy}
+                  className={`${styles.preset} ${
+                    active ? styles.presetActive : ''
+                  }`}
+                  aria-label={t.offerCta(String(amount))}
+                  title={t.offerCta(String(amount))}
+                >
+                  {pending === amount ? t.opening : `$${amount}`}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className={styles.customRow}>
+            <input
+              type="text"
+              inputMode="decimal"
+              autoComplete="off"
+              pattern="[0-9]*[.,]?[0-9]{0,2}"
+              aria-label={t.customAria}
+              placeholder={t.customPlaceholder}
+              className={styles.customInput}
+              value={customText}
+              onChange={(event) => {
+                const next = event.target.value;
+
+                if (!isPartialTributeAmount(next)) return;
+
+                setCustomText(next);
+                setErrorMsg(null);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  startCustomCheckout();
+                }
+              }}
+            />
+            <button
+              type="button"
+              onClick={startCustomCheckout}
+              disabled={busy || !customText.trim()}
+              className={styles.submit}
+            >
+              {pending !== null ? t.opening : t.continue}
+            </button>
+          </div>
+
+          {errorMsg && (
+            <p className={styles.error} role="alert">
+              {errorMsg}
+            </p>
+          )}
+
+          <p className={styles.status} aria-live="polite">
+            {pending !== null ? t.opening : t.status}
+          </p>
+        </section>
+
+        {checkoutFallbackUrl && (
+          <div className={styles.fallback} role="status">
+            <p className={styles.fallbackText}>{t.telegramFallback}</p>
+
+            <a
+              href={checkoutFallbackUrl}
+              target="_blank"
+              rel="noreferrer noopener"
+              className={styles.fallbackLink}
+            >
+              {t.openInBrowser}
+            </a>
+
+            {pendingSessionId && (
+              <button
+                type="button"
+                onClick={() => void verifySession(pendingSessionId)}
+                className={styles.resultAction}
+              >
+                {t.checkStatus}
+              </button>
+            )}
+          </div>
+        )}
+
+        <p className={styles.secureNote}>
+          <LockKeyhole size={12} aria-hidden="true" />
+          <span>{t.secureNote}</span>
+        </p>
+
+        <p className={styles.secureNote}>
+          <Heart size={12} aria-hidden="true" />
+          <span>{t.thankLight}</span>
+        </p>
+      </section>
     </div>
   );
 }
