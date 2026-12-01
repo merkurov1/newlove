@@ -277,7 +277,7 @@ describe('Absolution ceremony and trace status', () => {
         scale: 2,
         backgroundColor: '#0c0918',
         useCORS: true,
-        allowTaint: true,
+        allowTaint: false,
       })
     );
     await waitFor(() => expect(toDataURL).toHaveBeenCalled());
@@ -765,5 +765,45 @@ describe('Absolution ceremony and trace status', () => {
       screen.getByText(/Envy: following others' success too closely/i)
     ).toBeInTheDocument();
     expect(absolutionPostCalls()).toHaveLength(0);
+  });
+
+  it('opens a saved certificate directly from the profile record link', async () => {
+    const record = sampleRecord({
+      ticketNumber: 'PROFILE123',
+      displayName: 'Mira',
+      issuedAt: '2026-11-30T09:00:05.000Z',
+    });
+
+    window.history.replaceState({}, '', `/absolution?record=${record.id}`);
+    mockAuthState.session = { access_token: 'supabase-access-token' };
+    mockIdentityState.status = 'verified';
+    mockIdentityState.source = 'supabase';
+    mockIdentityState.displayName = 'Alice';
+
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+
+      if (url.includes(`/api/absolution/records?id=${record.id}`)) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ ok: true, data: record }),
+        };
+      }
+
+      return { ok: true, status: 200, json: async () => ({ ok: true, data: [] }) };
+    });
+
+    render(<AbsolutionClient />);
+    await flushAsync();
+
+    await waitFor(() =>
+      expect(screen.getByTestId('absolution-certificate')).toBeInTheDocument()
+    );
+    expect(screen.getByText('Mira')).toBeInTheDocument();
+    expect(screen.getByText('#PROFILE123')).toBeInTheDocument();
+    expect(absolutionPostCalls()).toHaveLength(0);
+
+    window.history.replaceState({}, '', '/absolution');
   });
 });

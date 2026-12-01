@@ -8,7 +8,14 @@ import { resolveTempleIdentity } from '@/lib/temple/identity';
 import { readTelegramBrowserProfile } from '@/lib/tg/browserEntry.server';
 import { ensureHeart } from '@/lib/heart/fragments.server';
 import { loadHeartArtwork, loadHeartLimits } from '@/lib/heart/limits.server';
-import { UserCircle, Sparkles } from 'lucide-react';
+import { UserCircle, Sparkles, ScrollText } from 'lucide-react';
+import {
+  ABSOLUTION_RECORD_SELECT,
+  ABSOLUTION_TABLE,
+  absolutionRecordFromRow,
+  type AbsolutionRecord,
+} from '@/lib/absolution/records';
+import { TEMPLE_COPY } from '@/lib/i18n/temple';
 import type { Metadata } from 'next';
 
 export const dynamic = 'force-dynamic';
@@ -18,14 +25,103 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
+async function loadAbsolutionRecords(
+  admin: ReturnType<typeof getServerSupabaseClient>,
+  identityKey: string
+): Promise<AbsolutionRecord[]> {
+  const { data, error } = await admin
+    .from(ABSOLUTION_TABLE)
+    .select(ABSOLUTION_RECORD_SELECT)
+    .eq('identity_key', identityKey)
+    .order('issued_at', { ascending: false })
+    .limit(20);
+
+  if (error) {
+    console.error('[profile] Absolution history unavailable:', error.message);
+    return [];
+  }
+
+  return (data ?? [])
+    .map((row) => absolutionRecordFromRow(row as Record<string, unknown>))
+    .filter((record): record is AbsolutionRecord => record !== null);
+}
+
+function AbsolutionHistoryCard({
+  records,
+}: {
+  records: AbsolutionRecord[];
+}) {
+  const burdenLabels = TEMPLE_COPY.en.absolution.burdenOptions as Record<
+    string,
+    string
+  >;
+
+  return (
+    <div className="p-6 rounded-3xl bg-white/75 backdrop-blur-2xl border border-zinc-200/80 shadow-[0_16px_40px_rgba(0,0,0,0.03)] space-y-3">
+      <div className="flex items-center justify-between gap-4">
+        <div className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.2em] text-zinc-500">
+          <ScrollText size={14} className="text-amber-600" />
+          <span>Absolution certificates</span>
+        </div>
+        {records.length > 0 && (
+          <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-zinc-400">
+            {records.length}
+          </span>
+        )}
+      </div>
+
+      {records.length === 0 ? (
+        <p className="font-serif text-sm leading-relaxed text-zinc-600">
+          No private certificates have been saved to this profile yet. Complete
+          Absolution while signed in to keep one here.
+        </p>
+      ) : (
+        <ul className="divide-y divide-zinc-200/70">
+          {records.map((record) => (
+            <li key={record.id}>
+              <Link
+                href={`/absolution?record=${encodeURIComponent(record.id)}`}
+                className="flex items-center justify-between gap-4 py-3 transition-colors hover:text-zinc-900"
+              >
+                <span className="min-w-0">
+                  <span className="block font-mono text-[11px] uppercase tracking-[0.14em] text-zinc-700">
+                    #{record.ticketNumber}
+                  </span>
+                  <span className="mt-0.5 block truncate font-serif text-sm text-zinc-500">
+                    {burdenLabels[record.burdenKey] || record.burdenKey}
+                  </span>
+                </span>
+                <span className="shrink-0 font-mono text-[10px] uppercase tracking-[0.14em] text-zinc-400">
+                  {new Date(record.issuedAt).toLocaleDateString('en-US', {
+                    year: 'numeric',
+                    month: 'short',
+                    day: 'numeric',
+                  })}
+                  <span aria-hidden="true"> →</span>
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <p className="font-mono text-[10px] uppercase leading-relaxed tracking-[0.14em] text-zinc-400">
+        Private to your verified identity. Open a certificate to download it.
+      </p>
+    </div>
+  );
+}
+
 function TelegramProfileSettings({
   telegramId,
   displayName,
   username,
+  absolutionRecords,
 }: {
   telegramId: string;
   displayName: string;
   username: string | null;
+  absolutionRecords: AbsolutionRecord[];
 }) {
   return (
     <div className="min-h-screen bg-[#FAF8F5] text-[#111111] font-sans selection:bg-black selection:text-white pt-36 md:pt-44 pb-24 px-6 relative overflow-x-hidden">
@@ -81,6 +177,8 @@ function TelegramProfileSettings({
             </Link>
           </div>
         </div>
+
+        <AbsolutionHistoryCard records={absolutionRecords} />
       </div>
     </div>
   );
@@ -99,6 +197,7 @@ export default async function ProfilePage() {
       telegramId: string;
       displayName: string;
       username: string | null;
+      absolutionRecords: AbsolutionRecord[];
     } | null = null;
 
     try {
@@ -111,11 +210,16 @@ export default async function ProfilePage() {
 
       if (identity?.source === 'telegram') {
         const telegram = await readTelegramBrowserProfile(supabaseAdmin, identity.userId);
+        const absolutionRecords = await loadAbsolutionRecords(
+          supabaseAdmin,
+          identity.key
+        );
 
         telegramSettings = {
           telegramId: identity.userId,
           displayName: telegram?.displayName || identity.displayName,
           username: telegram?.username ?? null,
+          absolutionRecords,
         };
       }
     } catch (error) {
@@ -150,6 +254,7 @@ export default async function ProfilePage() {
   };
 
   const admin = getServerSupabaseClient({ useServiceRole: true });
+  const absolutionRecords = await loadAbsolutionRecords(admin, `sb:${authUser.id}`);
   const heartOwner = {
     type: 'supabase' as const,
     id: authUser.id,
@@ -241,6 +346,8 @@ export default async function ProfilePage() {
             </div>
             <SubscriptionToggle initialSubscribed={profile?.is_subscribed || false} />
           </div>
+
+          <AbsolutionHistoryCard records={absolutionRecords} />
 
           {/* Profile Form Card */}
           <div className="p-8 rounded-3xl bg-white/80 backdrop-blur-2xl border border-zinc-200/80 shadow-[0_20px_50px_rgba(0,0,0,0.04)] space-y-6">

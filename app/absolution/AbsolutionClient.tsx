@@ -11,6 +11,7 @@ import useTempleIdentity from '@/hooks/useTempleIdentity';
 import { logTempleEvent } from '@/lib/templeLogger';
 import {
   loadAbsolutionHistory,
+  loadAbsolutionRecordById,
   persistAbsolutionRecord,
   waitForVerifiedTempleIdentity,
 } from '@/lib/absolution/client';
@@ -21,7 +22,6 @@ import {
   type AbsolutionRecord,
 } from '@/lib/absolution/records';
 import type { AbsolutionCertificate } from '@/lib/absolution/certificate';
-import { downloadCertificateElement } from '@/lib/absolution/download';
 import {
   clearPendingAbsolution,
   createAbsolutionCompletionKey,
@@ -42,7 +42,223 @@ const STAMP_DELAY = 1200;
 const HEART_IMAGE =
   'https://txvkqcitalfbjytmnawq.supabase.co/storage/v1/object/public/media/Heart1.png';
 
+/**
+ * html2canvas needs a literal vellum colour for the exported canvas; this is
+ * the same value as the shared `--charter-surface` certificate token.
+ */
+const CERTIFICATE_EXPORT_BACKGROUND = '#0c0918';
+
 type PrivateStatus = 'idle' | 'pending' | 'saved' | 'local' | 'failed';
+
+function certificateFilename(ticketId: string): string {
+  return `Sanctuary_Absolution_${ticketId.replace(/^#/, '')}.png`;
+}
+
+async function canvasToBlob(canvas: HTMLCanvasElement): Promise<Blob | null> {
+  if (typeof canvas.toBlob !== 'function') return null;
+
+  return new Promise((resolve) => {
+    canvas.toBlob((blob) => resolve(blob), 'image/png', 1);
+  });
+}
+
+async function deliverCertificate(
+  canvas: HTMLCanvasElement,
+  filename: string
+): Promise<void> {
+  const blob = await canvasToBlob(canvas);
+
+  if (blob && typeof document !== 'undefined') {
+    const file = new File([blob], filename, { type: 'image/png' });
+    const navigatorWithShare = navigator as Navigator & {
+      canShare?: (data: ShareData) => boolean;
+      share?: (data: ShareData) => Promise<void>;
+    };
+
+    if (
+      navigatorWithShare.share &&
+      navigatorWithShare.canShare?.({ files: [file] })
+    ) {
+      try {
+        await navigatorWithShare.share({ files: [file], title: filename });
+        return;
+      } catch (error) {
+        if ((error as DOMException)?.name === 'AbortError') return;
+      }
+    }
+
+    const objectUrl = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+
+    link.href = objectUrl;
+    link.download = filename;
+    link.rel = 'noopener';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    return;
+  }
+
+  const dataUrl = canvas.toDataURL('image/png', 1);
+  const link = document.createElement('a');
+
+  link.href = dataUrl;
+  link.download = filename;
+  link.rel = 'noopener';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+}
+
+function wrapCanvasText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number
+): string[] {
+  const words = text.split(/\s+/).filter(Boolean);
+  const lines: string[] = [];
+  let line = '';
+
+  for (const word of words) {
+    const candidate = line ? `${line} ${word}` : word;
+
+    if (line && ctx.measureText(candidate).width > maxWidth) {
+      lines.push(line);
+      line = word;
+    } else {
+      line = candidate;
+    }
+  }
+
+  if (line) lines.push(line);
+  return lines;
+}
+
+/**
+ * Last-resort exporter for environments where html2canvas cannot parse a
+ * remote image or a modern CSS declaration. It renders the same private
+ * certificate data with the Canvas 2D API, so the visitor can still keep the
+ * document instead of losing it behind an opaque export error.
+ */
+function drawFallbackCertificate(input: {
+  date: string;
+  ticket: string;
+  title: string;
+  label: string;
+  preamble: string;
+  pilgrimLabel: string;
+  name: string;
+  burdenLabel: string;
+  burden: string;
+  clearLabel: string;
+  clear: string;
+  absolved: string;
+  quote: string;
+  signature: string;
+  sealLegend: string;
+}): HTMLCanvasElement {
+  const width = 1200;
+  const height = 1600;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+
+  const ctx = canvas.getContext('2d');
+
+  if (!ctx) throw new Error('Certificate canvas is unavailable');
+
+  const background = ctx.createLinearGradient(0, 0, width, height);
+  background.addColorStop(0, '#0c0918');
+  background.addColorStop(0.55, '#06050e');
+  background.addColorStop(1, '#0c0918');
+  ctx.fillStyle = background;
+  ctx.fillRect(0, 0, width, height);
+
+  ctx.strokeStyle = 'rgba(199, 162, 94, 0.55)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(44, 44, width - 88, height - 88);
+  ctx.strokeStyle = 'rgba(199, 162, 94, 0.22)';
+  ctx.strokeRect(62, 62, width - 124, height - 124);
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#9d9280';
+  ctx.font = '18px Georgia, serif';
+  ctx.fillText(`${input.date}   ·   ${input.ticket}`, width / 2, 132);
+
+  ctx.fillStyle = '#c7a25e';
+  ctx.font = '16px Georgia, serif';
+  ctx.fillText('INDULGENTIA', width / 2, 238);
+
+  ctx.fillStyle = '#f1e7d2';
+  ctx.font = '58px Georgia, serif';
+  ctx.fillText(input.title, width / 2, 320);
+
+  ctx.fillStyle = '#9d9280';
+  ctx.font = '16px Georgia, serif';
+  ctx.fillText(input.label, width / 2, 372);
+
+  ctx.strokeStyle = 'rgba(199, 162, 94, 0.45)';
+  ctx.beginPath();
+  ctx.moveTo(260, 430);
+  ctx.lineTo(940, 430);
+  ctx.stroke();
+
+  ctx.fillStyle = '#d8cbb0';
+  ctx.font = 'italic 28px Georgia, serif';
+  wrapCanvasText(ctx, input.preamble, 820).forEach((line, index) => {
+    ctx.fillText(line, width / 2, 505 + index * 40);
+  });
+
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#c7a25e';
+  ctx.font = '15px Georgia, serif';
+  ctx.fillText(input.pilgrimLabel, 190, 690);
+  ctx.fillStyle = '#f1e7d2';
+  ctx.font = '54px Georgia, serif';
+  ctx.fillText(input.name.slice(0, 42), 190, 755);
+
+  ctx.fillStyle = '#c7a25e';
+  ctx.font = '15px Georgia, serif';
+  ctx.fillText(input.burdenLabel, 190, 840);
+  ctx.fillStyle = '#d27b78';
+  ctx.font = 'italic 38px Georgia, serif';
+  ctx.fillText(input.burden.slice(0, 52), 190, 895);
+
+  ctx.strokeStyle = 'rgba(199, 162, 94, 0.3)';
+  ctx.beginPath();
+  ctx.moveTo(190, 960);
+  ctx.lineTo(1010, 960);
+  ctx.stroke();
+
+  ctx.fillStyle = '#c7a25e';
+  ctx.font = '15px Georgia, serif';
+  ctx.fillText(input.clearLabel, 190, 1030);
+  ctx.fillStyle = '#ebd29a';
+  ctx.font = 'bold 52px Georgia, serif';
+  ctx.fillText(input.clear, 190, 1095);
+  ctx.fillStyle = '#d27b78';
+  ctx.font = '15px Georgia, serif';
+  ctx.textAlign = 'right';
+  ctx.fillText(input.absolved, 1010, 1095);
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#d8cbb0';
+  ctx.font = 'italic 26px Georgia, serif';
+  wrapCanvasText(ctx, `“${input.quote}”`, 760).forEach((line, index) => {
+    ctx.fillText(line, width / 2, 1220 + index * 38);
+  });
+
+  ctx.fillStyle = '#c7a25e';
+  ctx.font = 'italic 28px Georgia, serif';
+  ctx.fillText(input.signature, width / 2, 1390);
+
+  ctx.fillStyle = '#9d9280';
+  ctx.font = '14px Georgia, serif';
+  ctx.fillText(input.sealLegend, width / 2, 1500);
+
+  return canvas;
+}
 
 export type AbsolutionVariant = 'page' | 'modal';
 
@@ -91,6 +307,11 @@ export default function AbsolutionClient({
   const identityRef = useRef(identity);
   const sessionRef = useRef(session);
   const ceremonyStartedRef = useRef(false);
+  const recordIdRef = useRef<string | null>(null);
+  const loadedRecordRef = useRef<string | null>(null);
+
+  const sinText =
+    t.burdenOptions[sinKey as keyof typeof t.burdenOptions];
 
   useEffect(() => {
     identityRef.current = identity;
@@ -99,6 +320,14 @@ export default function AbsolutionClient({
   useEffect(() => {
     sessionRef.current = session;
   }, [session]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    recordIdRef.current = new URLSearchParams(window.location.search).get(
+      'record'
+    );
+  }, []);
 
   useEffect(() => {
     activeRef.current = true;
@@ -154,6 +383,44 @@ export default function AbsolutionClient({
     },
     []
   );
+
+  useEffect(() => {
+    const recordId = recordIdRef.current;
+
+    if (
+      !recordId ||
+      identity.status !== 'verified' ||
+      loadedRecordRef.current === recordId
+    ) {
+      return;
+    }
+
+    loadedRecordRef.current = recordId;
+    let cancelled = false;
+
+    void (async () => {
+      const token = await bearerTokenFor(identityRef.current);
+      const record = await loadAbsolutionRecordById(recordId, token);
+
+      if (cancelled || !activeRef.current || !record) return;
+
+      clearPendingAbsolution();
+      pendingRef.current = null;
+      setName(record.displayName);
+      setSinKey(record.burdenKey);
+      setTicketId(`#${record.ticketNumber}`);
+      setIssuedAt(record.issuedAt);
+      setPrivateStatus('saved');
+      setTraceStatus('idle');
+      setSaveError(false);
+      setStep('receipt');
+      setShowStamp(true);
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [bearerTokenFor, identity.status]);
 
   const patchPending = useCallback(
     (patch: Partial<Omit<PendingAbsolution, 'version'>>) => {
@@ -293,6 +560,8 @@ export default function AbsolutionClient({
   }, [identity.status, identity.source, identity.displayName, refreshHistory]);
 
   useEffect(() => {
+    if (recordIdRef.current) return;
+
     const pending = readPendingAbsolution();
 
     if (!pending) return;
@@ -444,29 +713,77 @@ export default function AbsolutionClient({
     setSaveError(false);
     setIsSaving(true);
 
+    const filename = certificateFilename(ticketId);
+
     try {
-      const result = await downloadCertificateElement(
-        element,
-        `Sanctuary_Absolution_${certificateView.certificateNumber}.png`
+      let exported = false;
+
+      try {
+        const { default: html2canvas } = await import('html2canvas');
+        const canvas = await html2canvas(element, {
+          scale: 2,
+          backgroundColor: CERTIFICATE_EXPORT_BACKGROUND,
+          logging: false,
+          useCORS: true,
+          // A tainted canvas cannot be exported. Keep CORS mandatory; if an
+          // image cannot be read, the deterministic canvas fallback below is
+          // used instead of throwing away the whole certificate.
+          allowTaint: false,
+          imageTimeout: 15000,
+        });
+
+        await deliverCertificate(canvas, filename);
+        exported = true;
+      } catch (richError) {
+        console.warn(
+          'Rich certificate export unavailable; using the canvas fallback:',
+          richError
+        );
+      }
+
+      if (!exported) {
+        const fallback = drawFallbackCertificate({
+          date: certificateDate,
+          ticket: ticketId,
+          title: t.receiptHeader,
+          label: t.certificateLabel,
+          preamble: t.charterPreamble,
+          pilgrimLabel: t.pilgrim,
+          name,
+          burdenLabel: t.releasedBurden,
+          burden: sinText || sinKey,
+          clearLabel: t.balance,
+          clear: t.clear,
+          absolved: t.absolved,
+          quote: t.receiptFooter,
+          signature: t.signature,
+          sealLegend: t.charterSealLegend,
+        });
+
+        await deliverCertificate(fallback, filename);
+      }
+    } catch (error) {
+      console.error(
+        'Failed to save absolution certificate:',
+        error
       );
 
-      if (result === 'failed') {
-        setSaveError(true);
+      setSaveError(true);
 
-        const tg = (window as any).Telegram?.WebApp;
+      const tg =
+        (window as any).Telegram?.WebApp;
 
-        try {
-          tg?.showPopup?.({
-            title: t.saveErrorTitle,
-            message: t.saveErrorMessage,
-            buttons: [
-              {
-                type: 'ok',
-              },
-            ],
-          });
-        } catch {}
-      }
+      try {
+        tg?.showPopup?.({
+          title: t.saveErrorTitle,
+          message: t.saveErrorMessage,
+          buttons: [
+            {
+              type: 'ok',
+            },
+          ],
+        });
+      } catch {}
     } finally {
       setIsSaving(false);
     }
@@ -538,6 +855,10 @@ export default function AbsolutionClient({
   const canRetryPrivate =
     privateStatus === 'failed' ||
     (privateStatus === 'local' && identity.status === 'verified');
+
+  const certificateDate = issuedAt
+    ? new Date(issuedAt).toLocaleDateString(TEMPLE_DATE_LOCALES[language])
+    : '';
 
   // The receipt is always a pure render of the current certificate state. The
   // record itself is persisted in the ref/local storage, but the view must not

@@ -159,6 +159,37 @@ export async function loadAbsolutionHistory(
   }
 }
 
+export async function loadAbsolutionRecordById(
+  id: string,
+  bearerToken: string | null
+): Promise<AbsolutionRecord | null> {
+  try {
+    const response = await fetch(
+      `/api/absolution/records?id=${encodeURIComponent(id)}`,
+      {
+        method: 'GET',
+        credentials: 'same-origin',
+        cache: 'no-store',
+        headers: authHeaders(bearerToken),
+      }
+    );
+
+    if (!response.ok) return null;
+
+    const payload = await response.json().catch(() => null);
+    const data =
+      payload && typeof payload === 'object'
+        ? (payload as Record<string, unknown>).data
+        : null;
+
+    return absolutionRecordFromWire(
+      data && typeof data === 'object' ? (data as Record<string, unknown>) : null
+    );
+  } catch {
+    return null;
+  }
+}
+
 export async function loadAbsolutionRecordByCompletionKey(
   completionKey: string,
   bearerToken: string | null
