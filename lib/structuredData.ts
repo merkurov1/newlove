@@ -185,6 +185,7 @@ export function validateBreadcrumbItems(items: BreadcrumbItem[]): string[] {
   }
 
   const seen = new Set<string>();
+  const canonicalOrigin = new URL(SITE_URL).origin;
 
   items.forEach((item, index) => {
     const position = index + 1;
@@ -212,14 +213,21 @@ export function validateBreadcrumbItems(items: BreadcrumbItem[]): string[] {
       errors.push(`item ${position} is not an http(s) URL: ${url}`);
     }
 
+    // Breadcrumbs are internal navigation. Absolute URLs are accepted only on
+    // the canonical www origin, so an external/apex URL cannot leak in.
+    if (parsed.origin !== canonicalOrigin) {
+      errors.push(`item ${position} must use the canonical origin ${canonicalOrigin}: ${url}`);
+    }
+
     if (parsed.search || parsed.hash) {
       errors.push(`item ${position} must not contain a query or fragment: ${url}`);
     }
 
-    if (seen.has(url)) {
+    const normalized = url.replace(/\/$/, '');
+    if (seen.has(normalized)) {
       errors.push(`item ${position} duplicates an earlier breadcrumb URL: ${url}`);
     }
-    seen.add(url);
+    seen.add(normalized);
   });
 
   return errors;

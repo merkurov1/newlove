@@ -6,6 +6,8 @@ import { parseRichTextContent } from '@/lib/contentParser';
 import { sanitizeMetadata } from '@/lib/metadataSanitize';
 import { buildIssueTitle } from '@/lib/flow-issue/title';
 import { flowIssueCanonicalUrl, flowIssuePath } from '@/lib/flow-issue/urls';
+import { JsonLd } from '@/components/seo/JsonLd';
+import { breadcrumbJsonLd } from '@/lib/structuredData';
 import {
   findAdjacentFlowIssues,
   issuePageTitle,
@@ -259,16 +261,22 @@ export default async function LetterPage({ params }: PageProps) {
         ? buildIssueTitle(issue.payload as IssuePayload)
         : issue.title || 'Flow';
 
+    // The canonical route for an issue is the Flow Issues detail page, not the
+    // legacy /letters permalink. Keep both the document identity and the
+    // breadcrumb leaf aligned with that canonical URL.
+    const canonical = flowIssueCanonicalUrl(slug, lang);
+    const issueTitle = String(headline || 'Flow issue').trim() || 'Flow issue';
+
     const articleSchema = {
       '@context': 'https://schema.org',
       '@type': 'NewsArticle',
-      headline: headline || 'Flow',
+      headline: issueTitle,
       datePublished: issueDate,
       image: [ogImage],
       inLanguage: lang,
       mainEntityOfPage: {
         '@type': 'WebPage',
-        '@id': `${SITE}/letters/${slug}`,
+        '@id': canonical,
       },
       author: {
         '@type': 'Person',
@@ -287,6 +295,12 @@ export default async function LetterPage({ params }: PageProps) {
         : {}),
     };
 
+    const breadcrumbSchema = breadcrumbJsonLd([
+      { name: 'Home', path: '/' },
+      { name: lang === 'ru' ? 'Выпуски' : 'Flow Issues', path: lang === 'ru' ? '/flow-issues' : '/en/flow-issues' },
+      { name: issueTitle, path: canonical },
+    ]);
+
     const currentIssue: PublicFlowIssue = {
       id: String(issue.id),
       title: issue.title || 'Flow',
@@ -303,12 +317,8 @@ export default async function LetterPage({ params }: PageProps) {
 
     return (
       <>
-        <script
-          type="application/ld+json"
-          dangerouslySetInnerHTML={{
-            __html: JSON.stringify(articleSchema).replace(/</g, '\\u003c'),
-          }}
-        />
+        <JsonLd data={articleSchema} />
+        <JsonLd data={breadcrumbSchema} />
         <FlowIssueArticle
           htmlWeb={html}
           lang={lang}
@@ -369,36 +379,22 @@ export default async function LetterPage({ params }: PageProps) {
   const previewContent = plainContent.slice(0, 300);
   const hasMore = plainContent.length > 300;
   const datePublished = letter.publishedAt || letter.createdAt;
+  // Ordinary letters canonicalise to /journal/<slug> (see generateMetadata),
+  // so their breadcrumb leaf must use that URL instead of the legacy
+  // /letters/<slug> permalink.
+  const canonicalPath = `/journal/${encodeURIComponent(slug)}`;
+  const letterTitle = String(letter.title || 'Letter').trim() || 'Letter';
 
-  const breadcrumbSchema = {
-    '@context': 'https://schema.org',
-    '@type': 'BreadcrumbList',
-    itemListElement: [
-      {
-        '@type': 'ListItem',
-        position: 1,
-        name: 'Home',
-        item: SITE,
-      },
-      {
-        '@type': 'ListItem',
-        position: 2,
-        name: 'Letters',
-        item: `${SITE}/letters`,
-      },
-      {
-        '@type': 'ListItem',
-        position: 3,
-        name: letter.title,
-        item: `${SITE}/letters/${slug}`,
-      },
-    ],
-  };
+  const breadcrumbSchema = breadcrumbJsonLd([
+    { name: 'Home', path: '/' },
+    { name: 'Journal', path: '/journal' },
+    { name: letterTitle, path: canonicalPath },
+  ]);
 
   const letterArticleSchema = {
     '@context': 'https://schema.org',
     '@type': 'Article',
-    headline: letter.title,
+    headline: letterTitle,
     description: previewContent,
     datePublished,
     author: {
@@ -413,24 +409,14 @@ export default async function LetterPage({ params }: PageProps) {
     },
     mainEntityOfPage: {
       '@type': 'WebPage',
-      '@id': `${SITE}/letters/${slug}`,
+      '@id': `${SITE}${canonicalPath}`,
     },
   };
 
   return (
     <>
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{
-          __html: JSON.stringify(letterArticleSchema).replace(/</g, '\\u003c'),
-        }}
-      />
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{
-          __html: JSON.stringify(breadcrumbSchema).replace(/</g, '\\u003c'),
-        }}
-      />
+      <JsonLd data={letterArticleSchema} />
+      <JsonLd data={breadcrumbSchema} />
 
       <div className="min-h-screen bg-gradient-to-b from-blue-50 to-white">
         <div className="mx-auto max-w-3xl px-4 py-12">

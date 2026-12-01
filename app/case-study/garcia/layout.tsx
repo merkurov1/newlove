@@ -1,6 +1,7 @@
 import { ReactNode } from 'react';
 import type { Metadata } from 'next';
 import { sanitizeMetadata } from '@/lib/metadataSanitize';
+import { JsonLd } from '@/components/seo/JsonLd';
 
 const title = "Aimée García — Untitled (Woman with Globe) | Case Study";
 const description = "Aimée García, 1995 — a cinematic case study exploring provenance, material, and the acquisition protocol for Lot 59.";
@@ -50,10 +51,7 @@ const garciaJsonLd = {
 export default function GarciaLayout({ children }: { children: ReactNode }) {
   return (
     <>
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(garciaJsonLd) }}
-      />
+      <JsonLd data={garciaJsonLd} />
       {children}
     </>
   );

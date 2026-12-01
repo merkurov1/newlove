@@ -55,7 +55,26 @@ function validateBreadcrumb(
     return issues;
   }
 
+  const context = node['@context'];
+  if (context !== undefined && context !== 'https://schema.org') {
+    issues.push({
+      level: 'error',
+      path,
+      message: `BreadcrumbList @context must be https://schema.org, found ${String(context)}`,
+    });
+  }
+
+  let canonicalOrigin = '';
+  if (pageUrl) {
+    try {
+      canonicalOrigin = new URL(pageUrl).origin;
+    } catch {
+      canonicalOrigin = '';
+    }
+  }
+
   let previousPosition = 0;
+  const seen = new Set<string>();
 
   items.forEach((raw, index) => {
     const item = raw && typeof raw === 'object' ? (raw as JsonNode) : {};
@@ -87,7 +106,42 @@ function validateBreadcrumb(
 
     if (!url || !isAbsoluteHttpUrl(url)) {
       issues.push({ level: 'error', path: itemPath, message: 'item must be an absolute http(s) URL' });
+      return;
     }
+
+    let parsed: URL;
+    try {
+      parsed = new URL(url);
+    } catch {
+      issues.push({ level: 'error', path: itemPath, message: `item is not a valid URL: ${url}` });
+      return;
+    }
+
+    if (parsed.search || parsed.hash) {
+      issues.push({
+        level: 'error',
+        path: itemPath,
+        message: `item must not contain a query or fragment: ${url}`,
+      });
+    }
+
+    if (canonicalOrigin && parsed.origin !== canonicalOrigin) {
+      issues.push({
+        level: 'error',
+        path: itemPath,
+        message: `item must use the canonical origin ${canonicalOrigin}: ${url}`,
+      });
+    }
+
+    const normalized = url.replace(/\/$/, '');
+    if (seen.has(normalized)) {
+      issues.push({
+        level: 'error',
+        path: itemPath,
+        message: `item duplicates an earlier breadcrumb URL: ${url}`,
+      });
+    }
+    seen.add(normalized);
   });
 
   const lastUrl = asString((items[items.length - 1] as JsonNode | undefined)?.item);
@@ -254,6 +308,16 @@ export function validateJsonLdBlocks(
         level: 'warning',
         path: `$block[${index}]`,
         message: 'missing @context',
+      });
+    }
+
+    // BreadcrumbList has a single required vocabulary, so a missing or wrong
+    // context is an error rather than a warning.
+    if (typeOf(node).includes('BreadcrumbList') && node['@context'] !== 'https://schema.org') {
+      issues.push({
+        level: 'error',
+        path: `$block[${index}]`,
+        message: `BreadcrumbList @context must be https://schema.org, found ${String(node['@context'])}`,
       });
     }
 

@@ -36,9 +36,7 @@ describe('BreadcrumbList validation', () => {
   });
 
   it('rejects the single-item homepage breadcrumb that cannot qualify', () => {
-    expect(() => breadcrumbJsonLd([{ name: 'Home', path: '/' }])).toThrow(
-      InvalidBreadcrumbError
-    );
+    expect(() => breadcrumbJsonLd([{ name: 'Home', path: '/' }])).toThrow(InvalidBreadcrumbError);
     expect(validateBreadcrumbItems([{ name: 'Home', path: '/' }])).toContain(
       'a BreadcrumbList requires at least two items'
     );
@@ -55,6 +53,20 @@ describe('BreadcrumbList validation', () => {
     expect(errors.join(' ')).toContain('empty name');
     expect(errors.join(' ')).toContain('query or fragment');
     expect(errors.join(' ')).toContain('duplicates an earlier breadcrumb URL');
+  });
+
+  it('rejects apex, external and trailing-slash duplicate URLs', () => {
+    const errors = validateBreadcrumbItems([
+      { name: 'Home', path: '/' },
+      { name: 'Flow', path: '/flow' },
+      { name: 'Apex', path: 'https://merkurov.love/flow' },
+      { name: 'External', path: 'https://example.com/flow' },
+      { name: 'Flow with slash', path: '/flow/' },
+    ]);
+
+    const messages = errors.join(' ');
+    expect(messages).toContain('canonical origin');
+    expect(messages).toContain('duplicates an earlier breadcrumb URL');
   });
 
   it('trims names before emitting them', () => {

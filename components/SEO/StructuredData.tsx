@@ -1,6 +1,11 @@
 // components/SEO/StructuredData.tsx
 // Removed import of next/script as we are using plain <script> tags.
 
+/** Escapes "<" so a schema string can never close the script element early. */
+function serializeSchema(schema: Record<string, unknown>): string {
+  return JSON.stringify(schema).replace(/</g, '\\u003c');
+}
+
 interface PersonSchemaProps {
   name: string;
   url: string;
@@ -43,7 +48,7 @@ export function PersonSchema({ name, url, image, jobTitle, description, sameAs }
   };
 
     return (
-      <script id="person-schema" type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(schema) }} />
+      <script id="person-schema" type="application/ld+json" dangerouslySetInnerHTML={{ __html: serializeSchema(schema) }} />
     );
 }
 
@@ -75,7 +80,7 @@ export function ArticleSchema({ headline, description, datePublished, dateModifi
   };
 
     return (
-      <script id="article-schema" type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(schema) }} />
+      <script id="article-schema" type="application/ld+json" dangerouslySetInnerHTML={{ __html: serializeSchema(schema) }} />
     );
 }
 
@@ -102,7 +107,7 @@ export function WebsiteSchema({ name, url, description, author }: WebsiteSchemaP
   };
 
     return (
-      <script id="website-schema" type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(schema) }} />
+      <script id="website-schema" type="application/ld+json" dangerouslySetInnerHTML={{ __html: serializeSchema(schema) }} />
     );
 }
 
@@ -121,6 +126,6 @@ export function BlogSchema({ name, url, description, author }: WebsiteSchemaProp
   };
 
     return (
-      <script id="blog-schema" type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(schema) }} />
+      <script id="blog-schema" type="application/ld+json" dangerouslySetInnerHTML={{ __html: serializeSchema(schema) }} />
     );
 }
