@@ -30,11 +30,13 @@ export const metadata: Metadata = pageMetadata({
 export default async function FlowPage() {
   let initialItems: Record<string, unknown>[] = [];
   let initialHasMore = false;
+  let initialTotal = 0;
 
   try {
     const result = await loadFlowItemsPage(10, 0);
     initialItems = result.items;
     initialHasMore = result.hasMore;
+    initialTotal = result.total;
   } catch (error) {
     // The client still retries through /api/flow/items after mount. A database
     // outage must not turn the public index into a 500 page.
@@ -68,6 +70,7 @@ export default async function FlowPage() {
       <FlowFeedClient
         initialItems={initialItems as Parameters<typeof FlowFeedClient>[0]['initialItems']}
         initialHasMore={initialHasMore}
+        initialTotal={initialTotal}
       />
     </>
   );

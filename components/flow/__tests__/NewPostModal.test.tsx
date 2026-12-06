@@ -124,7 +124,7 @@ describe('Flow composer URL handling', () => {
       />
     );
 
-    expect(screen.getByText('Open link').closest('a')).not.toHaveAttribute(
+    expect(screen.getByText('Unsafe link').closest('a')).not.toHaveAttribute(
       'href'
     );
   });
@@ -175,7 +175,7 @@ describe('Flow link preview', () => {
     );
 
     expect(screen.getByText('example.com').closest('a')?.className).toContain(
-      'focus-visible:underline'
+      'focus-visible:text-[var(--ink)]'
     );
   });
 
@@ -203,7 +203,7 @@ describe('Flow link preview', () => {
     expect(receipt?.querySelector('img')).toBeNull();
   });
 
-  it('tells the author when a retained URL has no preview metadata', () => {
+  it('marks a retained URL without preview metadata', () => {
     const fallbackUrl = 'https://example.com/article';
 
     render(
@@ -213,7 +213,9 @@ describe('Flow link preview', () => {
       />
     );
 
-    const receipt = screen.getByText('Preview unavailable').closest('[data-attachment]');
+    const receipt = screen
+      .getByText('example.com')
+      .closest('[data-attachment]');
 
     expect(receipt).toHaveAttribute('data-preview-state', 'fallback');
     expect(screen.getByText('example.com')).toBeInTheDocument();
@@ -232,10 +234,10 @@ describe('Flow link preview', () => {
       />
     );
 
-    const receipt = screen.getByText('A quiet film').closest('[data-attachment]');
+    const receipt = screen.getByText('Video · youtube.com').closest('[data-attachment]');
 
     expect(receipt).toHaveAttribute('data-attachment', 'youtube');
-    expect(screen.getByText('Studio · YouTube')).toBeInTheDocument();
+    expect(screen.getByTitle('A quiet film')).toBeInTheDocument();
     expect(receipt?.querySelector('[class*="aspect-"]')).toBeNull();
   });
 
@@ -253,8 +255,8 @@ describe('Flow link preview', () => {
     const thumbnail = screen.getByAltText('Selected photo').closest('[data-attachment]');
 
     expect(thumbnail).toHaveAttribute('data-attachment', 'image');
-    expect(thumbnail?.className).toContain('h-16');
-    expect(thumbnail?.className).toContain('w-16');
+    expect(thumbnail?.className).toContain('h-[76px]');
+    expect(thumbnail?.className).toContain('w-[76px]');
     expect(thumbnail?.className).not.toContain('aspect-');
 
     fireEvent.click(screen.getByRole('button', { name: 'Remove image' }));
@@ -1067,8 +1069,8 @@ describe('Flow composer dialog accessibility', () => {
         name: 'Remove image',
       });
 
-      expect(removeButton.className).toContain('focus-visible:opacity-100');
-      expect(removeButton.className).toContain('focus-visible:ring-2');
+      expect(removeButton.className).toContain('focus-visible:outline');
+      expect(removeButton.className).toContain('focus-visible:outline-[var(--ink)]');
     } finally {
       global.fetch = originalFetch;
     }
@@ -1097,27 +1099,27 @@ describe('Flow composer dialog accessibility', () => {
     });
 
     const closeButton = screen.getByRole('button', {
-      name: 'Close composer',
+      name: 'Close',
     });
     const attachButton = screen.getByRole('button', {
-      name: 'Attach images',
+      name: 'Photo',
     });
 
     await waitFor(() => {
       expect(attachButton).toBeEnabled();
     });
 
-    attachButton.focus();
+    closeButton.focus();
     fireEvent.keyDown(document, { key: 'Tab' });
 
-    expect(closeButton).toHaveFocus();
+    expect(screen.getByLabelText('Post text')).toHaveFocus();
 
     fireEvent.keyDown(document, {
       key: 'Tab',
       shiftKey: true,
     });
 
-    expect(attachButton).toHaveFocus();
+    expect(closeButton).toHaveFocus();
 
     rerender(<NewPostModal open={false} onClose={onClose} />);
 
@@ -1132,7 +1134,7 @@ describe('Flow composer dialog accessibility', () => {
     render(<NewPostModal open onClose={jest.fn()} />);
 
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Attach images' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Photo' })).toBeEnabled();
     });
 
     const buttons = screen.getAllByRole('button').map((button) => {
@@ -1141,7 +1143,7 @@ describe('Flow composer dialog accessibility', () => {
       return label || button.textContent?.trim() || '';
     });
 
-    expect(buttons).toEqual(['Close composer', 'Attach images', 'Post']);
+    expect(buttons).toEqual(['Photo', 'Close', 'Post']);
     expect(screen.queryByRole('button', { name: /clear/i })).toBeNull();
   });
 

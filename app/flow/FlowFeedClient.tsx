@@ -1,440 +1,59 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { PenLine, Trash2 } from 'lucide-react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
+
 import NewPostModal from '@/components/flow/NewPostModal';
-import FlowImageComponent from '@/components/flow/FlowImage';
-import FlowLinkCard from '@/components/flow/FlowLinkCard';
-import FlowHomeScreenPrompt from '@/components/flow/FlowHomeScreenPrompt';
 import useIsTelegram from '@/components/useIsTelegram';
 import { useTelegramBottomButton } from '@/components/telegram/useTelegramBottomButton';
 import { telegramAuthHeaders } from '@/lib/telegram/clientAuth';
 import { hapticSelection } from '@/lib/telegram/webApp';
-import { resolveFlowCardComposition } from '@/lib/flow/cardComposition';
-import { flowDayMarkers } from '@/lib/flow/dayMarker';
-import { formatReadingProgress } from '@/lib/flow/readingProgress';
 import {
   readFlowFeedPosition,
-  readFlowReaderState,
-  safeLocalStorage,
   safeSessionStorage,
   writeFlowFeedPosition,
   type FlowFeedPosition,
 } from '@/lib/flow/readerState';
+import { flowToneForItem } from '@/lib/flow/tone';
 import { GA_EVENTS, trackGaEvent } from '@/lib/analytics/ga4';
 
-type FlowImage = {
-  url: string;
-  alt: string | null;
-  caption: string | null;
-  width: number | null;
-  height: number | null;
-};
-
-type FlowVideo = {
-  url: string;
-  provider: 'youtube' | 'other';
-  videoId: string | null;
-  title: string | null;
-  thumbnail: string | null;
-  author: string | null;
-};
-
-type FlowLink = {
-  url: string;
-  title: string | null;
-  description: string | null;
-  image: string | null;
-  siteName: string | null;
-  domain: string | null;
-  inBody: boolean;
-};
-
-type FlowItem = {
-  id: string;
-  title: string;
-  slug: string | null;
-  lang: string;
-  type: string;
-  contentType: string;
-  status: string;
-  visibility: string;
-  body_md?: string | null;
-  bodyText?: string;
-  bodyExcerpt?: string;
-  bodyTruncated?: boolean;
-  showTitle?: boolean;
-  description?: string;
-  source_url?: string | null;
-  canonicalUrl?: string;
-  sourceName?: string;
-  images?: FlowImage[];
-  videos?: FlowVideo[];
-  links?: FlowLink[];
-  published_at?: string | null;
-  created_at?: string | null;
-  updated_at?: string | null;
-  bluesky_uri?: string | null;
-  telegram_message_id?: string | number | null;
-  metadata?: Record<string, unknown> | null;
-};
-
-type FlowResponse = {
-  items?: FlowItem[];
-  hasMore?: boolean;
-  error?: string;
-};
+import FlowPost from '@/components/flow/stream/FlowPost';
+import {
+  FlowArchive,
+  FlowPager,
+  FlowRail,
+  FlowTopBar,
+  PointerLight,
+} from '@/components/flow/stream/FlowChrome';
+import type { FlowItem, FlowResponse } from '@/components/flow/stream/types';
+import { mediaMatches } from '@/components/flow/stream/media';
 
 const PAGE_SIZE = 10;
 
-function itemHref(item: FlowItem) {
-  return item.slug ? `/flow/${encodeURIComponent(item.slug)}` : '/flow';
-}
+function isTypingTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
 
-function formatDate(value?: string | null) {
-  if (!value) return null;
-
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return null;
-
-  return new Intl.DateTimeFormat('en-GB', {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-    timeZone: 'UTC',
-  }).format(date);
-}
-
-function EntryDate({ item }: { item: FlowItem }) {
-  const value = item.published_at || item.created_at;
-  const date = formatDate(value);
-
-  if (!date) return null;
+  const tag = target.tagName.toLowerCase();
 
   return (
-    <time dateTime={value || undefined} className="flow-entry__date">
-      {date}
-    </time>
-  );
-}
-
-function EntryMeta({
-  item,
-  admin,
-  showDate,
-  onEdit,
-  onDelete,
-}: {
-  item: FlowItem;
-  admin: boolean;
-  showDate: boolean;
-  onEdit: () => void;
-  onDelete: () => void;
-}) {
-  if (!showDate && !admin) return null;
-
-  return (
-    <div className="flow-entry__meta">
-      {showDate && <EntryDate item={item} />}
-
-      {admin && <AdminControls onEdit={onEdit} onDelete={onDelete} />}
-    </div>
-  );
-}
-
-function AdminControls({ onEdit, onDelete }: { onEdit: () => void; onDelete: () => void }) {
-  return (
-    <div className="flow-entry__admin">
-      <button type="button" onClick={onEdit} aria-label="Edit post" title="Edit">
-        <PenLine size={13} aria-hidden="true" />
-      </button>
-      <button
-        type="button"
-        onClick={onDelete}
-        data-action="delete"
-        aria-label="Delete post"
-        title="Delete"
-      >
-        <Trash2 size={13} aria-hidden="true" />
-      </button>
-    </div>
-  );
-}
-
-function GalleryGrid({ images, itemHref: href }: { images: FlowImage[]; itemHref: string }) {
-  if (images.length === 0) return null;
-
-  const altFor = (image: FlowImage, index: number) =>
-    image.caption || image.alt || `Image ${index + 1}`;
-
-  const ratioFor = (image: FlowImage, fallback: string) =>
-    image.width && image.height ? `${image.width} / ${image.height}` : fallback;
-
-  if (images.length === 1) {
-    const image = images[0];
-
-    return (
-      <figure className="flow-gallery flow-gallery--single">
-        <Link href={href} className="flow-gallery__item">
-          <FlowImageComponent
-            src={image.url}
-            alt={altFor(image, 0)}
-            aspectRatio={ratioFor(image, '4 / 3')}
-            objectFit="contain"
-            natural
-            sizes="(max-width: 768px) 100vw, 640px"
-            style={{ maxHeight: '76vh' }}
-          />
-        </Link>
-        {(image.caption || image.alt) && (
-          <figcaption className="flow-gallery__caption">
-            {image.caption || image.alt}
-          </figcaption>
-        )}
-      </figure>
-    );
-  }
-
-  if (images.length === 2) {
-    return (
-      <div className="flow-gallery flow-gallery--grid flow-gallery--two">
-        {images.slice(0, 2).map((image, index) => (
-          <Link
-            key={`${image.url}-${index}`}
-            href={href}
-            className="flow-gallery__item flow-gallery__tile"
-          >
-            <FlowImageComponent
-              src={image.url}
-              alt={altFor(image, index)}
-              aspectRatio={ratioFor(image, '4 / 3')}
-              sizes="(max-width: 640px) 50vw, 320px"
-            />
-          </Link>
-        ))}
-      </div>
-    );
-  }
-
-  if (images.length === 3) {
-    return (
-      <div className="flow-gallery flow-gallery--grid flow-gallery--three">
-        <Link href={href} className="flow-gallery__item flow-gallery__tile">
-          <FlowImageComponent
-            src={images[0].url}
-            alt={altFor(images[0], 0)}
-            aspectRatio={ratioFor(images[0], '16 / 9')}
-            sizes="(max-width: 768px) 100vw, 640px"
-          />
-        </Link>
-        <div className="flow-gallery__pair">
-          {images.slice(1, 3).map((image, index) => (
-            <Link
-              key={`${image.url}-${index}`}
-              href={href}
-              className="flow-gallery__item flow-gallery__tile"
-            >
-              <FlowImageComponent
-                src={image.url}
-                alt={altFor(image, index + 1)}
-                aspectRatio={ratioFor(image, '4 / 3')}
-                sizes="(max-width: 640px) 50vw, 320px"
-              />
-            </Link>
-          ))}
-        </div>
-      </div>
-    );
-  }
-
-  const displayPhotos = images.slice(0, 4);
-  const remaining = images.length - 4;
-
-  return (
-    <div className="flow-gallery flow-gallery--grid flow-gallery--many">
-      {displayPhotos.map((image, index) => {
-        const isLastWithMore = index === 3 && remaining > 0;
-
-        return (
-          <Link
-            key={`${image.url}-${index}`}
-            href={href}
-            className="flow-gallery__item flow-gallery__tile relative"
-          >
-            <FlowImageComponent
-              src={image.url}
-              alt={altFor(image, index)}
-              aspectRatio={ratioFor(image, '1 / 1')}
-              sizes="(max-width: 640px) 50vw, 320px"
-            />
-            {isLastWithMore && (
-              <span className="flow-gallery__more">
-                +{remaining + 1}
-              </span>
-            )}
-          </Link>
-        );
-      })}
-    </div>
-  );
-}
-
-function VideoCards({ videos }: { videos: FlowVideo[] }) {
-  if (videos.length === 0) return null;
-
-  return (
-    <div className="flow-videos">
-      {videos.map((video, index) => (
-        <Link
-          key={`${video.url}-${index}`}
-          href={video.url}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="flow-video"
-        >
-          {video.thumbnail && (
-            <span className="flow-video__frame">
-              <FlowImageComponent
-                src={video.thumbnail}
-                alt=""
-                aspectRatio="16 / 9"
-                sizes="(max-width: 640px) 144px, 192px"
-                transformWidth={384}
-              />
-              <span className="flow-video__play" aria-hidden="true">
-                <svg viewBox="0 0 24 24" fill="currentColor">
-                  <path d="M8 5v14l11-7z" />
-                </svg>
-              </span>
-            </span>
-          )}
-
-          <span className="flow-video__text">
-            <span className="flow-video__eyebrow">
-              {video.provider === 'youtube' ? 'YouTube' : 'Video'}
-            </span>
-            <span className="flow-video__title">
-              {video.title || 'Watch video'}
-            </span>
-
-            {video.author && (
-              <span className="flow-video__author">{video.author}</span>
-            )}
-
-            <span className="flow-video__source">Watch ↗</span>
-          </span>
-        </Link>
-      ))}
-    </div>
-  );
-}
-
-function Entry({
-  item,
-  admin,
-  showDate,
-  onEdit,
-  onDelete,
-}: {
-  item: FlowItem;
-  admin: boolean;
-  showDate: boolean;
-  onEdit: () => void;
-  onDelete: () => void;
-}) {
-  const href = itemHref(item);
-  const images = item.images ?? [];
-  const videos = item.videos ?? [];
-  const links = (item.links ?? []).filter((link) => !link.inBody);
-  const body = item.bodyExcerpt ?? item.bodyText ?? '';
-  const showTitle = Boolean(item.showTitle && item.title);
-  const hasText = showTitle || Boolean(body);
-  const hasImages = images.length > 0;
-  const hasVideos = videos.length > 0;
-  const composition = resolveFlowCardComposition({
-    hasText,
-    images: images.length,
-    videos: videos.length,
-    links: links.length,
-  });
-
-  return (
-    <article
-      className={`group flow-entry flow-entry--${composition}`}
-      data-content-type={item.contentType || item.type}
-      data-flow-entry-id={item.id}
-    >
-      <EntryMeta item={item} admin={admin} showDate={showDate} onEdit={onEdit} onDelete={onDelete} />
-
-      {/* Image and video are the lead element whenever they exist. The title
-       * and body follow, so text can never visually displace the media. */}
-      {hasImages && (
-        <div className="flow-entry__media">
-          <GalleryGrid images={images} itemHref={href} />
-        </div>
-      )}
-
-      {hasVideos && (
-        <div className="flow-entry__media">
-          <VideoCards videos={videos} />
-        </div>
-      )}
-
-      {showTitle && (
-        <h2 className="flow-entry__title">
-          <Link href={href}>{item.title}</Link>
-        </h2>
-      )}
-
-      {body && (
-        <div className="flow-entry__body">
-          <Link href={href} className="block">
-            <p>{body}</p>
-          </Link>
-
-          {item.bodyTruncated && (
-            <Link href={href} className="flow-entry__more">
-              Read full →
-            </Link>
-          )}
-        </div>
-      )}
-
-      {links.length === 1 && (
-        <div className="flow-entry__links">
-          <FlowLinkCard link={links[0]} itemHref={href} variant="card" />
-        </div>
-      )}
-
-      {links.length > 1 && (
-        <div className="flow-entry__links flow-entry__links--list">
-          {links.map((preview) => (
-            <FlowLinkCard key={preview.url} link={preview} itemHref={href} variant="row" />
-          ))}
-        </div>
-      )}
-    </article>
-  );
-}
-
-function LoadingEntries() {
-  return (
-    <div className="flow-loading" aria-label="Loading Flow" aria-busy="true">
-      {[0, 1, 2].map((item) => (
-        <div key={item} className="flow-loading__row animate-pulse">
-          <div className="flow-loading__bar h-2.5 w-24" />
-          <div className="flow-loading__bar mt-4 h-5 w-3/4" />
-          <div className="flow-loading__bar mt-2.5 h-3.5 w-1/2" />
-        </div>
-      ))}
-    </div>
+    tag === 'input' ||
+    tag === 'textarea' ||
+    tag === 'select' ||
+    target.isContentEditable ||
+    Boolean(target.closest('[role="dialog"]'))
   );
 }
 
 function Message({ children, action }: { children: ReactNode; action?: ReactNode }) {
   return (
-    <div className="flow-page__message">
+    <div className="flow-stream__message">
       <p>{children}</p>
       {action && <div>{action}</div>}
     </div>
@@ -444,23 +63,23 @@ function Message({ children, action }: { children: ReactNode; action?: ReactNode
 export default function FlowFeedClient({
   initialItems,
   initialHasMore,
+  initialTotal,
 }: {
   initialItems: FlowItem[];
   initialHasMore: boolean;
+  initialTotal?: number;
 }) {
   const [items, setItems] = useState<FlowItem[]>(initialItems);
+  const [total, setTotal] = useState(initialTotal ?? initialItems.length);
   const [loading, setLoading] = useState(initialItems.length === 0);
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(initialHasMore);
   const [isAdmin, setIsAdmin] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [composerOpen, setComposerOpen] = useState(false);
+  const [archiveOpen, setArchiveOpen] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(0);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [continueItem, setContinueItem] = useState<{
-    slug: string;
-    title: string;
-    progress: number;
-  } | null>(null);
   const isTelegram = useIsTelegram();
 
   const observerRef = useRef<HTMLDivElement>(null);
@@ -469,6 +88,7 @@ export default function FlowFeedClient({
   const mountedRef = useRef(false);
   const flowViewSentRef = useRef(false);
   const scrollRestoredRef = useRef(false);
+  const pendingScrollRef = useRef<number | null>(null);
   const pendingRestoreRef = useRef<{
     position: FlowFeedPosition | null;
     attempts: number;
@@ -514,6 +134,13 @@ export default function FlowFeedClient({
       itemsRef.current = nextItems;
       setItems(nextItems);
       setHasMore(Boolean(json.hasMore));
+
+      if (typeof json.total === 'number' && Number.isFinite(json.total)) {
+        setTotal(Math.max(json.total, nextItems.length));
+      } else {
+        setTotal((previous) => Math.max(previous, nextItems.length));
+      }
+
       setLoadError(null);
     } catch (error) {
       if (!mountedRef.current) return;
@@ -565,6 +192,7 @@ export default function FlowFeedClient({
 
       itemsRef.current = nextItems;
       setItems(nextItems);
+      setTotal((previous) => Math.max(0, previous - 1));
       window.dispatchEvent(new CustomEvent('flow:updated'));
     } catch (error) {
       console.error('[flow] delete failed:', error);
@@ -596,6 +224,15 @@ export default function FlowFeedClient({
       window.removeEventListener('flow:updated', handleUpdated);
     };
   }, [checkAdmin, loadItems]);
+
+  // The exhibition scrolls one publication at a time. Only the Flow route
+  // owns this snap behaviour; every other page is untouched.
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.add('flow-d-scroll');
+
+    return () => root.classList.remove('flow-d-scroll');
+  }, []);
 
   // Persist a stable anchor, not just a pixel offset: images can load, the
   // Telegram viewport can resize and pagination can change the total height.
@@ -720,39 +357,12 @@ export default function FlowFeedClient({
     }
   }, [hasMore, items.length, loadItems, loading, loadingMore]);
 
-  // A quiet continuation affordance, only for an item that is still in the
-  // loaded feed. Deleted or unavailable publications are never linked.
-  useEffect(() => {
-    if (loading || items.length === 0) {
-      setContinueItem(null);
-      return;
-    }
-
-    const lastRead = readFlowReaderState(safeLocalStorage()).lastRead;
-
-    if (!lastRead || lastRead.progress <= 0.02 || lastRead.progress >= 0.98) {
-      setContinueItem(null);
-      return;
-    }
-
-    const matching = items.find((item) => item.slug === lastRead.slug);
-
-    setContinueItem(
-      matching?.slug
-        ? {
-            slug: matching.slug,
-            title: matching.title || lastRead.title || 'Continue reading',
-            progress: lastRead.progress,
-          }
-        : null
-    );
-  }, [items, loading]);
-
   useEffect(() => {
     if (!hasMore || loadingMore || loading || loadError) return;
 
     const target = observerRef.current;
     if (!target) return;
+    if (typeof IntersectionObserver === 'undefined') return;
 
     const observer = new IntersectionObserver(
       (entries) => {
@@ -766,6 +376,114 @@ export default function FlowFeedClient({
     observer.observe(target);
     return () => observer.disconnect();
   }, [hasMore, loadingMore, loading, loadError, loadItems, items.length]);
+
+  // The publication crossing the middle of the viewport owns the tone and the
+  // active tick. A centre band works for both short and very tall posts.
+  useEffect(() => {
+    if (items.length === 0) return;
+
+    const nodes = Array.from(
+      document.querySelectorAll<HTMLElement>('.flow-post[data-flow-entry-id]')
+    );
+
+    if (nodes.length === 0) return;
+    if (typeof IntersectionObserver === 'undefined') return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+
+          const index = nodes.indexOf(entry.target as HTMLElement);
+
+          if (index >= 0) setActiveIndex(index);
+        }
+      },
+      { rootMargin: '-42% 0px -42% 0px', threshold: 0 }
+    );
+
+    nodes.forEach((node) => observer.observe(node));
+    return () => observer.disconnect();
+  }, [items.length]);
+
+  const goTo = useCallback((index: number) => {
+    const nodes = Array.from(
+      document.querySelectorAll<HTMLElement>('.flow-post[data-flow-entry-id]')
+    );
+
+    if (nodes.length === 0) return;
+
+    const clamped = Math.max(0, Math.min(index, nodes.length - 1));
+    const node = nodes[clamped];
+    const reduced = mediaMatches('(prefers-reduced-motion: reduce)');
+
+    window.scrollTo({
+      top: Math.max(0, node.getBoundingClientRect().top + window.scrollY),
+      behavior: reduced ? 'auto' : 'smooth',
+    });
+
+    setActiveIndex(clamped);
+  }, []);
+
+  const goNext = useCallback(() => {
+    if (activeIndex + 1 < itemsRef.current.length) {
+      goTo(activeIndex + 1);
+      return;
+    }
+
+    if (hasMore && !isFetchingRef.current) {
+      pendingScrollRef.current = itemsRef.current.length;
+      void loadItems(false);
+    }
+  }, [activeIndex, goTo, hasMore, loadItems]);
+
+  const goPrev = useCallback(() => {
+    goTo(Math.max(0, activeIndex - 1));
+  }, [activeIndex, goTo]);
+
+  useEffect(() => {
+    const target = pendingScrollRef.current;
+    if (target === null || items.length <= target) return;
+
+    pendingScrollRef.current = null;
+    window.requestAnimationFrame(() => goTo(target));
+  }, [goTo, items.length]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (archiveOpen || composerOpen || editingId) return;
+      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (isTypingTarget(event.target)) return;
+
+      switch (event.key) {
+        case 'ArrowDown':
+        case 'ArrowRight':
+        case 'PageDown':
+        case ' ':
+          if (
+            event.key === ' ' &&
+            event.target instanceof HTMLElement &&
+            event.target.closest('a, button, [role="button"], [role="link"]')
+          ) {
+            return;
+          }
+          event.preventDefault();
+          goNext();
+          break;
+        case 'ArrowUp':
+        case 'ArrowLeft':
+        case 'PageUp':
+          event.preventDefault();
+          goPrev();
+          break;
+        default:
+          break;
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [archiveOpen, composerOpen, editingId, goNext, goPrev]);
 
   const handleEditCreated = useCallback(() => {
     setEditingId(null);
@@ -783,86 +501,74 @@ export default function FlowFeedClient({
     },
   });
 
-  const dayMarkers = flowDayMarkers(items);
+  const activeItem = items[activeIndex] ?? items[0] ?? null;
+  const tone = activeItem ? flowToneForItem(activeItem) : null;
+  const toneStyle = tone ? ({ '--flow-tone': tone } as CSSProperties) : undefined;
 
   return (
-    <>
-      <div className="flow-page px-5 pb-24 pt-20 sm:px-8 sm:pt-24">
-        <div className="flow-page__column">
-          <header className="flow-page__header">
-            <div className="flow-page__masthead">
-              <div className="flow-page__title">Flow</div>
-              <p className="flow-page__subtitle">Stream of thoughts &amp; media</p>
-            </div>
-          </header>
-          <h1 className="sr-only">Flow</h1>
+    <div
+      className="flow-d flow-stream"
+      data-toned={tone ? 'true' : 'false'}
+      style={toneStyle}
+    >
+      <PointerLight />
 
-          {continueItem && (
-            <Link
-              href={`/flow/${encodeURIComponent(continueItem.slug)}`}
-              className="flow-continue"
-            >
-              <span className="flow-continue__label">Continue reading</span>
-              <span className="flow-continue__title">{continueItem.title}</span>
-              <span className="flow-continue__progress">
-                {formatReadingProgress(continueItem.progress)}
-              </span>
-            </Link>
-          )}
+      <FlowTopBar
+        onArchive={() => setArchiveOpen(true)}
+        onWrite={() => {
+          hapticSelection();
+          setComposerOpen(true);
+        }}
+        showWrite={isAdmin}
+      />
 
-          {loadError && items.length === 0 ? (
-            <Message
-              action={
-                <button
-                  type="button"
-                  onClick={() => void loadItems(true)}
-                  className="text-neutral-900 underline underline-offset-4"
-                >
-                  Try again
-                </button>
-              }
-            >
-              Could not load Flow.
-            </Message>
-          ) : loading ? (
-            <LoadingEntries />
-          ) : items.length === 0 ? (
-            <Message
-              action={
-                <button
-                  type="button"
-                  onClick={() => void loadItems(true)}
-                  className="text-neutral-900 underline underline-offset-4"
-                >
-                  Refresh
-                </button>
-              }
-            >
-              Nothing here yet.
-            </Message>
-          ) : (
-            <>
-              <div>
-                {items.map((item, index) => (
-                  <Entry
-                    key={item.id}
-                    item={item}
-                    admin={isAdmin}
-                    showDate={dayMarkers[index] ?? false}
-                    onEdit={() => setEditingId(item.id)}
-                    onDelete={() => void deleteItem(item)}
-                  />
-                ))}
-              </div>
+      <main className="flow-stream__track" aria-label="Flow stream">
+        <h1 className="sr-only">Flow</h1>
 
+        {loadError && items.length === 0 ? (
+          <Message
+            action={
+              <button type="button" onClick={() => void loadItems(true)}>
+                Try again
+              </button>
+            }
+          >
+            Could not load Flow.
+          </Message>
+        ) : loading ? (
+          <Message>Loading…</Message>
+        ) : items.length === 0 ? (
+          <Message
+            action={
+              <button type="button" onClick={() => void loadItems(true)}>
+                Refresh
+              </button>
+            }
+          >
+            Nothing here yet.
+          </Message>
+        ) : (
+          <>
+            {items.map((item, index) => (
+              <FlowPost
+                key={item.id}
+                item={item}
+                index={index}
+                admin={isAdmin}
+                onEdit={() => setEditingId(item.id)}
+                onDelete={() => void deleteItem(item)}
+              />
+            ))}
+
+            <section
+              ref={observerRef}
+              className="flow-stream__end"
+              aria-label="End of the loaded stream"
+            >
               {loadError && (
                 <Message
                   action={
-                    <button
-                      type="button"
-                      onClick={() => void loadItems(false)}
-                      className="text-neutral-900 underline underline-offset-4"
-                    >
+                    <button type="button" onClick={() => void loadItems(false)}>
                       Try again
                     </button>
                   }
@@ -871,25 +577,50 @@ export default function FlowFeedClient({
                 </Message>
               )}
 
-              <div ref={observerRef} className="flex min-h-16 items-center justify-center py-6">
-                {loadingMore && <span className="text-xs text-neutral-500">Loading…</span>}
+              {loadingMore && <p className="flow-stream__end-status">Loading…</p>}
 
-                {!loadingMore && hasMore && !loadError && (
-                  <button
-                    type="button"
-                    onClick={() => void loadItems(false)}
-                    className="text-xs text-neutral-500 transition hover:text-neutral-900"
-                  >
-                    Load more
-                  </button>
-                )}
-              </div>
+              {!loadingMore && hasMore && !loadError && (
+                <button
+                  type="button"
+                  className="flow-stream__load-more"
+                  onClick={() => void loadItems(false)}
+                >
+                  Load more
+                </button>
+              )}
 
-              <FlowHomeScreenPrompt className="flow-home-screen--feed" />
-            </>
-          )}
-        </div>
-      </div>
+              {!hasMore && items.length > 0 && (
+                <Link href="/flow/rss" className="flow-stream__end-link">
+                  RSS
+                </Link>
+              )}
+            </section>
+          </>
+        )}
+      </main>
+
+      {items.length > 1 && !archiveOpen && (
+        <FlowRail items={items} activeIndex={activeIndex} onSelect={goTo} />
+      )}
+
+      {items.length > 0 && !archiveOpen && (
+        <FlowPager
+          index={activeIndex}
+          total={total}
+          onPrev={goPrev}
+          onNext={goNext}
+        />
+      )}
+
+      <FlowArchive
+        open={archiveOpen}
+        items={items}
+        total={total}
+        hasMore={hasMore}
+        loadingMore={loadingMore}
+        onClose={() => setArchiveOpen(false)}
+        onLoadMore={() => void loadItems(false)}
+      />
 
       {editingId && (
         <NewPostModal
@@ -909,6 +640,6 @@ export default function FlowFeedClient({
           onCreated={handleEditCreated}
         />
       )}
-    </>
+    </div>
   );
 }

@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import type { CSSProperties } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { notFound } from 'next/navigation';
@@ -12,13 +13,13 @@ import {
   type FlowVideo,
   normalizeFlowItem,
 } from '@/lib/flow/content';
+import { flowToneForItem } from '@/lib/flow/tone';
 import { resolveFlowMetadataFromContent, type FlowSocialMetadata } from '@/lib/flow/metadata';
 import { getCachedFlowItem, getCachedFlowNeighbors } from '@/lib/flow/items-cash';
 import { readDistributionUrl } from '@/lib/flow/distribution';
-import { isInternalFlowHref } from '@/lib/flow/linkKind';
+import { isInternalFlowHref, internalFlowPath } from '@/lib/flow/linkKind';
 import PierrotContextBlock from '@/components/flow/PierrotContextBlock';
 import FlowImageComponent from '@/components/flow/FlowImage';
-import FlowLinkCard from '@/components/flow/FlowLinkCard';
 import FlowHomeScreenPrompt from '@/components/flow/FlowHomeScreenPrompt';
 import FlowReaderShell from '@/components/flow/FlowReaderShell';
 import FlowShare from '@/components/flow/FlowShare';
@@ -154,11 +155,6 @@ function formatDate(value: string | null): string {
     month: 'short',
     year: 'numeric',
   });
-}
-
-function estimateReadingTime(text: string): string {
-  const words = text.trim().split(/\s+/).filter(Boolean).length;
-  return `${Math.max(1, Math.ceil(words / 170))} min read`;
 }
 
 function MarkdownBody({ body, headingIds }: { body: string; headingIds: Map<number, string> }) {
@@ -550,9 +546,26 @@ function SmartLinks({ links }: { links: FlowLink[] }) {
 
   return (
     <div className="flow-item__links">
-      {links.map((link) => (
-        <FlowLinkCard key={link.url} link={link} itemHref={link.url} variant="reader" />
-      ))}
+      {links.map((link) => {
+        const domain = link.siteName || link.domain || link.url;
+        const internal = internalFlowPath(link.url);
+
+        return internal ? (
+          <Link key={link.url} href={internal} className="flow-item__source">
+            {domain} ↗
+          </Link>
+        ) : (
+          <a
+            key={link.url}
+            href={link.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flow-item__source"
+          >
+            {domain} ↗
+          </a>
+        );
+      })}
     </div>
   );
 }
@@ -619,10 +632,16 @@ export default async function FlowItemPage({ params }: PageProps) {
     video: 'Video',
     link: 'Link',
     quote: 'Quote',
-    mixed: 'Post',
+    mixed: 'Mixed',
   };
 
-  const readingTime = content.bodyText.length > 350 ? estimateReadingTime(content.bodyText) : null;
+  const tone = flowToneForItem({
+    id: content.id,
+    slug: content.slug,
+    images: content.images,
+    videos: content.videos,
+    links: content.links,
+  });
 
   const tgUrl =
     typeof bundle?.item.telegram_message_id === 'number' ||
@@ -682,9 +701,13 @@ export default async function FlowItemPage({ params }: PageProps) {
         ])}
       />
 
-      <div className="flow-post-page flow-post-page--reader min-h-screen bg-white px-5 pb-24 pt-20 text-stone-900 sm:px-8 sm:pt-24">
+      <div
+        className="flow-post-page flow-post-page--reader"
+        data-toned={tone ? 'true' : 'false'}
+        style={tone ? ({ '--flow-tone': tone } as CSSProperties) : undefined}
+      >
         <article
-          className="flow-item mx-auto max-w-[44rem]"
+          className="flow-item"
           data-flow-item={decodedSlug}
           data-flow-title={metadata.title}
           data-flow-author="Anton Merkurov"
@@ -709,16 +732,6 @@ export default async function FlowItemPage({ params }: PageProps) {
               <>
                 <span aria-hidden="true">·</span>
                 <time dateTime={content.publishedAt}>{formatDate(content.publishedAt)}</time>
-              </>
-            )}
-
-            <span aria-hidden="true">·</span>
-            <span>{content.language.toUpperCase()}</span>
-
-            {readingTime && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span>{readingTime}</span>
               </>
             )}
           </div>

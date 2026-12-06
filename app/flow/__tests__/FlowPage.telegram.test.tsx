@@ -170,8 +170,8 @@ describe('Telegram Flow layout', () => {
     const edit = screen.getByRole('button', { name: 'Edit post' });
     const remove = screen.getByRole('button', { name: 'Delete post' });
 
-    expect(edit.textContent).toBe('');
-    expect(remove.textContent).toBe('');
+    expect(edit.textContent).toBe('Edit');
+    expect(remove.textContent).toBe('Delete');
     expect(edit).toHaveAttribute('title', 'Edit');
     expect(remove).toHaveAttribute('title', 'Delete');
 
@@ -238,7 +238,7 @@ describe('Telegram Flow layout', () => {
 
     const heading = await waitFor(() => {
       const node = document.querySelector(
-        '[data-flow-entry-id="linked-entry"] .flow-entry__title'
+        '[data-flow-entry-id="linked-entry"] .flow-post__title'
       );
       expect(node).not.toBeNull();
       return node;
@@ -247,8 +247,8 @@ describe('Telegram Flow layout', () => {
     expect(heading).toHaveTextContent('Saved Flow title');
     expect(heading).not.toHaveTextContent('Open Graph headline');
     expect(
-      document.querySelector('[data-flow-entry-id="linked-entry"] .flow-entry__links')
-    ).toHaveTextContent('Open Graph headline');
+      document.querySelector('[data-flow-entry-id="linked-entry"] .flow-post__link-grid')
+    ).toHaveTextContent('example.com');
   });
 
   it('omits an empty feed title without leaving a broken heading', async () => {
@@ -266,7 +266,7 @@ describe('Telegram Flow layout', () => {
 
     expect(await screen.findByText('Body remains visible.')).toBeInTheDocument();
     expect(
-      document.querySelector('[data-flow-entry-id="empty-title-entry"] .flow-entry__title')
+      document.querySelector('[data-flow-entry-id="empty-title-entry"] .flow-post__title')
     ).toBeNull();
   });
 
@@ -301,13 +301,13 @@ describe('Telegram Flow layout', () => {
       expect(node).not.toBeNull();
       return node as HTMLElement;
     });
-    const title = article.querySelector('.flow-entry__title');
-    const media = article.querySelector('.flow-entry__media');
-    const body = article.querySelector('.flow-entry__body');
+    const title = article.querySelector('.flow-post__title');
+    const media = article.querySelector('[data-media]');
+    const body = article.querySelector('.flow-post__text');
 
     expect(title?.tagName).toBe('H2');
     expect(title).toHaveTextContent('Heart & Angel > World > Temple');
-    expect(article.querySelectorAll('.flow-entry__title')).toHaveLength(1);
+    expect(article.querySelectorAll('.flow-post__title')).toHaveLength(1);
     expect(body).toHaveTextContent('Фотография храма и его отражения.');
     expect(body).not.toHaveTextContent('Heart & Angel > World > Temple');
     expect(
@@ -346,12 +346,12 @@ describe('Telegram Flow layout', () => {
 
     expect(
       document.querySelector(
-        '[data-flow-entry-id="caption-only-entry"] .flow-entry__title'
+        '[data-flow-entry-id="caption-only-entry"] .flow-post__title'
       )
     ).toBeNull();
     expect(
       document.querySelector(
-        '[data-flow-entry-id="caption-only-entry"] .flow-entry__body'
+        '[data-flow-entry-id="caption-only-entry"] .flow-post__text'
       )
     ).toHaveTextContent('Тёплый вечер у моря.');
   });
@@ -383,7 +383,7 @@ describe('Telegram Flow layout', () => {
 
     const heading = await waitFor(() => {
       const node = document.querySelector(
-        '[data-flow-entry-id="youtube-entry"] .flow-entry__title'
+        '[data-flow-entry-id="youtube-entry"] .flow-post__title'
       );
       expect(node).not.toBeNull();
       return node;
@@ -392,7 +392,7 @@ describe('Telegram Flow layout', () => {
     expect(heading).toHaveTextContent('DeepSeek | Merkurov x Pierrot');
   });
 
-  it('renders exactly one date marker for a calendar day with several posts', async () => {
+  it('shows each post its own date in the stream', async () => {
     installFetch(false, [
       {
         ...FLOW_ITEM,
@@ -420,13 +420,13 @@ describe('Telegram Flow layout', () => {
     await screen.findByText('Second same-day entry');
     await screen.findByText('Previous-day entry');
 
-    const markers = Array.from(document.querySelectorAll('.flow-entry__date'));
+    const dates = Array.from(
+      document.querySelectorAll<HTMLElement>('[data-flow-entry-id] .flow-post__meta time')
+    );
 
-    expect(markers).toHaveLength(2);
-    expect(markers[0]).toHaveTextContent('27 Nov 2026');
-    expect(markers[1]).toHaveTextContent('26 Nov 2026');
-    expect(
-      document.querySelectorAll('[data-flow-entry-id="same-day-2"] .flow-entry__date')
-    ).toHaveLength(0);
+    expect(dates).toHaveLength(3);
+    expect(dates[0]).toHaveTextContent('27 Nov 2026');
+    expect(dates[1]).toHaveTextContent('27 Nov 2026');
+    expect(dates[2]).toHaveTextContent('26 Nov 2026');
   });
 });

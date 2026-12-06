@@ -1,34 +1,36 @@
-"use client";
+'use client';
 
-import { useEffect, useRef } from "react";
-import { createPortal } from "react-dom";
-import { Image as ImageIcon, X } from "lucide-react";
+import { useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
+
+import { flowFontClassName } from '@/app/flow/fonts';
+
 import {
   ImagePreview,
   LinkPreviewCard,
   ProcessingStatus,
   YouTubePreview,
-} from "./new-post/Previews";
-import { useNewPostModal } from "./new-post/useNewPostModal";
-import type { NewPostModalProps, SaveState } from "./new-post/types";
+} from './new-post/Previews';
+import { useNewPostModal } from './new-post/useNewPostModal';
+import type { NewPostModalProps, SaveState } from './new-post/types';
 
 const FOCUSABLE_SELECTOR = [
-  "a[href]",
-  "button:not([disabled])",
-  "input:not([disabled])",
-  "select:not([disabled])",
-  "textarea:not([disabled])",
+  'a[href]',
+  'button:not([disabled])',
+  'input:not([disabled])',
+  'select:not([disabled])',
+  'textarea:not([disabled])',
   "[tabindex]:not([tabindex='-1'])",
-].join(",");
+].join(',');
 
 function getFocusableElements(container: HTMLElement): HTMLElement[] {
   return Array.from(
-    container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
+    container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)
   ).filter(
     (element) =>
       element.tabIndex >= 0 &&
-      !element.hasAttribute("disabled") &&
-      element.getAttribute("aria-hidden") !== "true",
+      !element.hasAttribute('disabled') &&
+      element.getAttribute('aria-hidden') !== 'true'
   );
 }
 
@@ -49,20 +51,21 @@ function readPixelVariable(name: string): number {
 }
 
 function SaveStatus({ state }: { state: SaveState }) {
-  const labels: Partial<Record<SaveState, string>> = {
-    creating: "Opening…",
-    loading: "Loading…",
-    saving: "Saving…",
-    publishing: "Posting…",
-    clearing: "Clearing…",
-    saved: "Saved",
-  };
+  const label =
+    state === 'saved'
+      ? 'Saved'
+      : state === 'saving' || state === 'publishing' || state === 'creating'
+        ? 'Saving…'
+        : null;
 
-  const label = labels[state];
   if (!label) return null;
 
   return (
-    <span role="status" aria-live="polite" className="truncate text-[11px] leading-none text-[#9A9388]">
+    <span
+      role="status"
+      aria-live="polite"
+      className="truncate text-[11px] uppercase leading-none tracking-[0.1em] text-[var(--mute-text)]"
+    >
       {label}
     </span>
   );
@@ -93,7 +96,6 @@ export default function NewPostModal({
     isUploadingImage,
     isPublishing,
     isEditing,
-    canPost,
     canSubmit,
     busy,
     fileRef,
@@ -117,7 +119,6 @@ export default function NewPostModal({
   useEffect(() => {
     if (!open) return;
 
-    // Remember the trigger before moving focus into the composer.
     restoreFocusRef.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
 
@@ -137,13 +138,12 @@ export default function NewPostModal({
 
       if (!panel) return;
 
-      const viewportHeight =
-        window.visualViewport?.height || window.innerHeight;
+      const viewportHeight = window.visualViewport?.height || window.innerHeight;
       const telegramHeight = readPixelVariable('--tg-viewport-height');
       const height = Math.round(
         telegramHeight > 0
           ? Math.min(telegramHeight, viewportHeight)
-          : viewportHeight,
+          : viewportHeight
       );
 
       if (!Number.isFinite(height) || height <= 0) return;
@@ -151,7 +151,7 @@ export default function NewPostModal({
       panel.style.setProperty('--pi-composer-height', `${height}px`);
       panel.style.setProperty(
         '--pi-composer-offset',
-        `${Math.round(window.visualViewport?.offsetTop || 0)}px`,
+        `${Math.round(window.visualViewport?.offsetTop || 0)}px`
       );
     };
 
@@ -159,8 +159,6 @@ export default function NewPostModal({
 
     const visualViewport = window.visualViewport;
     visualViewport?.addEventListener('resize', syncViewportHeight);
-    // Safari pans the visual viewport while the keyboard animates without
-    // always firing `resize`; the offset must follow that pan as well.
     visualViewport?.addEventListener('scroll', syncViewportHeight);
     window.addEventListener('resize', syncViewportHeight);
 
@@ -191,9 +189,7 @@ export default function NewPostModal({
       textareaRef.current?.focus({ preventScroll: true });
     });
 
-    return () => {
-      window.cancelAnimationFrame(frame);
-    };
+    return () => window.cancelAnimationFrame(frame);
   }, [open, loading, textareaRef]);
 
   useEffect(() => {
@@ -236,102 +232,62 @@ export default function NewPostModal({
 
   if (!open) return null;
 
-  // One truthful line belongs to the fixed bottom row, never to the writing
-  // column: parsing or uploading must not push the text or attachments around.
   const processingLabel = isUploadingImage
-    ? "Uploading image…"
+    ? 'Uploading image…'
     : isParsingYouTube
-      ? "Loading video…"
+      ? 'Loading video…'
       : isParsingLink
-        ? "Loading link…"
+        ? 'Loading link…'
         : null;
 
   const hasAttachments =
     Boolean(youtubeMetadata) || links.length > 0 || images.length > 0;
+  const isRussian = (lang ?? '').toLowerCase().startsWith('ru');
+  const placeholder = isRussian
+    ? 'Мысль, ссылка, картинка'
+    : 'A thought, a link, an image';
 
   return createPortal(
     <div
-      className="
-        fixed inset-0 z-[9999] flex items-start justify-center
-        bg-[#171512]/30 p-0
-        sm:items-center sm:p-6
-      "
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget && !busy) {
-          void handleClose();
-        }
-      }}
+      className={`flow-d ${flowFontClassName} fixed inset-0 z-[9999] bg-[var(--bg)] text-[var(--ink)]`}
     >
       <section
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
-        aria-label={isEditing ? "Edit Flow post" : "New Flow post"}
+        aria-label={isEditing ? 'Edit Flow post' : 'New Flow post'}
         aria-busy={busy}
         tabIndex={-1}
         className="
-          flex w-full flex-col overflow-hidden
-          h-[var(--pi-composer-height,var(--tg-viewport-height,100dvh))]
+          flex h-[var(--pi-composer-height,var(--tg-viewport-height,100dvh))]
           max-h-[var(--pi-composer-height,var(--tg-viewport-height,100dvh))]
-          translate-y-[var(--pi-composer-offset,0px)] sm:translate-y-0
-          bg-[#F7F3EB] text-[#37332D] outline-none
-          sm:h-[min(84dvh,740px,var(--pi-composer-height,var(--tg-viewport-height,100dvh)))]
-          sm:max-h-[calc(100dvh-3rem)] sm:w-[min(92vw,46rem)]
-          sm:max-w-[46rem] sm:rounded-sm sm:ring-1 sm:ring-black/[0.07]
+          w-full translate-y-[var(--pi-composer-offset,0px)] flex-col
+          bg-[var(--bg)] text-[var(--ink)] outline-none
         "
-        onMouseDown={(event) => event.stopPropagation()}
       >
-        {/* The only permanent control in the top row. */}
-        <header className="flex shrink-0 items-center justify-end pl-[max(22px,env(safe-area-inset-left),var(--tg-safe-area-left,0px))] pr-[max(22px,env(safe-area-inset-right),var(--tg-safe-area-right,0px))] pt-[max(12px,env(safe-area-inset-top),var(--tg-safe-area-top,0px))] sm:pl-[max(40px,env(safe-area-inset-left),var(--tg-safe-area-left,0px))] sm:pr-[max(40px,env(safe-area-inset-right),var(--tg-safe-area-right,0px))] sm:pt-[max(16px,env(safe-area-inset-top),var(--tg-safe-area-top,0px))]">
-          <button
-            type="button"
-            onClick={() => {
-              if (!busy) void handleClose();
-            }}
-            disabled={busy}
-            aria-label="Close composer"
-            title="Close"
-            className="
-              -mr-2 flex h-10 w-10 shrink-0 items-center justify-center
-              rounded-full text-[#898277] transition
-              hover:bg-black/[0.04] hover:text-[#37332D]
-              focus-visible:outline-none focus-visible:ring-2
-              focus-visible:ring-[#37332D]/45 focus-visible:ring-offset-2
-              focus-visible:ring-offset-[#F7F3EB] disabled:opacity-40
-            "
-          >
-            <X size={18} strokeWidth={1.6} />
-          </button>
-        </header>
-
-        {/* Writing area: no field borders, no inner card, no focus frame. */}
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pl-[max(22px,env(safe-area-inset-left),var(--tg-safe-area-left,0px))] pr-[max(22px,env(safe-area-inset-right),var(--tg-safe-area-right,0px))] pb-4 pt-1 sm:pl-[max(40px,env(safe-area-inset-left),var(--tg-safe-area-left,0px))] sm:pr-[max(40px,env(safe-area-inset-right),var(--tg-safe-area-right,0px))] sm:pb-6 sm:pt-2">
-          <div className="flex min-h-full flex-col">
-            <div
-              data-composer-writing
-              className="flex min-h-0 flex-1 flex-col"
-            >
-              <textarea
-                ref={textareaRef}
-                value={bodyMd}
-                onChange={handleBodyChange}
-                onPaste={handlePaste}
-                disabled={loading || isPublishing}
-                rows={8}
-                aria-label="Post text"
-                placeholder="Write something…"
-                className="
-                  min-h-[9rem] w-full flex-1 resize-none appearance-none
-                  border-0 bg-transparent p-0 font-serif text-lg
-                  leading-[1.7] tracking-[-0.01em] text-[#49443C]
-                  caret-[#37332D] outline-none ring-0
-                  placeholder:text-[#B3AA9C] placeholder:italic
-                  focus:outline-none focus:ring-0
-                  focus-visible:outline-none focus-visible:ring-0
-                  sm:min-h-[16rem] sm:text-xl sm:leading-[1.68]
-                "
-              />
-            </div>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 sm:px-10">
+          <div className="mx-auto flex min-h-full w-full max-w-[36rem] flex-col pb-8 pt-[max(14vh,72px)]">
+            <textarea
+              ref={textareaRef}
+              value={bodyMd}
+              onChange={handleBodyChange}
+              onPaste={handlePaste}
+              disabled={loading || isPublishing}
+              rows={8}
+              aria-label="Post text"
+              placeholder={placeholder}
+              className="
+                min-h-[10rem] w-full flex-1 resize-none appearance-none
+                border-0 bg-transparent p-0 text-[1.25rem] font-light
+                leading-[1.6] tracking-[-0.005em] text-[var(--ink)]
+                caret-[var(--ink)] outline-none ring-0
+                placeholder:italic placeholder:text-[var(--mute)]
+                focus:outline-none focus:ring-0
+                focus-visible:outline-none focus-visible:ring-0
+                sm:min-h-[16rem] sm:text-[1.5rem]
+              "
+              style={{ fontFamily: 'var(--flow-serif)' }}
+            />
 
             {hasAttachments && (
               <div className="mt-4 space-y-1.5" aria-label="Attachments">
@@ -341,7 +297,7 @@ export default function NewPostModal({
                     url={
                       youtubeMetadata.video_id
                         ? `https://www.youtube.com/watch?v=${youtubeMetadata.video_id}`
-                        : ""
+                        : ''
                     }
                     onRemove={removeYouTube}
                   />
@@ -357,12 +313,12 @@ export default function NewPostModal({
                 ))}
 
                 {images.length > 0 && (
-                  <div className="flex flex-wrap gap-2 pt-0.5">
+                  <div className="flex flex-wrap gap-3 pt-1">
                     {images.map((image) => (
                       <ImagePreview
                         key={image.id}
                         src={image.url}
-                        alt={image.name || "Flow image"}
+                        alt={image.name || 'Flow image'}
                         onRemove={() => removeImage(image.id)}
                       />
                     ))}
@@ -373,7 +329,7 @@ export default function NewPostModal({
 
             {error && (
               <p
-                className="mt-3 text-xs leading-relaxed text-[#A45E50]"
+                className="mt-4 text-xs leading-relaxed text-[var(--mute-text)]"
                 role="alert"
               >
                 {error}
@@ -382,76 +338,81 @@ export default function NewPostModal({
           </div>
         </div>
 
-        {/* Three permanent controls in total: close above, attach and
-            post/save here. Parsing and save feedback share this fixed row. */}
         <footer
           className="
-            flex shrink-0 items-center gap-2
-            pl-[max(22px,env(safe-area-inset-left),var(--tg-safe-area-left,0px))]
-            pr-[max(22px,env(safe-area-inset-right),var(--tg-safe-area-right,0px))]
-            pb-[max(12px,env(safe-area-inset-bottom),var(--tg-safe-area-bottom,0px))]
-            pt-2
-            sm:pl-[max(40px,env(safe-area-inset-left),var(--tg-safe-area-left,0px))]
-            sm:pr-[max(40px,env(safe-area-inset-right),var(--tg-safe-area-right,0px))]
-            sm:pb-[max(20px,env(safe-area-inset-bottom),var(--tg-safe-area-bottom,0px))]
+            shrink-0 px-6
+            pb-[max(16px,env(safe-area-inset-bottom),var(--tg-safe-area-bottom,0px))]
+            pt-3 sm:px-10
           "
         >
-          <input
-            ref={fileRef}
-            type="file"
-            accept="image/*"
-            multiple
-            tabIndex={-1}
-            className="hidden"
-            onChange={handleImageUpload}
-          />
+          <div className="mx-auto flex w-full max-w-[36rem] items-center gap-5">
+            <input
+              ref={fileRef}
+              type="file"
+              accept="image/*"
+              multiple
+              tabIndex={-1}
+              className="hidden"
+              onChange={handleImageUpload}
+            />
 
-          <button
-            type="button"
-            onClick={() => fileRef.current?.click()}
-            disabled={busy || loading}
-            aria-label="Attach images"
-            title="Attach images"
-            className={`
-              flex h-11 w-11 shrink-0 items-center justify-center
-              rounded-full transition-colors
-              hover:bg-black/[0.05]
-              focus-visible:outline-none focus-visible:ring-2
-              focus-visible:ring-[#37332D]/45 focus-visible:ring-offset-2
-              focus-visible:ring-offset-[#F7F3EB] disabled:opacity-40
-              ${images.length > 0 ? "text-[#37332D]" : "text-[#898277]"}
-            `}
-          >
-            <ImageIcon size={19} strokeWidth={1.6} />
-          </button>
+            <button
+              type="button"
+              onClick={() => fileRef.current?.click()}
+              disabled={busy || loading}
+              className="
+                min-h-11 min-w-0 px-0 text-[11px] uppercase leading-none
+                tracking-[0.1em] text-[var(--mute-text)] transition-colors
+                hover:text-[var(--ink)] focus-visible:text-[var(--ink)]
+                focus-visible:outline-none disabled:opacity-30
+              "
+            >
+              Photo
+            </button>
 
-          <div className="flex min-w-0 flex-1 items-center">
-            {processingLabel ? (
-              <ProcessingStatus text={processingLabel} />
-            ) : (
-              <SaveStatus state={saveState} />
-            )}
+            <button
+              type="button"
+              onClick={() => {
+                if (!busy) void handleClose();
+              }}
+              disabled={busy}
+              className="
+                min-h-11 min-w-0 px-0 text-[11px] uppercase leading-none
+                tracking-[0.1em] text-[var(--mute-text)] transition-colors
+                hover:text-[var(--ink)] focus-visible:text-[var(--ink)]
+                focus-visible:outline-none disabled:opacity-30
+              "
+            >
+              Close
+            </button>
+
+            <div className="ml-auto flex min-w-0 items-center gap-4">
+              {processingLabel ? (
+                <ProcessingStatus text={processingLabel} />
+              ) : (
+                <SaveStatus state={saveState} />
+              )}
+
+              <button
+                type="button"
+                onClick={() => void finish()}
+                disabled={!canSubmit}
+                className="
+                  min-h-11 shrink-0 border-b border-current px-0 pb-0.5
+                  text-[11px] uppercase leading-none tracking-[0.1em]
+                  text-[var(--ink)] transition-colors focus-visible:outline-none
+                  focus-visible:ring-1 focus-visible:ring-[var(--ink)]
+                  focus-visible:ring-offset-4 focus-visible:ring-offset-[var(--bg)]
+                  disabled:cursor-not-allowed disabled:opacity-30
+                "
+              >
+                {isPublishing ? 'Posting…' : isEditing ? 'Save' : 'Post'}
+              </button>
+            </div>
           </div>
-
-          <button
-            type="button"
-            onClick={() => void finish()}
-            disabled={!canSubmit}
-            className="
-              min-h-11 shrink-0 rounded-sm bg-[#37332D] px-7 py-2.5
-              text-sm text-white transition-colors
-              hover:bg-[#514B42] active:scale-[0.98]
-              focus-visible:outline-none focus-visible:ring-2
-              focus-visible:ring-[#37332D] focus-visible:ring-offset-2
-              focus-visible:ring-offset-[#F7F3EB]
-              disabled:cursor-not-allowed disabled:opacity-35
-            "
-          >
-            {isPublishing ? "Posting…" : isEditing ? "Save" : "Post"}
-          </button>
         </footer>
       </section>
     </div>,
-    document.body,
+    document.body
   );
 }

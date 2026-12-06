@@ -1,7 +1,9 @@
 import type { Metadata } from 'next';
 import { ROUTE_COPY, pageMetadata } from '@/lib/seo';
 
+import { flowFontClassName } from './fonts';
 import './flow.css';
+import './flow-d.css';
 
 const copy = ROUTE_COPY['/flow'];
 
@@ -17,5 +19,5 @@ export const metadata: Metadata = pageMetadata({
 });
 
 export default function FlowLayout({ children }: { children: React.ReactNode }) {
-  return <>{children}</>;
+  return <div className={`flow-d ${flowFontClassName}`}>{children}</div>;
 }
