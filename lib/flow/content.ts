@@ -11,6 +11,18 @@
  * in the client bundle and in the edge Open Graph renderer.
  */
 
+import {
+  imdbCanonicalUrl,
+  imdbTitleIdFromUrl,
+  imdbTypeFromProvider,
+  isImdbTitleUrl,
+  imdbTypeLabel,
+  normalizeImdbEndYear,
+  normalizeImdbRating,
+  normalizeImdbYear,
+  type ImdbMetadata,
+} from './imdb';
+
 export const FLOW_SITE_URL = 'https://www.merkurov.love';
 export const FLOW_HOME_PATH = '/flow';
 
@@ -93,6 +105,8 @@ export type FlowLink = {
   siteName: string | null;
   domain: string | null;
   inBody: boolean;
+  provider?: 'youtube' | 'imdb' | 'web';
+  imdb?: ImdbMetadata | null;
 };
 
 export type FlowContent = {
@@ -492,6 +506,8 @@ type PreviewCandidate = {
   image: string | null;
   siteName: string | null;
   domain: string | null;
+  provider?: 'youtube' | 'imdb' | 'web';
+  imdb?: ImdbMetadata | null;
 };
 
 function getPreviewRecords(metadata: UnknownRecord): UnknownRecord[] {
@@ -510,6 +526,46 @@ function getPreviewRecords(metadata: UnknownRecord): UnknownRecord[] {
   return raw.filter(isRecord);
 }
 
+function readImdbMetadata(
+  record: UnknownRecord,
+  url: string,
+  fallbackTitle: string | null,
+  fallbackImage: string | null,
+  fallbackDescription: string | null
+): ImdbMetadata | null {
+  const id = imdbTitleIdFromUrl(url);
+
+  if (!id) return null;
+
+  const raw =
+    record.imdb && typeof record.imdb === 'object' && !Array.isArray(record.imdb)
+      ? (record.imdb as UnknownRecord)
+      : {};
+
+  const rawType = readString(raw.type);
+  const type =
+    imdbTypeFromProvider(rawType) ??
+    imdbTypeFromProvider(raw.typeLabel) ??
+    imdbTypeFromProvider(record.type);
+
+  return {
+    id,
+    url: normalizeHttpUrl(raw.url) ?? imdbCanonicalUrl(id),
+    title: meaningfulText(raw.title, 160) ?? fallbackTitle,
+    year: normalizeImdbYear(raw.year),
+    endYear: normalizeImdbEndYear(raw.endYear ?? raw.end_year),
+    type,
+    typeLabel:
+      meaningfulText(raw.typeLabel ?? raw.type_label, 60) ?? imdbTypeLabel(type),
+    rating: normalizeImdbRating(raw.rating),
+    poster:
+      normalizeHttpUrl(raw.poster) ??
+      normalizeHttpUrl(record.image) ??
+      fallbackImage,
+    description: meaningfulText(raw.description, 420) ?? fallbackDescription,
+  };
+}
+
 function getLinkPreviews(metadata: UnknownRecord): PreviewCandidate[] {
   const candidates: PreviewCandidate[] = [];
   const pushPreview = (record: UnknownRecord) => {
@@ -517,13 +573,30 @@ function getLinkPreviews(metadata: UnknownRecord): PreviewCandidate[] {
     if (!url) return;
 
     const domain = domainFor(url);
+    const title = meaningfulText(record.title, 300);
+    const description = meaningfulText(record.description, 600);
+    const image = normalizeHttpUrl(record.image ?? record.image_url ?? record.imageUrl);
+    const provider =
+      record.provider === 'imdb' || isImdbTitleUrl(url)
+        ? 'imdb'
+        : record.provider === 'youtube'
+          ? 'youtube'
+          : 'web';
+
     candidates.push({
       url,
-      title: meaningfulText(record.title, 300),
-      description: meaningfulText(record.description, 600),
-      image: normalizeHttpUrl(record.image ?? record.image_url ?? record.imageUrl),
-      siteName: meaningfulText(record.site_name ?? record.siteName, 160) ?? domain,
+      title,
+      description,
+      image,
+      siteName:
+        meaningfulText(record.site_name ?? record.siteName, 160) ??
+        (provider === 'imdb' ? 'IMDb' : domain),
       domain,
+      provider,
+      imdb:
+        provider === 'imdb'
+          ? readImdbMetadata(record, url, title, image, description)
+          : null,
     });
   };
 
@@ -1024,14 +1097,29 @@ export function normalizeFlowItem(
     const alreadyPresent = links.some((link) => link.url === sourceUrl);
     if (!alreadyPresent) {
       const domain = domainFor(sourceUrl);
+      const title = meaningfulText(metadata.title, 300);
+      const image = normalizeHttpUrl(metadata.og_image ?? metadata.image);
+      const provider = isImdbTitleUrl(sourceUrl)
+        ? 'imdb'
+        : isYouTubeUrl(sourceUrl)
+          ? 'youtube'
+          : 'web';
+
       links.push({
         url: sourceUrl,
-        title: meaningfulText(metadata.title, 300),
+        title,
         description: descriptionCandidate,
-        image: normalizeHttpUrl(metadata.og_image ?? metadata.image),
-        siteName: meaningfulText(metadata.site_name, 160) ?? domain,
+        image,
+        siteName:
+          meaningfulText(metadata.site_name, 160) ??
+          (provider === 'imdb' ? 'IMDb' : domain),
         domain,
         inBody: false,
+        provider,
+        imdb:
+          provider === 'imdb'
+            ? readImdbMetadata(metadata, sourceUrl, title, image, descriptionCandidate)
+            : null,
       });
     }
   }

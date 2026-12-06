@@ -78,7 +78,6 @@ export default function NewPostModal({
   const {
     item,
     bodyMd,
-    setBodyMd,
     links,
     removeLink,
     youtubeMetadata,
@@ -95,9 +94,11 @@ export default function NewPostModal({
     isPublishing,
     isEditing,
     canPost,
+    canSubmit,
     busy,
     fileRef,
     textareaRef,
+    handleBodyChange,
     handlePaste,
     finish,
     handleClose,
@@ -252,8 +253,8 @@ export default function NewPostModal({
     <div
       className="
         fixed inset-0 z-[9999] flex items-start justify-center
-        bg-[#24211D]/25 p-0 backdrop-blur-[3px]
-        sm:items-center sm:p-4
+        bg-[#171512]/30 p-0
+        sm:items-center sm:p-6
       "
       onMouseDown={(event) => {
         if (event.target === event.currentTarget && !busy) {
@@ -273,10 +274,10 @@ export default function NewPostModal({
           h-[var(--pi-composer-height,var(--tg-viewport-height,100dvh))]
           max-h-[var(--pi-composer-height,var(--tg-viewport-height,100dvh))]
           translate-y-[var(--pi-composer-offset,0px)] sm:translate-y-0
-          bg-[#FAF8F4] text-[#37332D] outline-none
-          sm:h-[min(88dvh,820px,var(--pi-composer-height,var(--tg-viewport-height,100dvh)))]
-          sm:max-h-[calc(100dvh-2rem)] sm:w-[min(92vw,54rem)]
-          sm:max-w-[54rem] sm:rounded-2xl
+          bg-[#F7F3EB] text-[#37332D] outline-none
+          sm:h-[min(84dvh,740px,var(--pi-composer-height,var(--tg-viewport-height,100dvh)))]
+          sm:max-h-[calc(100dvh-3rem)] sm:w-[min(92vw,46rem)]
+          sm:max-w-[46rem] sm:rounded-sm sm:ring-1 sm:ring-black/[0.07]
         "
         onMouseDown={(event) => event.stopPropagation()}
       >
@@ -296,7 +297,7 @@ export default function NewPostModal({
               hover:bg-black/[0.04] hover:text-[#37332D]
               focus-visible:outline-none focus-visible:ring-2
               focus-visible:ring-[#37332D]/45 focus-visible:ring-offset-2
-              focus-visible:ring-offset-[#FAF8F4] disabled:opacity-40
+              focus-visible:ring-offset-[#F7F3EB] disabled:opacity-40
             "
           >
             <X size={18} strokeWidth={1.6} />
@@ -313,16 +314,18 @@ export default function NewPostModal({
               <textarea
                 ref={textareaRef}
                 value={bodyMd}
-                onChange={(event) => setBodyMd(event.target.value)}
+                onChange={handleBodyChange}
                 onPaste={handlePaste}
                 disabled={loading || isPublishing}
                 rows={8}
                 aria-label="Post text"
+                placeholder="Write something…"
                 className="
                   min-h-[9rem] w-full flex-1 resize-none appearance-none
                   border-0 bg-transparent p-0 font-serif text-lg
                   leading-[1.7] tracking-[-0.01em] text-[#49443C]
                   caret-[#37332D] outline-none ring-0
+                  placeholder:text-[#B3AA9C] placeholder:italic
                   focus:outline-none focus:ring-0
                   focus-visible:outline-none focus-visible:ring-0
                   sm:min-h-[16rem] sm:text-xl sm:leading-[1.68]
@@ -415,7 +418,7 @@ export default function NewPostModal({
               hover:bg-black/[0.05]
               focus-visible:outline-none focus-visible:ring-2
               focus-visible:ring-[#37332D]/45 focus-visible:ring-offset-2
-              focus-visible:ring-offset-[#FAF8F4] disabled:opacity-40
+              focus-visible:ring-offset-[#F7F3EB] disabled:opacity-40
               ${images.length > 0 ? "text-[#37332D]" : "text-[#898277]"}
             `}
           >
@@ -433,14 +436,14 @@ export default function NewPostModal({
           <button
             type="button"
             onClick={() => void finish()}
-            disabled={!canPost || busy}
+            disabled={!canSubmit}
             className="
-              min-h-11 shrink-0 rounded-full bg-[#37332D] px-6 py-2.5
+              min-h-11 shrink-0 rounded-sm bg-[#37332D] px-7 py-2.5
               text-sm text-white transition-colors
               hover:bg-[#514B42] active:scale-[0.98]
               focus-visible:outline-none focus-visible:ring-2
               focus-visible:ring-[#37332D] focus-visible:ring-offset-2
-              focus-visible:ring-offset-[#FAF8F4]
+              focus-visible:ring-offset-[#F7F3EB]
               disabled:cursor-not-allowed disabled:opacity-35
             "
           >

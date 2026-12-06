@@ -1793,3 +1793,702 @@ body.telegram-app .flow-viewer {
     border-color: CanvasText;
   }
 }
+
+/* ---------------------------------------------------------------
+ * Editorial feed — New Yorker restraint, White Cube space.
+ *
+ * The rules below are the current visual system for the public feed and the
+ * shared link cards. They intentionally override the first-generation utility
+ * cards: type and hairlines carry structure, not containers and shadows.
+ * ------------------------------------------------------------- */
+
+:root {
+  --flow-sans:
+    'Helvetica Neue', Helvetica, Arial, 'Segoe UI', system-ui, sans-serif;
+  --flow-paper: #fbfaf6;
+  --flow-ink: #171512;
+  --flow-body: #302c26;
+  --flow-muted: #746d62;
+  --flow-line: #ded8cd;
+}
+
+.flow-page {
+  background: var(--flow-paper);
+}
+
+.flow-page__column {
+  max-width: 43rem;
+}
+
+.flow-page__header {
+  margin-bottom: 0;
+  padding: 0 0 1.35rem;
+  border-bottom: 1px solid var(--flow-ink);
+}
+
+.flow-page__masthead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.4rem 1.5rem;
+}
+
+.flow-page__title {
+  font-size: clamp(2.6rem, 7vw, 4rem);
+  font-weight: 400;
+  letter-spacing: -0.045em;
+  line-height: 0.88;
+}
+
+.flow-page__subtitle {
+  max-width: 16rem;
+  margin: 0;
+  padding-bottom: 0.15rem;
+  font-size: 0.9rem;
+  line-height: 1.45;
+  text-align: right;
+}
+
+.flow-entry {
+  padding-block: 2.75rem;
+  border-bottom: 1px solid var(--flow-line);
+}
+
+.flow-entry:first-child {
+  padding-top: 2rem;
+}
+
+.flow-entry__meta {
+  align-items: baseline;
+  gap: 0.5rem 1rem;
+  margin-bottom: 1.15rem;
+}
+
+.flow-entry__date {
+  font-family: var(--flow-sans);
+  font-size: 0.62rem;
+  font-weight: 500;
+  letter-spacing: 0.2em;
+  color: var(--flow-muted);
+}
+
+.flow-entry__admin {
+  gap: 0;
+}
+
+.flow-entry__admin button {
+  min-width: 40px;
+  min-height: 36px;
+  color: var(--flow-muted);
+}
+
+.flow-entry__media {
+  margin-bottom: 1.35rem;
+}
+
+.flow-entry__title {
+  max-width: 35rem;
+  margin: 0 0 0.7rem;
+  font-size: clamp(1.45rem, 2.7vw, 1.85rem);
+  font-weight: 400;
+  letter-spacing: -0.021em;
+  line-height: 1.16;
+}
+
+.flow-entry__body {
+  margin-bottom: 1.2rem;
+}
+
+.flow-entry__body p {
+  max-width: 36rem;
+  font-size: 1.125rem;
+  line-height: 1.72;
+  color: var(--flow-body);
+}
+
+.flow-entry__more {
+  margin-top: 0.7rem;
+  font-family: var(--flow-sans);
+  font-size: 0.62rem;
+  font-weight: 500;
+  letter-spacing: 0.17em;
+  color: var(--flow-muted);
+}
+
+.flow-entry__links {
+  margin-top: 1.35rem;
+}
+
+.flow-entry__links--list > * + * {
+  border-top: 1px solid var(--flow-line);
+}
+
+.flow-entry__links > .flow-link:last-child,
+.flow-entry__links > .flow-imdb:last-child {
+  border-bottom: 1px solid var(--flow-line);
+}
+
+.flow-entry--link .flow-entry__meta {
+  margin-bottom: 0.8rem;
+}
+
+.flow-entry--link .flow-entry__links {
+  margin-top: 0;
+}
+
+/* Gallery: no cards, no rounded corners, just the image and a thin gutter. */
+.flow-gallery {
+  margin: 0;
+}
+
+.flow-gallery__item {
+  display: block;
+  overflow: hidden;
+  background: #f0ebe2;
+  text-decoration: none;
+}
+
+.flow-gallery__item:hover {
+  opacity: 1;
+}
+
+.flow-gallery__item img {
+  transition: opacity 180ms ease;
+}
+
+.flow-gallery__item:hover img {
+  opacity: 0.94;
+}
+
+.flow-gallery__caption {
+  margin-top: 0.65rem;
+  font-family: var(--flow-serif);
+  font-size: 0.78rem;
+  font-style: italic;
+  line-height: 1.45;
+  text-align: center;
+  color: var(--flow-muted);
+}
+
+.flow-gallery--grid {
+  display: grid;
+  gap: 2px;
+}
+
+.flow-gallery--two,
+.flow-gallery--many {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.flow-gallery--three {
+  gap: 2px;
+}
+
+.flow-gallery__pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px;
+}
+
+.flow-gallery__more {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(23, 21, 18, 0.58);
+  color: #fbfaf6;
+  font-family: var(--flow-mono);
+  font-size: 0.78rem;
+  letter-spacing: 0.16em;
+  pointer-events: none;
+}
+
+/* Video links stay editorial: a plate, a title, no floating media card. */
+.flow-videos {
+  display: flex;
+  flex-direction: column;
+  gap: 1.75rem;
+}
+
+.flow-video {
+  display: flex;
+  align-items: flex-start;
+  gap: 1rem;
+  color: inherit;
+  text-decoration: none;
+}
+
+.flow-video__frame {
+  position: relative;
+  display: block;
+  width: 9.5rem;
+  flex: 0 0 auto;
+  overflow: hidden;
+  background: #f0ebe2;
+}
+
+.flow-video__play {
+  position: absolute;
+  bottom: 0.5rem;
+  left: 0.5rem;
+  display: flex;
+  width: 2rem;
+  height: 2rem;
+  align-items: center;
+  justify-content: center;
+  background: rgba(23, 21, 18, 0.74);
+  color: #fff;
+  transition: background-color 160ms ease;
+}
+
+.flow-video:hover .flow-video__play {
+  background: var(--flow-ink);
+}
+
+.flow-video__play svg {
+  width: 12px;
+  height: 12px;
+  margin-left: 2px;
+}
+
+.flow-video__text {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.flow-video__eyebrow {
+  font-family: var(--flow-sans);
+  font-size: 0.6rem;
+  font-weight: 500;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--flow-muted);
+}
+
+.flow-video__title {
+  font-family: var(--flow-serif);
+  font-size: 1.16rem;
+  line-height: 1.3;
+  color: var(--flow-ink);
+  overflow-wrap: anywhere;
+}
+
+.flow-video__author {
+  font-family: var(--flow-sans);
+  font-size: 0.74rem;
+  line-height: 1.4;
+  color: var(--flow-muted);
+}
+
+.flow-video__source {
+  margin-top: 0.3rem;
+  font-family: var(--flow-sans);
+  font-size: 0.61rem;
+  font-weight: 500;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  color: var(--flow-ink);
+}
+
+/* ---------------------------------------------------------------
+ * Link plates. One family, three signals: source, destination, action.
+ * ------------------------------------------------------------- */
+
+.flow-link {
+  display: flex;
+  align-items: flex-start;
+  gap: 1.1rem;
+  padding: 1.05rem 0;
+  border-top: 1px solid var(--flow-reader-line, var(--flow-line));
+  color: var(--flow-reader-ink, var(--flow-ink));
+  text-decoration: none;
+}
+
+.flow-link:hover {
+  opacity: 1;
+}
+
+.flow-link__text {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.flow-link__eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-family: var(--flow-sans);
+  font-size: 0.59rem;
+  font-weight: 500;
+  letter-spacing: 0.17em;
+  line-height: 1.3;
+  text-transform: uppercase;
+  color: var(--flow-reader-muted, var(--flow-muted));
+}
+
+.flow-link__title {
+  font-family: var(--flow-serif);
+  font-size: 1.2rem;
+  font-weight: 400;
+  letter-spacing: -0.012em;
+  line-height: 1.28;
+  color: var(--flow-reader-ink, var(--flow-ink));
+  overflow-wrap: anywhere;
+}
+
+.flow-link__title--link {
+  text-decoration: none;
+}
+
+.flow-link:hover .flow-link__title,
+.flow-link__title--link:hover {
+  color: var(--flow-reader-ink, var(--flow-ink));
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
+}
+
+.flow-link__description {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-family: var(--flow-serif);
+  font-size: 0.92rem;
+  line-height: 1.55;
+  color: var(--flow-reader-body, var(--flow-body));
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+a.flow-link__description:hover {
+  color: var(--flow-reader-ink, var(--flow-ink));
+}
+
+.flow-link__source {
+  margin-top: 0.15rem;
+  font-family: var(--flow-sans);
+  font-size: 0.61rem;
+  font-weight: 500;
+  letter-spacing: 0.15em;
+  line-height: 1.3;
+  text-transform: uppercase;
+  color: var(--flow-reader-muted, var(--flow-muted));
+  text-decoration: none;
+}
+
+.flow-link__source:hover {
+  color: var(--flow-reader-ink, var(--flow-ink));
+}
+
+.flow-link__media {
+  width: 8rem;
+  flex: 0 0 auto;
+  overflow: hidden;
+  background: #f0ebe2;
+  text-decoration: none;
+}
+
+.flow-link__media:hover {
+  opacity: 1;
+}
+
+.flow-link--row {
+  align-items: center;
+  padding: 0.8rem 0;
+}
+
+.flow-link--row .flow-link__title {
+  font-size: 1rem;
+}
+
+.flow-link--row .flow-link__description {
+  display: none;
+}
+
+.flow-link--row .flow-link__media {
+  width: 4rem;
+}
+
+.flow-link--telegram .flow-link__eyebrow,
+.flow-link--telegram .flow-link__source {
+  color: #2f7d9d;
+}
+
+.flow-link--internal .flow-link__source {
+  color: var(--flow-reader-ink, var(--flow-ink));
+}
+
+.flow-link--reader {
+  gap: 1.4rem;
+  padding: 1.3rem 0;
+}
+
+.flow-link--reader .flow-link__title {
+  font-size: 1.32rem;
+}
+
+.flow-link--reader .flow-link__description {
+  -webkit-line-clamp: 3;
+}
+
+.flow-link--reader .flow-link__media {
+  width: 9.5rem;
+}
+
+/* ---------------------------------------------------------------
+ * IMDb cards. A catalogue reference, not a streaming advertisement.
+ * ------------------------------------------------------------- */
+
+.flow-imdb {
+  display: flex;
+  align-items: flex-start;
+  gap: 1.1rem;
+  padding: 1.15rem 0;
+  border-top: 1px solid var(--flow-reader-line, var(--flow-line));
+  color: var(--flow-reader-ink, var(--flow-ink));
+  text-decoration: none;
+}
+
+.flow-imdb:hover {
+  opacity: 1;
+}
+
+.flow-imdb__poster {
+  display: block;
+  width: 5.5rem;
+  flex: 0 0 auto;
+  overflow: hidden;
+  background: #f0ebe2;
+}
+
+.flow-imdb__poster-empty {
+  display: flex;
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--flow-reader-line, var(--flow-line));
+  font-family: var(--flow-mono);
+  font-size: 0.55rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--flow-reader-muted, var(--flow-muted));
+}
+
+.flow-imdb__text {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.28rem;
+}
+
+.flow-imdb__eyebrow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+  font-family: var(--flow-sans);
+  font-size: 0.59rem;
+  font-weight: 500;
+  letter-spacing: 0.18em;
+  line-height: 1.3;
+  text-transform: uppercase;
+  color: var(--flow-reader-muted, var(--flow-muted));
+}
+
+.flow-imdb__rating {
+  font-family: var(--flow-serif);
+  font-size: 1.02rem;
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--flow-reader-ink, var(--flow-ink));
+  font-variant-numeric: tabular-nums;
+}
+
+.flow-imdb__title {
+  font-family: var(--flow-serif);
+  font-size: 1.35rem;
+  font-weight: 400;
+  letter-spacing: -0.016em;
+  line-height: 1.2;
+  color: var(--flow-reader-ink, var(--flow-ink));
+  overflow-wrap: anywhere;
+}
+
+.flow-imdb:hover .flow-imdb__title {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
+}
+
+.flow-imdb__meta {
+  font-family: var(--flow-sans);
+  font-size: 0.62rem;
+  letter-spacing: 0.12em;
+  line-height: 1.4;
+  text-transform: uppercase;
+  color: var(--flow-reader-muted, var(--flow-muted));
+}
+
+.flow-imdb__description {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-family: var(--flow-serif);
+  font-size: 0.9rem;
+  line-height: 1.5;
+  color: var(--flow-reader-body, var(--flow-body));
+  overflow-wrap: anywhere;
+}
+
+.flow-imdb__source {
+  margin-top: 0.18rem;
+  font-family: var(--flow-sans);
+  font-size: 0.6rem;
+  font-weight: 500;
+  letter-spacing: 0.15em;
+  line-height: 1.3;
+  text-transform: uppercase;
+  color: var(--flow-reader-ink, var(--flow-ink));
+}
+
+.flow-imdb--row {
+  align-items: center;
+  gap: 0.8rem;
+  padding: 0.8rem 0;
+}
+
+.flow-imdb--row .flow-imdb__poster {
+  width: 3rem;
+}
+
+.flow-imdb--row .flow-imdb__title {
+  font-size: 1rem;
+}
+
+.flow-imdb--row .flow-imdb__description,
+.flow-imdb--row .flow-imdb__meta {
+  display: none;
+}
+
+.flow-imdb--reader {
+  gap: 1.4rem;
+  padding: 1.4rem 0;
+}
+
+.flow-imdb--reader .flow-imdb__poster {
+  width: 6.5rem;
+}
+
+.flow-imdb--reader .flow-imdb__title {
+  font-size: 1.5rem;
+}
+
+/* ---------------------------------------------------------------
+ * Reader integration for the same visual language.
+ * ------------------------------------------------------------- */
+
+.flow-post-page {
+  background: var(--flow-paper);
+}
+
+.flow-item__links {
+  display: flex;
+  flex-direction: column;
+  border-bottom: 1px solid var(--flow-reader-line, var(--flow-line));
+}
+
+.flow-item__links > * + * {
+  border-top: 1px solid var(--flow-reader-line, var(--flow-line));
+}
+
+.flow-item__links > * {
+  border-top: 1px solid var(--flow-reader-line, var(--flow-line));
+}
+
+.flow-item__image-link {
+  background: #f0ebe2;
+}
+
+.flow-item__figure figcaption {
+  text-align: left;
+}
+
+.flow-item__video,
+.flow-item__video-link {
+  border: 1px solid var(--flow-reader-line, var(--flow-line));
+}
+
+.flow-item__video-link {
+  padding: 1rem;
+}
+
+.flow-post-page--reader .flow-item h1 {
+  font-weight: 400;
+  letter-spacing: -0.025em;
+}
+
+@media (max-width: 639px) {
+  .flow-page__masthead {
+    align-items: flex-start;
+  }
+
+  .flow-page__subtitle {
+    max-width: none;
+    text-align: left;
+  }
+
+  .flow-entry {
+    padding-block: 2.2rem;
+  }
+
+  .flow-entry__body p {
+    font-size: 1.0625rem;
+  }
+
+  .flow-link__media {
+    width: 5.75rem;
+  }
+
+  .flow-link--reader .flow-link__media {
+    width: 6.5rem;
+  }
+
+  .flow-link--row .flow-link__media {
+    width: 3.25rem;
+  }
+
+  .flow-imdb__poster {
+    width: 4.75rem;
+  }
+
+  .flow-imdb__title {
+    font-size: 1.2rem;
+  }
+
+  .flow-imdb--reader .flow-imdb__poster {
+    width: 5.25rem;
+  }
+
+  .flow-video__frame {
+    width: 7.5rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flow-gallery__item img,
+  .flow-video__play {
+    transition: none;
+  }
+}

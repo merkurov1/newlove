@@ -7,6 +7,8 @@ import type {
   YouTubeMetadata,
 } from "./types";
 import {
+  completeUrlEndingBefore,
+  extractStandaloneUrlsFromText,
   extractUrlsFromText,
   isYouTubeVideo,
   isProbablyImageUrl,
@@ -117,6 +119,16 @@ export function useNewPostModal({
     isUploadingImage ||
     isPublishing ||
     isClearing;
+
+  // Preview parsing is deliberately *not* a publishing prerequisite. A link
+  // already exists as an attachment with its original URL while metadata is
+  // being enriched, so the author can publish immediately.
+  const canSubmit =
+    canPost &&
+    !isInitializing &&
+    !isPublishing &&
+    !isUploadingImage &&
+    !isClearing;
 
   // Reset the composer when it closes.
   useEffect(() => {
@@ -538,6 +550,28 @@ export function useNewPostModal({
     pendingLinkParsesRef.current.add(requestId);
     setIsParsingLink(true);
     setError(null);
+    setShowLinkInput(false);
+
+    // The destination becomes a first-class attachment synchronously. A slow
+    // preview provider must never be a prerequisite for publishing, and a
+    // failed request must never lose the URL the author supplied.
+    setLinks((prev) => {
+      if (prev.some((link) => urlDedupeKey(link.url) === requestKey)) {
+        return prev;
+      }
+
+      return [
+        ...prev,
+        {
+          id: makeId('link'),
+          url: normalized,
+          preview: {
+            url: normalized,
+            title: normalized,
+          },
+        },
+      ];
+    });
 
     try {
       const parseUrl = `/api/flow/parse-url?url=${encodeURIComponent(normalized)}`;
@@ -563,60 +597,101 @@ export function useNewPostModal({
         suppressedLinkKeysRef.current.has(requestKey) ||
         suppressedLinkKeysRef.current.has(finalKey)
       ) {
+        setLinks((prev) =>
+          prev.filter((link) => {
+            const key = urlDedupeKey(link.url);
+            return key !== requestKey && key !== finalKey;
+          })
+        );
         return;
       }
 
       setLinks((prev) => {
-        if (prev.some((link) => urlDedupeKey(link.url) === finalKey)) {
-          return prev;
+        const result: FlowLinkAttachment[] = [];
+        let placed = false;
+
+        for (const link of prev) {
+          const key = urlDedupeKey(link.url);
+
+          if (key === requestKey || key === finalKey) {
+            if (!placed) {
+              result.push({
+                ...link,
+                url: finalUrl,
+                preview: {
+                  url: finalUrl,
+                  canonical_url: data.canonical_url || finalUrl,
+                  title: data.title || finalUrl,
+                  description: data.description,
+                  image: data.image,
+                  image_width: data.image_width,
+                  image_height: data.image_height,
+                  site_name: data.site_name,
+                  favicon: data.favicon,
+                  domain: data.domain,
+                  provider: data.provider,
+                  imdb: data.imdb,
+                },
+              });
+              placed = true;
+            }
+
+            continue;
+          }
+
+          result.push(link);
         }
 
-        return [
-          ...prev,
-          {
+        if (!placed) {
+          result.push({
             id: makeId('link'),
             url: finalUrl,
             preview: {
               url: finalUrl,
+              canonical_url: data.canonical_url || finalUrl,
               title: data.title || finalUrl,
               description: data.description,
               image: data.image,
+              image_width: data.image_width,
+              image_height: data.image_height,
               site_name: data.site_name,
               favicon: data.favicon,
               domain: data.domain,
+              provider: data.provider,
+              imdb: data.imdb,
             },
-          },
-        ];
-      });
+          });
+        }
 
-      setShowLinkInput(false);
+        return result;
+      });
     } catch (err) {
       if (!isCurrent()) return;
 
-      // Keep the URL as an attachment even if preview parsing fails.
+      // Keep the URL as a truthful fallback attachment even if preview
+      // extraction fails.
       console.warn('[useNewPostModal] Link preview failed:', err);
 
-      if (suppressedLinkKeysRef.current.has(requestKey)) return;
-
-      const fallbackKey = urlDedupeKey(normalized);
+      if (suppressedLinkKeysRef.current.has(requestKey)) {
+        setLinks((prev) =>
+          prev.filter((link) => urlDedupeKey(link.url) !== requestKey)
+        );
+        return;
+      }
 
       setLinks((prev) =>
-        prev.some((link) => urlDedupeKey(link.url) === fallbackKey)
-          ? prev
-          : [
-              ...prev,
-              {
-                id: makeId('link'),
-                url: normalized,
+        prev.map((link) =>
+          urlDedupeKey(link.url) === requestKey
+            ? {
+                ...link,
                 preview: {
-                  url: normalized,
-                  title: normalized,
+                  url: link.url,
+                  title: link.url,
                 },
-              },
-            ]
+              }
+            : link
+        )
       );
-
-      setShowLinkInput(false);
     } finally {
       if (linkRequestsRef.current.get(requestKey) === requestId) {
         linkRequestsRef.current.delete(requestKey);
@@ -814,14 +889,86 @@ export function useNewPostModal({
     }
   };
 
+  /**
+   * Typed URLs become attachments as soon as the author delimits them with a
+   * space or a newline. The text itself is never reinterpreted mid-token, so
+   * editing a URL path is not interrupted.
+   */
+  const handleBodyChange = (event: React.ChangeEvent<HTMLTextAreaElement>) => {
+    const next = event.target.value;
+    const caret = event.target.selectionStart ?? next.length;
+    const previous = bodyMd;
+
+    if (next.length > previous.length) {
+      let start = 0;
+
+      while (
+        start < previous.length &&
+        start < next.length &&
+        previous[start] === next[start]
+      ) {
+        start += 1;
+      }
+
+      let previousEnd = previous.length;
+      let nextEnd = next.length;
+
+      while (
+        previousEnd > start &&
+        nextEnd > start &&
+        previous[previousEnd - 1] === next[nextEnd - 1]
+      ) {
+        previousEnd -= 1;
+        nextEnd -= 1;
+      }
+
+      const inserted = next.slice(start, nextEnd);
+
+      if (/\s/.test(inserted)) {
+        const detected = completeUrlEndingBefore(next, caret);
+
+        if (detected) {
+          const nextText =
+            next.slice(0, detected.start) + next.slice(detected.end);
+
+          setBodyMd(nextText);
+
+          requestAnimationFrame(() => {
+            const textarea = textareaRef.current;
+
+            if (textarea) {
+              textarea.focus();
+              textarea.setSelectionRange(detected.start, detected.start);
+            }
+          });
+
+          void parseLink(detected.url);
+          return;
+        }
+      }
+    }
+
+    setBodyMd(next);
+  };
+
   const finish = useCallback(async () => {
-    if (!canPost || busy) return;
+    if (!canPost || !canSubmit) return;
 
     setIsPublishing(true);
     setError(null);
     setSaveState("publishing");
 
     try {
+      // Final safety net for a URL typed without a trailing delimiter. Only
+      // standalone tokens are promoted, so Markdown links and quoted URLs stay
+      // exactly as authored. The URL is never discarded, even when its preview
+      // has not finished loading.
+      const typedUrls = extractStandaloneUrlsFromText(bodyMd);
+      const cleanedBody = typedUrls.urls.length
+        ? typedUrls.textWithoutUrls.replace(/[ \t]{2,}/g, " ")
+        : bodyMd;
+      const publishedBodyMd = cleanedBody.trim() ? cleanedBody : "";
+
       const imageUrls = Array.from(
         new Set(
           images
@@ -865,8 +1012,26 @@ export function useNewPostModal({
       // because of a trailing slash or surrounding punctuation.
       const serializedLinks: FlowLinkAttachment[] = [];
       const serializedLinkKeys = new Set<string>();
+      const linkCandidates: FlowLinkAttachment[] = [...links];
 
-      for (const link of links) {
+      for (const url of typedUrls.urls) {
+        const key = urlDedupeKey(url);
+
+        if (
+          serializedLinkKeys.has(key) ||
+          linkCandidates.some((link) => urlDedupeKey(link.url) === key)
+        ) {
+          continue;
+        }
+
+        linkCandidates.push({
+          id: makeId("link"),
+          url,
+          preview: { url },
+        });
+      }
+
+      for (const link of linkCandidates) {
         const url = normalizeExtractedUrl(link.url);
 
         if (!url) continue;
@@ -912,7 +1077,7 @@ export function useNewPostModal({
           : normalizeExtractedUrl(youtubeUrl) || null);
 
       const determinedType =
-        bodyMd.trim().length > 180
+        publishedBodyMd.trim().length > 180
           ? "article"
           : youtubeMetadata || youtubeUrl
             ? "video"
@@ -958,7 +1123,7 @@ export function useNewPostModal({
       // opening an older publication never changes its stored language.
       const composerLanguage = resolveFlowComposerLanguage({
         explicit: lang,
-        text: bodyMd,
+        text: publishedBodyMd,
         pathname:
           typeof window !== "undefined"
             ? window.location.pathname
@@ -972,7 +1137,7 @@ export function useNewPostModal({
 
       const payload = {
         title: postTitle,
-        body_md: bodyMd,
+        body_md: publishedBodyMd,
         source_url: primarySourceUrl,
         type: determinedType,
         status: "published",
@@ -1044,7 +1209,7 @@ export function useNewPostModal({
     }
   }, [
     canPost,
-    busy,
+    canSubmit,
     images,
     item,
     youtubeMetadata,
@@ -1156,9 +1321,11 @@ export function useNewPostModal({
     isEditing,
     canClear,
     canPost,
+    canSubmit,
     busy,
     fileRef,
     textareaRef,
+    handleBodyChange,
     handlePaste,
     finish,
     clearDraft,

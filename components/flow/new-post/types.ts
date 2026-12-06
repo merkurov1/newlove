@@ -9,14 +9,34 @@ export type YouTubeMetadata = {
   provider_name?: string;
 };
 
+export type LinkPreviewProvider = "youtube" | "imdb" | "web";
+
+export type ImdbMetadata = {
+  id: string;
+  url: string;
+  title: string | null;
+  year: number | null;
+  endYear: number | null;
+  type: string | null;
+  typeLabel: string | null;
+  rating: number | null;
+  poster: string | null;
+  description: string | null;
+};
+
 export type LinkPreview = {
   url?: string;
+  canonical_url?: string;
   title?: string;
   description?: string;
   image?: string;
+  image_width?: number | null;
+  image_height?: number | null;
   site_name?: string;
   favicon?: string;
   domain?: string;
+  provider?: LinkPreviewProvider;
+  imdb?: ImdbMetadata | null;
 };
 
 export type FlowImageAttachment = {

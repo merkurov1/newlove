@@ -8,6 +8,8 @@ import {
 } from '../new-post/Previews';
 import { useNewPostModal } from '../new-post/useNewPostModal';
 import {
+  completeUrlEndingBefore,
+  extractStandaloneUrlsFromText,
   extractUrlsFromText,
   normalizeExtractedUrl,
   trimUrlPunctuation,
@@ -54,6 +56,32 @@ describe('Flow composer URL handling', () => {
 
     expect(result.urls).toEqual([]);
     expect(result.textWithoutUrls).toBe(text);
+  });
+
+  it('recognizes a typed URL only after a space or newline delimits it', () => {
+    const typed = 'Read https://example.com/article ';
+    const detected = completeUrlEndingBefore(typed, typed.length);
+
+    expect(detected).toEqual({
+      url: 'https://example.com/article',
+      start: 5,
+      end: 32,
+    });
+
+    // A partial token must not be promoted while the author is still typing.
+    expect(completeUrlEndingBefore('https://example', 17)).toBeNull();
+    expect(completeUrlEndingBefore('Read example.com', 15)).toBeNull();
+  });
+
+  it('promotes standalone typed URLs without touching Markdown destinations', () => {
+    const result = extractStandaloneUrlsFromText(
+      'Compare [the essay](https://example.com/essay) with https://example.com/notes.'
+    );
+
+    expect(result.urls).toEqual(['https://example.com/notes']);
+    expect(result.textWithoutUrls).toBe(
+      'Compare [the essay](https://example.com/essay) with .'
+    );
   });
 
   it('keeps balanced parentheses that belong to the destination', () => {
@@ -398,6 +426,101 @@ describe('Flow link preview', () => {
       expect(preventDefault).toHaveBeenCalled();
       expect(result.current.bodyMd).toBe('Read ,');
       expect(result.current.links[0].url).toBe('https://example.com/article');
+    });
+
+    it('promotes a URL typed into the composer as soon as it is delimited', async () => {
+      const fetchMock = jest.fn().mockResolvedValue(
+        apiResponse({
+          url: 'https://example.com/article',
+          domain: 'example.com',
+          title: 'Typed article',
+        })
+      );
+      global.fetch = fetchMock as typeof fetch;
+
+      const { result } = renderHook(() =>
+        useNewPostModal({ open: true, onClose: jest.fn() })
+      );
+
+      const value = 'Read https://example.com/article ';
+
+      await act(async () => {
+        result.current.handleBodyChange({
+          target: {
+            value,
+            selectionStart: value.length,
+          },
+        } as unknown as React.ChangeEvent<HTMLTextAreaElement>);
+      });
+
+      await waitFor(() => {
+        expect(result.current.links).toHaveLength(1);
+      });
+
+      expect(result.current.bodyMd).toBe('Read  ');
+      expect(result.current.links[0].url).toBe('https://example.com/article');
+      expect(result.current.links[0].preview.title).toBe('Typed article');
+    });
+
+    it('allows publishing while preview enrichment is still pending', async () => {
+      const preview = deferredResponse();
+      let savedPayload: Record<string, any> | null = null;
+
+      global.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+
+        if (url.startsWith('/api/flow/parse-url')) {
+          return preview.promise;
+        }
+
+        if (url === '/api/flow/items' && init?.method === 'POST') {
+          savedPayload = JSON.parse(String(init.body));
+          return apiResponse({ success: true, item: { id: 'new-link' } });
+        }
+
+        return apiResponse({});
+      }) as typeof fetch;
+
+      const { result } = renderHook(() =>
+        useNewPostModal({ open: true, onClose: jest.fn() })
+      );
+
+      const value = 'https://example.com/still-loading ';
+
+      act(() => {
+        result.current.handleBodyChange({
+          target: {
+            value,
+            selectionStart: value.length,
+          },
+        } as unknown as React.ChangeEvent<HTMLTextAreaElement>);
+      });
+
+      await waitFor(() => {
+        expect(result.current.isParsingLink).toBe(true);
+        expect(result.current.canSubmit).toBe(true);
+      });
+
+      await act(async () => {
+        await result.current.finish();
+      });
+
+      await waitFor(() => {
+        expect(savedPayload).not.toBeNull();
+      });
+
+      expect(savedPayload?.body_md).toBe('');
+      expect(savedPayload?.metadata.link_previews).toHaveLength(1);
+      expect(savedPayload?.metadata.link_previews[0].url).toBe(
+        'https://example.com/still-loading'
+      );
+
+      preview.resolve(
+        apiResponse({
+          url: 'https://example.com/still-loading',
+          title: 'Late preview',
+        })
+      );
     });
 
     it('ignores a superseded link parse for the same destination', async () => {

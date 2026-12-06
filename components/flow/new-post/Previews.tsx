@@ -141,8 +141,8 @@ export function YouTubePreview({
     <div
       data-attachment="youtube"
       className="
-        flex min-h-9 w-full items-center gap-2 rounded-md
-        bg-black/[0.035] py-1 pl-1 pr-1 sm:max-w-[36rem]
+        flex min-h-9 w-full items-center gap-2 border-y border-black/[0.07]
+        py-1 pl-1 pr-1 sm:max-w-[36rem]
       "
     >
       <span className="relative h-9 w-14 shrink-0 overflow-hidden rounded-[4px] bg-black/[0.06]">
@@ -238,8 +238,8 @@ export function LinkPreviewCard({
       data-attachment="link"
       data-preview-state={previewUnavailable ? "fallback" : "complete"}
       className="
-        flex min-h-9 w-full items-center gap-2 rounded-md
-        bg-black/[0.035] py-1 pl-2 pr-1 sm:max-w-[36rem]
+        flex min-h-9 w-full items-center gap-2 border-y border-black/[0.07]
+        py-1 pl-2 pr-1 sm:max-w-[36rem]
       "
     >
       <Favicon src={favicon} label={sourceLabel} />
@@ -302,7 +302,7 @@ export function ImagePreview({
       data-attachment="image"
       title={alt}
       className="
-        relative h-16 w-16 shrink-0 overflow-hidden rounded-md
+        relative h-16 w-16 shrink-0 overflow-hidden rounded-[2px]
         bg-[#F4F1EB]
       "
     >

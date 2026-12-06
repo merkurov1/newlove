@@ -207,6 +207,95 @@ export function extractUrlsFromText(text: string): {
   return { urls, textWithoutUrls };
 }
 
+/**
+ * Recognizes a single URL token that ends immediately before `end`. Used by the
+ * composer when the author types a space or a newline after a link, so a URL is
+ * promoted to an attachment without waiting for the whole post to be pasted.
+ *
+ * The anchor is deliberate: a partial URL inside a longer word must never be
+ * extracted, and prose punctuation stays where the author placed it.
+ */
+export function completeUrlEndingBefore(
+  value: string,
+  end: number,
+): { url: string; start: number; end: number } | null {
+  const boundedEnd = Math.max(0, Math.min(end, value.length));
+  const before = value.slice(0, boundedEnd);
+
+  // A URL is only complete once a delimiter follows it.
+  if (!/\s$/.test(before)) return null;
+
+  const tokenEnd = before.replace(/\s+$/, "").length;
+
+  if (tokenEnd === 0) return null;
+
+  const tokenStart = Math.max(
+    0,
+    Math.max(
+      before.lastIndexOf(" ", tokenEnd - 1),
+      before.lastIndexOf("\n", tokenEnd - 1),
+      before.lastIndexOf("\t", tokenEnd - 1),
+      before.lastIndexOf("\r", tokenEnd - 1),
+    ) + 1,
+  );
+  const rawToken = before.slice(tokenStart, tokenEnd);
+  const token = trimUrlPunctuation(rawToken);
+  const trimmedStart = tokenStart + rawToken.indexOf(token);
+
+  if (!token) return null;
+
+  const anchored = new RegExp(`^(?:${URL_PATTERN.source})$`, "i");
+
+  if (!anchored.test(token)) return null;
+
+  const url = normalizeExtractedUrl(token);
+
+  if (!url) return null;
+
+  return { url, start: trimmedStart, end: trimmedStart + token.length };
+}
+
+/**
+ * Extract only whitespace-delimited URL tokens. Unlike `extractUrlsFromText`,
+ * this leaves Markdown link destinations and other embedded URLs untouched;
+ * it is the final safety net used when the author publishes typed text.
+ */
+export function extractStandaloneUrlsFromText(text: string): {
+  urls: string[];
+  textWithoutUrls: string;
+} {
+  const urls: string[] = [];
+  const seen = new Set<string>();
+  const anchored = new RegExp(`^(?:${URL_PATTERN.source})$`, "i");
+  const tokenPattern = /\S+/g;
+  let textWithoutUrls = "";
+  let cursor = 0;
+
+  for (const match of text.matchAll(tokenPattern)) {
+    const raw = match[0];
+    const start = match.index ?? 0;
+    const token = trimUrlPunctuation(raw);
+
+    if (!token || !anchored.test(token)) continue;
+
+    const url = normalizeExtractedUrl(token);
+
+    if (!url) continue;
+
+    textWithoutUrls += text.slice(cursor, start) + raw.slice(token.length);
+    cursor = start + raw.length;
+
+    if (seen.has(url)) continue;
+
+    seen.add(url);
+    urls.push(url);
+  }
+
+  textWithoutUrls += text.slice(cursor);
+
+  return { urls, textWithoutUrls };
+}
+
 /** Stable key for de-duplicating the same destination with a trailing slash. */
 export function urlDedupeKey(value: string): string {
   const normalized = normalizeExtractedUrl(value) ?? value.trim();
@@ -343,9 +432,21 @@ export function isHttpUrl(value: string): boolean {
 
 export function isProbablyImageUrl(value: string): boolean {
   try {
-    const pathname = new URL(value).pathname.toLowerCase();
+    const url = new URL(value);
+    const pathname = url.pathname.toLowerCase();
 
-    return /\.(jpg|jpeg|png|gif|webp|avif)(?:$|\?)/i.test(pathname);
+    if (/\.(jpg|jpeg|png|gif|webp|avif)$/i.test(pathname)) return true;
+
+    // Media endpoints commonly put the format in a query parameter or accept
+    // a transformed image path without a conventional extension.
+    const format = (
+      url.searchParams.get("format") ||
+      url.searchParams.get("fm") ||
+      url.searchParams.get("ext") ||
+      ""
+    ).toLowerCase();
+
+    return /^(jpg|jpeg|png|gif|webp|avif)$/.test(format);
   } catch {
     return false;
   }

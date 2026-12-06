@@ -278,12 +278,12 @@ function MarkdownBody({ body, headingIds }: { body: string; headingIds: Map<numb
             const imageSrc = typeof src === 'string' ? src : '';
 
             return (
-              <figure className="my-8 max-w-full">
+              <figure className="flow-item__figure my-8 max-w-full">
                 <a
                   href={imageSrc || undefined}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="block max-w-full overflow-hidden rounded-2xl bg-stone-100"
+                  className="flow-item__image-link block max-w-full overflow-hidden"
                   data-flow-image
                   data-flow-image-src={imageSrc}
                   data-flow-image-alt={alt ?? ''}
@@ -394,7 +394,7 @@ function ImageFigure({
         href={image.url}
         target="_blank"
         rel="noopener noreferrer"
-        className="block overflow-hidden rounded-2xl bg-stone-100"
+        className="flow-item__image-link block overflow-hidden"
         data-flow-image
         data-flow-image-src={image.url}
         data-flow-image-alt={caption || `Image ${index + 1}`}
@@ -494,7 +494,7 @@ function VideoBlock({ videos }: { videos: FlowVideo[] }) {
       {videos.map((video, index) => (
         <figure key={`${video.url}-${index}`}>
           {video.embedUrl ? (
-            <div className="overflow-hidden rounded-2xl bg-black">
+            <div className="flow-item__video overflow-hidden bg-black">
               <div className="aspect-video">
                 <iframe
                   src={video.embedUrl}
@@ -511,7 +511,7 @@ function VideoBlock({ videos }: { videos: FlowVideo[] }) {
               href={video.url}
               target="_blank"
               rel="noopener noreferrer"
-              className="block rounded-2xl border border-stone-200 p-4 transition hover:bg-stone-50"
+              className="flow-item__video-link block p-4 transition hover:bg-stone-50"
             >
               {video.thumbnail && (
                 <FlowImageComponent
@@ -520,7 +520,7 @@ function VideoBlock({ videos }: { videos: FlowVideo[] }) {
                   aspectRatio="16 / 9"
                   sizes="(max-width: 768px) 100vw, 720px"
                   priority={index === 0}
-                  className="mb-3 rounded-xl"
+                  className="mb-3"
                 />
               )}
               <span className="font-serif text-lg text-stone-900">{video.title ?? video.url}</span>
@@ -549,7 +549,7 @@ function SmartLinks({ links }: { links: FlowLink[] }) {
   if (links.length === 0) return null;
 
   return (
-    <div className="divide-y divide-stone-200/70 overflow-hidden rounded-2xl border border-stone-200/80 bg-stone-50/40">
+    <div className="flow-item__links">
       {links.map((link) => (
         <FlowLinkCard key={link.url} link={link} itemHref={link.url} variant="reader" />
       ))}

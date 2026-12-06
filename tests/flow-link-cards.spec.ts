@@ -4,6 +4,11 @@ import { test, expect } from '@playwright/test';
 
 const ARTIFACT_DIR = path.resolve(process.cwd(), 'artifacts/flow-link-cards');
 
+const PLACEHOLDER_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Z2xkAAAAASUVORK5CYII=',
+  'base64'
+);
+
 const ITEMS = [
   {
     id: 'telegram-post',
@@ -83,9 +88,97 @@ const ITEMS = [
       },
     ],
   },
+  {
+    id: 'imdb-movie',
+    title: 'The Matrix',
+    slug: 'imdb-movie',
+    lang: 'en',
+    type: 'link',
+    contentType: 'link',
+    status: 'published',
+    visibility: 'public',
+    showTitle: false,
+    published_at: '2026-11-25T18:00:00.000Z',
+    images: [],
+    videos: [],
+    links: [
+      {
+        url: 'https://www.imdb.com/title/tt0133093/',
+        title: 'The Matrix',
+        description:
+          'A computer hacker learns the truth about the world around him.',
+        image:
+          'https://m.media-amazon.com/images/M/MV5BN2NmN2VhMTQtMDNiOS00NDlhLTliMjgtODE2ZTY0ODQyNDRhXkEyXkFqcGc@._V1_.jpg',
+        siteName: 'IMDb',
+        domain: 'imdb.com',
+        inBody: false,
+        provider: 'imdb',
+        imdb: {
+          id: 'tt0133093',
+          url: 'https://www.imdb.com/title/tt0133093/',
+          title: 'The Matrix',
+          year: 1999,
+          endYear: null,
+          type: 'movie',
+          typeLabel: 'Film',
+          rating: 8.7,
+          poster:
+            'https://m.media-amazon.com/images/M/MV5BN2NmN2VhMTQtMDNiOS00NDlhLTliMjgtODE2ZTY0ODQyNDRhXkEyXkFqcGc@._V1_.jpg',
+          description:
+            'A computer hacker learns the truth about the world around him.',
+        },
+      },
+    ],
+  },
+  {
+    id: 'imdb-series',
+    title: 'Breaking Bad',
+    slug: 'imdb-series',
+    lang: 'en',
+    type: 'link',
+    contentType: 'link',
+    status: 'published',
+    visibility: 'public',
+    showTitle: false,
+    published_at: '2026-11-24T18:00:00.000Z',
+    images: [],
+    videos: [],
+    links: [
+      {
+        url: 'https://www.imdb.com/title/tt0903747/',
+        title: 'Breaking Bad',
+        description:
+          'A chemistry teacher starts a new life as a drug kingpin.',
+        image:
+          'https://m.media-amazon.com/images/M/MV5BMzU5ZGYzNmQtMTdhYy00OGRiLTg0NmQtYjVjNzliZTg1ZGE4XkEyXkFqcGc@._V1_.jpg',
+        siteName: 'IMDb',
+        domain: 'imdb.com',
+        inBody: false,
+        provider: 'imdb',
+        imdb: {
+          id: 'tt0903747',
+          url: 'https://www.imdb.com/title/tt0903747/',
+          title: 'Breaking Bad',
+          year: 2008,
+          endYear: 2013,
+          type: 'tvSeries',
+          typeLabel: 'TV Series',
+          rating: 9.5,
+          poster:
+            'https://m.media-amazon.com/images/M/MV5BMzU5ZGYzNmQtMTdhYy00OGRiLTg0NmQtYjVjNzliZTg1ZGE4XkEyXkFqcGc@._V1_.jpg',
+          description:
+            'A chemistry teacher starts a new life as a drug kingpin.',
+        },
+      },
+    ],
+  },
 ];
 
 async function mockFlow(page: import('@playwright/test').Page) {
+  await page.route('https://m.media-amazon.com/**', (route) =>
+    route.fulfill({ status: 200, contentType: 'image/png', body: PLACEHOLDER_PNG })
+  );
+
   await page.route('**/api/**', async (route) => {
     const url = new URL(route.request().url());
 
@@ -144,8 +237,19 @@ test.describe('Flow link cards', () => {
         '_blank'
       );
 
+      const imdb = page.locator('[data-imdb-card]');
+      await expect(imdb).toHaveCount(2);
+      await expect(imdb.first()).toHaveAttribute(
+        'href',
+        'https://www.imdb.com/title/tt0133093/'
+      );
+      await expect(page.getByText('Film · 1999')).toBeVisible();
+      await expect(page.getByText('TV Series · 2008–2013')).toBeVisible();
+      await expect(page.getByText('8.7')).toBeVisible();
+      await expect(page.getByText('9.5')).toBeVisible();
+
       const markers = page.locator('.flow-entry__date');
-      await expect(markers).toHaveCount(2);
+      await expect(markers).toHaveCount(4);
 
       await page.screenshot({
         path: path.join(ARTIFACT_DIR, `${viewport.label}.png`),

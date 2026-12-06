@@ -143,6 +143,78 @@ describe('Flow link cards', () => {
     expect(internal).not.toHaveAttribute('target');
   });
 
+  it('renders IMDb titles as curated cards with sourced metadata', () => {
+    render(
+      <FlowLinkCard
+        link={link({
+          url: 'https://www.imdb.com/title/tt0133093/',
+          title: 'The Matrix',
+          description: 'A hacker learns the truth about his reality.',
+          image: 'https://m.media-amazon.com/images/M/matrix.jpg',
+          siteName: 'IMDb',
+          domain: 'imdb.com',
+          provider: 'imdb',
+          imdb: {
+            id: 'tt0133093',
+            url: 'https://www.imdb.com/title/tt0133093/',
+            title: 'The Matrix',
+            year: 1999,
+            endYear: null,
+            type: 'movie',
+            typeLabel: 'Film',
+            rating: 8.7,
+            poster: 'https://m.media-amazon.com/images/M/matrix.jpg',
+            description: 'A hacker learns the truth about his reality.',
+          },
+        })}
+        itemHref="/flow/example"
+        variant="card"
+      />
+    );
+
+    const card = document.querySelector('[data-imdb-card]');
+
+    expect(card).toHaveAttribute('data-link-kind', 'imdb');
+    expect(card).toHaveAttribute(
+      'href',
+      'https://www.imdb.com/title/tt0133093/'
+    );
+    expect(card).toHaveAttribute('target', '_blank');
+    expect(screen.getByText('The Matrix')).toBeInTheDocument();
+    expect(screen.getByText('Film · 1999')).toBeInTheDocument();
+    expect(screen.getByText('8.7')).toBeInTheDocument();
+    expect(
+      screen.getByText('A hacker learns the truth about his reality.')
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('View on IMDb ↗').closest('a')
+    ).toHaveAttribute('href', 'https://www.imdb.com/title/tt0133093/');
+  });
+
+  it('recognizes IMDb in existing Flow entries without inventing missing metadata', () => {
+    render(
+      <FlowLinkCard
+        link={link({
+          url: 'https://www.imdb.com/title/tt0903747/',
+          title: 'Breaking Bad',
+          description: 'A chemistry teacher turns to crime.',
+          image: 'https://m.media-amazon.com/images/M/breaking-bad.jpg',
+          siteName: 'IMDb',
+          domain: 'imdb.com',
+        })}
+        itemHref="/flow/example"
+        variant="card"
+      />
+    );
+
+    const card = document.querySelector('[data-imdb-card]');
+
+    expect(card).not.toBeNull();
+    expect(screen.getByText('Breaking Bad')).toBeInTheDocument();
+    expect(screen.queryByText(/\b\d{4}\b/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^\d\.\d$/)).not.toBeInTheDocument();
+  });
+
   it('uses the same three families in compact rows', () => {    const { rerender } = render(
       <FlowLinkCard link={link()} itemHref="/flow/example" variant="row" />
     );

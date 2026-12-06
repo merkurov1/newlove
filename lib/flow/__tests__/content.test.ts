@@ -122,6 +122,68 @@ describe('Content Resolver — mixed content', () => {
     expect(content.links[0].siteName).toBe('Example');
   });
 
+  it('preserves IMDb metadata and recognizes legacy IMDb link previews', () => {
+    const content = normalizeFlowItem(
+      item({
+        type: 'link',
+        title: 'The Matrix',
+        metadata: {
+          link_previews: [
+            {
+              url: 'https://www.imdb.com/title/tt0133093/?ref_=nv_sr_srsg_0',
+              title: 'The Matrix',
+              image: 'https://m.media-amazon.com/images/M/matrix.jpg',
+              site_name: 'IMDb',
+              provider: 'imdb',
+              imdb: {
+                id: 'tt0133093',
+                url: 'https://www.imdb.com/title/tt0133093/',
+                title: 'The Matrix',
+                year: 1999,
+                type: 'movie',
+                typeLabel: 'Film',
+                rating: 8.7,
+                poster: 'https://m.media-amazon.com/images/M/matrix.jpg',
+                description: 'A hacker learns the truth.',
+              },
+            },
+          ],
+        },
+      })
+    );
+
+    expect(content.links[0].provider).toBe('imdb');
+    expect(content.links[0].imdb).toMatchObject({
+      id: 'tt0133093',
+      year: 1999,
+      type: 'movie',
+      typeLabel: 'Film',
+      rating: 8.7,
+    });
+
+    const legacy = normalizeFlowItem(
+      item({
+        type: 'link',
+        metadata: {
+          link_previews: [
+            {
+              url: 'https://www.imdb.com/title/tt0903747/',
+              title: 'Breaking Bad',
+            },
+          ],
+        },
+      })
+    );
+
+    expect(legacy.links[0].provider).toBe('imdb');
+    expect(legacy.links[0].imdb).toMatchObject({
+      id: 'tt0903747',
+      title: 'Breaking Bad',
+      year: null,
+      rating: null,
+    });
+  });
+
   it('marks links already present in the body so they are not repeated', () => {
     const content = normalizeFlowItem(
       item({

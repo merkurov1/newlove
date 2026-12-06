@@ -168,25 +168,27 @@ function GalleryGrid({ images, itemHref: href }: { images: FlowImage[]; itemHref
   const altFor = (image: FlowImage, index: number) =>
     image.caption || image.alt || `Image ${index + 1}`;
 
+  const ratioFor = (image: FlowImage, fallback: string) =>
+    image.width && image.height ? `${image.width} / ${image.height}` : fallback;
+
   if (images.length === 1) {
     const image = images[0];
 
     return (
-      <figure>
-        <Link
-          href={href}
-          className="block w-full overflow-hidden rounded-2xl border border-neutral-200/60 bg-neutral-50 transition hover:border-neutral-300"
-        >
+      <figure className="flow-gallery flow-gallery--single">
+        <Link href={href} className="flow-gallery__item">
           <FlowImageComponent
             src={image.url}
             alt={altFor(image, 0)}
-            aspectRatio="4 / 3"
+            aspectRatio={ratioFor(image, '4 / 3')}
             objectFit="contain"
+            natural
             sizes="(max-width: 768px) 100vw, 640px"
+            style={{ maxHeight: '76vh' }}
           />
         </Link>
         {(image.caption || image.alt) && (
-          <figcaption className="mt-2 text-xs italic text-neutral-500">
+          <figcaption className="flow-gallery__caption">
             {image.caption || image.alt}
           </figcaption>
         )}
@@ -196,17 +198,17 @@ function GalleryGrid({ images, itemHref: href }: { images: FlowImage[]; itemHref
 
   if (images.length === 2) {
     return (
-      <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
+      <div className="flow-gallery flow-gallery--grid flow-gallery--two">
         {images.slice(0, 2).map((image, index) => (
           <Link
             key={`${image.url}-${index}`}
             href={href}
-            className="block overflow-hidden rounded-2xl bg-neutral-100 transition hover:opacity-95"
+            className="flow-gallery__item flow-gallery__tile"
           >
             <FlowImageComponent
               src={image.url}
               alt={altFor(image, index)}
-              aspectRatio="4 / 3"
+              aspectRatio={ratioFor(image, '4 / 3')}
               sizes="(max-width: 640px) 50vw, 320px"
             />
           </Link>
@@ -217,29 +219,26 @@ function GalleryGrid({ images, itemHref: href }: { images: FlowImage[]; itemHref
 
   if (images.length === 3) {
     return (
-      <div className="space-y-2.5 sm:space-y-3">
-        <Link
-          href={href}
-          className="block overflow-hidden rounded-2xl bg-neutral-100 transition hover:opacity-95"
-        >
+      <div className="flow-gallery flow-gallery--grid flow-gallery--three">
+        <Link href={href} className="flow-gallery__item flow-gallery__tile">
           <FlowImageComponent
             src={images[0].url}
             alt={altFor(images[0], 0)}
-            aspectRatio="16 / 9"
+            aspectRatio={ratioFor(images[0], '16 / 9')}
             sizes="(max-width: 768px) 100vw, 640px"
           />
         </Link>
-        <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
+        <div className="flow-gallery__pair">
           {images.slice(1, 3).map((image, index) => (
             <Link
               key={`${image.url}-${index}`}
               href={href}
-              className="block overflow-hidden rounded-2xl bg-neutral-100 transition hover:opacity-95"
+              className="flow-gallery__item flow-gallery__tile"
             >
               <FlowImageComponent
                 src={image.url}
                 alt={altFor(image, index + 1)}
-                aspectRatio="4 / 3"
+                aspectRatio={ratioFor(image, '4 / 3')}
                 sizes="(max-width: 640px) 50vw, 320px"
               />
             </Link>
@@ -253,7 +252,7 @@ function GalleryGrid({ images, itemHref: href }: { images: FlowImage[]; itemHref
   const remaining = images.length - 4;
 
   return (
-    <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
+    <div className="flow-gallery flow-gallery--grid flow-gallery--many">
       {displayPhotos.map((image, index) => {
         const isLastWithMore = index === 3 && remaining > 0;
 
@@ -261,20 +260,18 @@ function GalleryGrid({ images, itemHref: href }: { images: FlowImage[]; itemHref
           <Link
             key={`${image.url}-${index}`}
             href={href}
-            className="relative block overflow-hidden rounded-2xl bg-neutral-100 transition hover:opacity-95"
+            className="flow-gallery__item flow-gallery__tile relative"
           >
             <FlowImageComponent
               src={image.url}
               alt={altFor(image, index)}
-              aspectRatio="1 / 1"
+              aspectRatio={ratioFor(image, '1 / 1')}
               sizes="(max-width: 640px) 50vw, 320px"
             />
             {isLastWithMore && (
-              <div className="absolute inset-0 flex items-center justify-center bg-black/50 text-white backdrop-blur-[2px]">
-                <span className="font-mono text-sm font-medium tracking-widest">
-                  +{remaining + 1}
-                </span>
-              </div>
+              <span className="flow-gallery__more">
+                +{remaining + 1}
+              </span>
             )}
           </Link>
         );
@@ -287,52 +284,46 @@ function VideoCards({ videos }: { videos: FlowVideo[] }) {
   if (videos.length === 0) return null;
 
   return (
-    <div className="space-y-3">
+    <div className="flow-videos">
       {videos.map((video, index) => (
         <Link
           key={`${video.url}-${index}`}
           href={video.url}
           target="_blank"
           rel="noopener noreferrer"
-          className="group flex items-center gap-4 rounded-2xl border border-neutral-200/60 bg-neutral-50/50 p-3 transition hover:border-neutral-300 hover:bg-neutral-50 sm:p-3.5"
+          className="flow-video"
         >
           {video.thumbnail && (
-            <div className="relative w-32 shrink-0 overflow-hidden rounded-xl bg-neutral-200 sm:w-40">
+            <span className="flow-video__frame">
               <FlowImageComponent
                 src={video.thumbnail}
                 alt=""
                 aspectRatio="16 / 9"
-                sizes="(max-width: 640px) 128px, 160px"
-                transformWidth={320}
+                sizes="(max-width: 640px) 144px, 192px"
+                transformWidth={384}
               />
-              <span className="absolute inset-0 flex items-center justify-center bg-black/10 transition group-hover:bg-black/20">
-                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-neutral-900/80 text-white shadow backdrop-blur-sm">
-                  <svg
-                    viewBox="0 0 24 24"
-                    fill="currentColor"
-                    className="ml-0.5 h-3.5 w-3.5"
-                    aria-hidden="true"
-                  >
-                    <path d="M8 5v14l11-7z" />
-                  </svg>
-                </span>
+              <span className="flow-video__play" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M8 5v14l11-7z" />
+                </svg>
               </span>
-            </div>
+            </span>
           )}
 
-          <div className="min-w-0 flex-1">
-            <span className="line-clamp-2 text-sm font-medium leading-snug text-neutral-900">
+          <span className="flow-video__text">
+            <span className="flow-video__eyebrow">
+              {video.provider === 'youtube' ? 'YouTube' : 'Video'}
+            </span>
+            <span className="flow-video__title">
               {video.title || 'Watch video'}
             </span>
 
             {video.author && (
-              <span className="mt-1 block text-xs text-neutral-500">{video.author}</span>
+              <span className="flow-video__author">{video.author}</span>
             )}
 
-            <span className="mt-2 inline-block font-mono text-[10px] tracking-wider text-neutral-500">
-              {video.provider === 'youtube' ? 'youtube.com' : 'video'} ↗
-            </span>
-          </div>
+            <span className="flow-video__source">Watch ↗</span>
+          </span>
         </Link>
       ))}
     </div>
@@ -417,7 +408,7 @@ function Entry({
       )}
 
       {links.length > 1 && (
-        <div className="flow-entry__links divide-y divide-neutral-200/50 overflow-hidden rounded-2xl border border-neutral-200/60 bg-neutral-50/40">
+        <div className="flow-entry__links flow-entry__links--list">
           {links.map((preview) => (
             <FlowLinkCard key={preview.url} link={preview} itemHref={href} variant="row" />
           ))}
@@ -796,10 +787,13 @@ export default function FlowFeedClient({
 
   return (
     <>
-      <div className="flow-page px-5 pb-24 pt-20 sm:px-8 sm:pt-24">        <div className="flow-page__column">
-          <header className="flow-page__header lg:hidden">
-            <div className="flow-page__title">Flow</div>
-            <p className="flow-page__subtitle">Stream of thoughts &amp; media</p>
+      <div className="flow-page px-5 pb-24 pt-20 sm:px-8 sm:pt-24">
+        <div className="flow-page__column">
+          <header className="flow-page__header">
+            <div className="flow-page__masthead">
+              <div className="flow-page__title">Flow</div>
+              <p className="flow-page__subtitle">Stream of thoughts &amp; media</p>
+            </div>
           </header>
           <h1 className="sr-only">Flow</h1>
 
