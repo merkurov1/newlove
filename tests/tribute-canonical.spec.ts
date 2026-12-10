@@ -112,6 +112,14 @@ test.describe('canonical /tribute checkout path', () => {
     await page.goto('/tribute');
 
     await expect(page.getByTestId('tribute-page')).toBeVisible();
+    await expect(page.getByTestId('tribute-page')).toHaveAttribute(
+      'data-tribute-surface',
+      'night-chapel'
+    );
+    await expect(page.getByTestId('tribute-page')).toHaveAttribute(
+      'data-temple-theme',
+      'dark'
+    );
     await expect(page.getByRole('dialog')).toHaveCount(0);
 
     // No account, name, email or message field before checkout.
