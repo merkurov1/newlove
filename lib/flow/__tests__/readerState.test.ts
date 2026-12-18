@@ -209,6 +209,54 @@ describe('Flow reader appearance preferences', () => {
     });
   });
 
+  it('round-trips the index view and selected category', () => {
+    const storage = memoryStorage();
+
+    writeFlowReaderPrefs(storage, {
+      ...DEFAULT_FLOW_READER_PREFS,
+      view: 'categories',
+      category: 'heritage',
+    });
+
+    expect(readFlowReaderPrefs(storage)).toMatchObject({
+      view: 'categories',
+      category: 'heritage',
+    });
+  });
+
+  it('migrates a pre-view v1 payload and rejects unknown view/category values', () => {
+    const storage = memoryStorage();
+
+    // Stored before `view`/`category` existed: same version, fields absent.
+    storage.setItem(
+      FLOW_READER_PREFS_KEY,
+      JSON.stringify({
+        version: 1,
+        theme: 'dark',
+        fontScale: 1.2,
+        lineHeight: 1.9,
+        focusMode: true,
+      })
+    );
+
+    expect(readFlowReaderPrefs(storage)).toEqual({
+      ...DEFAULT_FLOW_READER_PREFS,
+      theme: 'dark',
+      fontScale: 1.2,
+      lineHeight: 1.9,
+      focusMode: true,
+      view: 'feed',
+      category: null,
+    });
+
+    expect(
+      sanitizeFlowReaderPrefs({ version: 1, view: 'masonry', category: 'nope' })
+    ).toMatchObject({ view: 'feed', category: null });
+    expect(
+      sanitizeFlowReaderPrefs({ version: 1, view: 'grid', category: 'unframed' })
+    ).toMatchObject({ view: 'grid', category: 'unframed' });
+  });
+
   it('falls back to defaults for corrupt, future-version and unavailable storage', () => {
     const storage = memoryStorage();
 
