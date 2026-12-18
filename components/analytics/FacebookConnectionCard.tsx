@@ -77,9 +77,17 @@ export default function FacebookConnectionCard({
   const errorText = state.lastErrorCode
     ? ERROR_EXPLANATIONS[state.lastErrorCode] || state.lastErrorMessage || state.lastErrorCode
     : state.lastErrorMessage;
+  // Circuit breaker open: Flow crosspost skips Facebook until reconnect.
+  const disconnected =
+    state.status === 'needs_reauthorization' ||
+    state.status === 'error' ||
+    state.status === 'disabled';
+  const disconnectedSince = state.lastErrorAt
+    ? new Date(state.lastErrorAt).toLocaleString('ru-RU')
+    : null;
 
   return (
-    <article className="pw-analytics-card">
+    <article className="pw-analytics-card" id="facebook-connection">
       <div className="pw-analytics-card-head">
         <div>
           <span className={`pw-dot pw-dot-${tone}`} aria-hidden="true" />
@@ -141,6 +149,18 @@ export default function FacebookConnectionCard({
         <p className="pw-analytics-error">
           {errorText}
           {state.lastErrorCode ? ` Код: ${state.lastErrorCode}.` : ''}
+        </p>
+      )}
+
+      {disconnected && (
+        <p className="pw-analytics-action" role="alert">
+          <strong>
+            Facebook disconnected{disconnectedSince ? ` since ${disconnectedSince}` : ''}.
+          </strong>{' '}
+          Кросспост Flow в Facebook остановлен (circuit breaker): новые записи помечаются
+          skipped, а не failed, и Graph API не дёргается. Нажмите «Переподключить Facebook»
+          ниже, чтобы возобновить публикацию; затем зависшие записи можно повторить кнопкой
+          «Повторить» на странице записи в админке.
         </p>
       )}
 
