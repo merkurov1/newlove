@@ -1,11 +1,5 @@
 import { isUuid, isValidSeatId } from '@/lib/bar/logic';
-import {
-  barJson,
-  barServiceClient,
-  getActiveBan,
-  getBarUser,
-  logBarError,
-} from '@/lib/bar/server';
+import { barJson, barServiceClient, getActiveBan, getBarUser, logBarError } from '@/lib/bar/server';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -64,23 +58,40 @@ export async function POST(req: Request) {
 
     let targetUserId: string | null = null;
     let resolvedMessageId: string | null = null;
+    const snapshot: {
+      message_body?: string;
+      message_display_name?: string;
+      message_created_at?: string;
+    } = {};
 
     if (messageId) {
       const { data: message, error } = await supabase
         .from('bar_messages')
-        .select('id, user_id')
+        .select('id, user_id, seat_id, kind, display_name, body, created_at')
         .eq('id', messageId)
         .maybeSingle();
       if (error) throw error;
       if (message) {
+        if (message.kind && message.kind !== 'guest') {
+          return barJson({ error: 'invalid_message' }, 400);
+        }
         resolvedMessageId = message.id as string;
         targetUserId = (message.user_id as string | null) ?? null;
+        if (typeof message.body === 'string') {
+          snapshot.message_body = message.body.slice(0, 500);
+        }
+        if (typeof message.display_name === 'string') {
+          snapshot.message_display_name = message.display_name.slice(0, 80);
+        }
+        if (typeof message.created_at === 'string') {
+          snapshot.message_created_at = message.created_at;
+        }
       }
       // A replica that already faded/was wiped still yields a report row
       // (without the FK), so the complaint is never lost.
     }
 
-    if (targetSeatId !== null && targetUserId === null) {
+    if (messageId === null && targetSeatId !== null) {
       const { data: seat, error } = await supabase
         .from('bar_seats')
         .select('user_id')
@@ -88,20 +99,49 @@ export async function POST(req: Request) {
         .maybeSingle();
       if (error) throw error;
       targetUserId = (seat?.user_id as string | null) ?? null;
+      if (!targetUserId) return barJson({ error: 'seat_empty' }, 404);
     }
 
-    const { data: report, error: insertError } = await supabase
+    const reportInsert: Record<string, unknown> = {
+      reporter_id: user.id,
+      target_user_id: targetUserId,
+      target_seat_id: targetSeatId,
+      message_id: resolvedMessageId,
+      reason,
+      ...snapshot,
+    };
+
+    let { data: report, error: insertError } = await supabase
       .from('bar_reports')
-      .insert({
+      .insert(reportInsert)
+      .select('id, created_at')
+      .single();
+    if (
+      insertError &&
+      Object.keys(snapshot).length > 0 &&
+      /message_body|message_display_name|message_created_at|schema cache|column/i.test(
+        String((insertError as { message?: unknown }).message ?? insertError)
+      )
+    ) {
+      // Tolerate an older deployed schema until the additive migration runs:
+      // the report itself must never be lost because a snapshot column is absent.
+      const fallbackInsert = {
         reporter_id: user.id,
         target_user_id: targetUserId,
         target_seat_id: targetSeatId,
         message_id: resolvedMessageId,
         reason,
-      })
-      .select('id, created_at')
-      .single();
+      };
+      const retry = await supabase
+        .from('bar_reports')
+        .insert(fallbackInsert)
+        .select('id, created_at')
+        .single();
+      report = retry.data;
+      insertError = retry.error;
+    }
     if (insertError) throw insertError;
+    if (!report) throw new Error('report_insert_empty');
 
     const webhookUrl = (process.env.REPORT_WEBHOOK_URL || '').trim();
     if (webhookUrl) {

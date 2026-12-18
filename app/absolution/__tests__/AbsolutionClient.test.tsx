@@ -679,7 +679,9 @@ describe('Absolution ceremony and trace status', () => {
       ticketNumber: 'PENDING1',
       burdenKey: 'envy',
       displayName: 'Mira',
-      startedAt: '2026-11-30T09:00:00.000Z',
+      // Keep the recovery fixture fresh so the test remains valid as the
+      // pending-copy retention window advances.
+      startedAt: new Date(Date.now() - 60_000).toISOString(),
       publicStatus: 'saved',
       record: null,
     };

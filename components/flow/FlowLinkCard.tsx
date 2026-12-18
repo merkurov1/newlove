@@ -338,6 +338,7 @@ function ExternalLinkCard({ link, itemHref, variant, hrefMode }: FlowLinkCardPro
           target="_blank"
           rel="noopener noreferrer"
           className="flow-link__source"
+          onClick={(event) => event.stopPropagation()}
         >
           {label} ↗
         </a>

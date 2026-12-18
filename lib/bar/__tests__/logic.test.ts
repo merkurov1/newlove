@@ -1,11 +1,16 @@
 import {
+  MESSAGE_VISIBLE_MS,
+  PRESENCE_TIMEOUT_MS,
   checkMessageRate,
   checkPokeRate,
   displayNameForUser,
+  effectivePieroUsage,
   estimateCallCostUsd,
   estimateCostUsd,
   initialsForName,
   isBanActive,
+  isFreshPresence,
+  isMessageVisible,
   isPieroAddressed,
   isValidSeatId,
   parseAdminUserIds,
@@ -22,20 +27,18 @@ describe('displayNameForUser', () => {
       displayNameForUser({
         email: 'a@b.c',
         user_metadata: { name: ' Антон ', full_name: 'X', username: 'y' },
-      }),
+      })
     ).toBe('Антон');
-    expect(
-      displayNameForUser({ email: 'a@b.c', user_metadata: { full_name: 'Антон М' } }),
-    ).toBe('Антон М');
-    expect(
-      displayNameForUser({ email: 'a@b.c', user_metadata: { username: 'merkurov' } }),
-    ).toBe('merkurov');
+    expect(displayNameForUser({ email: 'a@b.c', user_metadata: { full_name: 'Антон М' } })).toBe(
+      'Антон М'
+    );
+    expect(displayNameForUser({ email: 'a@b.c', user_metadata: { username: 'merkurov' } })).toBe(
+      'merkurov'
+    );
   });
 
   it('falls back to the email prefix, then to Гость', () => {
-    expect(displayNameForUser({ email: 'anton.merkurov@example.com' })).toBe(
-      'anton.merkurov',
-    );
+    expect(displayNameForUser({ email: 'anton.merkurov@example.com' })).toBe('anton.merkurov');
     expect(displayNameForUser({ email: null, user_metadata: {} })).toBe('Гость');
     expect(displayNameForUser(null)).toBe('Гость');
   });
@@ -163,13 +166,13 @@ describe('pieroConfigFromEnv', () => {
         PIERO_MODEL: 'some/model',
         PIERO_MAX_CALLS_PER_HOUR: '10',
         PIERO_DAILY_BUDGET_USD: '2.5',
-      }),
+      })
     ).toEqual({ model: 'some/model', maxCallsPerHour: 10, dailyBudgetUsd: 2.5 });
     expect(
       pieroConfigFromEnv({
         PIERO_MAX_CALLS_PER_HOUR: 'abc',
         PIERO_DAILY_BUDGET_USD: '-5',
-      }),
+      })
     ).toMatchObject({ maxCallsPerHour: 30, dailyBudgetUsd: 1 });
   });
 
@@ -178,7 +181,7 @@ describe('pieroConfigFromEnv', () => {
       pieroConfigFromEnv({
         PIERO_MAX_CALLS_PER_HOUR: '0',
         PIERO_DAILY_BUDGET_USD: '0',
-      }),
+      })
     ).toMatchObject({ maxCallsPerHour: 0, dailyBudgetUsd: 0 });
   });
 });
@@ -197,8 +200,8 @@ describe('pieroLimitStatus', () => {
           day: '2026-12-18',
         },
         config,
-        now,
-      ),
+        now
+      )
     ).toEqual({ limited: false, reason: null });
   });
 
@@ -212,8 +215,8 @@ describe('pieroLimitStatus', () => {
           day: '2026-12-18',
         },
         config,
-        now,
-      ),
+        now
+      )
     ).toEqual({ limited: true, reason: 'calls' });
   });
 
@@ -227,8 +230,8 @@ describe('pieroLimitStatus', () => {
           day: '2026-12-18',
         },
         config,
-        now,
-      ).limited,
+        now
+      ).limited
     ).toBe(false);
   });
 
@@ -256,8 +259,8 @@ describe('pieroLimitStatus', () => {
           day: '2026-12-17',
         },
         config,
-        now,
-      ).limited,
+        now
+      ).limited
     ).toBe(false);
   });
 });
@@ -281,18 +284,12 @@ describe('shouldTriggerSilence', () => {
   });
 
   it('does not trigger before 90s', () => {
-    expect(
-      shouldTriggerSilence({ ...base, lastMessageAtMs: now - 89_999 }),
-    ).toBe(false);
+    expect(shouldTriggerSilence({ ...base, lastMessageAtMs: now - 89_999 })).toBe(false);
   });
 
   it('at most once per 3 minutes', () => {
-    expect(
-      shouldTriggerSilence({ ...base, lastSilenceAtMs: now - 179_999 }),
-    ).toBe(false);
-    expect(
-      shouldTriggerSilence({ ...base, lastSilenceAtMs: now - 180_000 }),
-    ).toBe(true);
+    expect(shouldTriggerSilence({ ...base, lastSilenceAtMs: now - 179_999 })).toBe(false);
+    expect(shouldTriggerSilence({ ...base, lastSilenceAtMs: now - 180_000 })).toBe(true);
   });
 
   it('uses hall-since when there are no messages yet', () => {
@@ -301,11 +298,9 @@ describe('shouldTriggerSilence', () => {
         ...base,
         lastMessageAtMs: null,
         hallSinceMs: now - 91_000,
-      }),
+      })
     ).toBe(true);
-    expect(
-      shouldTriggerSilence({ ...base, lastMessageAtMs: null, hallSinceMs: null }),
-    ).toBe(false);
+    expect(shouldTriggerSilence({ ...base, lastMessageAtMs: null, hallSinceMs: null })).toBe(false);
   });
 });
 
@@ -321,15 +316,11 @@ describe('cost estimation', () => {
 
 describe('truncatePieroReply', () => {
   it('keeps at most two sentences', () => {
-    expect(truncatePieroReply('Первое. Второе! Третье? Четвёртое.')).toBe(
-      'Первое. Второе!',
-    );
+    expect(truncatePieroReply('Первое. Второе! Третье? Четвёртое.')).toBe('Первое. Второе!');
   });
 
   it('strips think blocks, labels and wrapping quotes', () => {
-    expect(truncatePieroReply('<think>hm</think>Пьеро: «Тихая ночь.»')).toBe(
-      'Тихая ночь.',
-    );
+    expect(truncatePieroReply('<think>hm</think>Пьеро: «Тихая ночь.»')).toBe('Тихая ночь.');
   });
 
   it('caps at 280 characters', () => {
@@ -358,5 +349,49 @@ describe('misc parsing', () => {
     expect(isValidSeatId(16)).toBe(false);
     expect(isValidSeatId(2.5)).toBe(false);
     expect(isValidSeatId('3')).toBe(false);
+  });
+});
+
+describe('presence freshness and message visibility', () => {
+  const now = Date.parse('2026-12-18T12:00:00Z');
+
+  it('treats missing, invalid and expired heartbeats as stale', () => {
+    expect(isFreshPresence(null, now)).toBe(false);
+    expect(isFreshPresence('not-a-date', now)).toBe(false);
+    expect(isFreshPresence(new Date(now - PRESENCE_TIMEOUT_MS - 1).toISOString(), now)).toBe(false);
+    expect(isFreshPresence(new Date(now - PRESENCE_TIMEOUT_MS).toISOString(), now)).toBe(true);
+    expect(isFreshPresence(new Date(now - 1_000).toISOString(), now)).toBe(true);
+  });
+
+  it('shows a replica for one minute and hides it afterwards', () => {
+    expect(isMessageVisible(new Date(now - MESSAGE_VISIBLE_MS + 1).toISOString(), now)).toBe(true);
+    expect(isMessageVisible(new Date(now - MESSAGE_VISIBLE_MS).toISOString(), now)).toBe(false);
+    expect(isMessageVisible('bad-date', now)).toBe(false);
+  });
+
+  it('resets hourly calls and daily spend using the effective window', () => {
+    expect(
+      effectivePieroUsage(
+        {
+          callsThisHour: 7,
+          hourStartedAtMs: now - 60_000,
+          spentTodayUsd: 0.42,
+          day: '2026-12-18',
+        },
+        now
+      )
+    ).toEqual({ callsThisHour: 7, spentTodayUsd: 0.42, day: '2026-12-18' });
+
+    expect(
+      effectivePieroUsage(
+        {
+          callsThisHour: 7,
+          hourStartedAtMs: now - 3_600_001,
+          spentTodayUsd: 0.42,
+          day: '2026-12-17',
+        },
+        now
+      )
+    ).toEqual({ callsThisHour: 0, spentTodayUsd: 0, day: '2026-12-18' });
   });
 });
