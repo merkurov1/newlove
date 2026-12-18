@@ -83,6 +83,8 @@ export default function NewPostModal({
     bodyMd,
     links,
     removeLink,
+    retryLink,
+    acceptLinkWithoutPreview,
     youtubeMetadata,
     removeYouTube,
     images,
@@ -290,7 +292,7 @@ export default function NewPostModal({
             />
 
             {hasAttachments && (
-              <div className="mt-4 space-y-1.5" aria-label="Attachments">
+              <div className="mt-6 space-y-6" aria-label="Attachments">
                 {youtubeMetadata && (
                   <YouTubePreview
                     metadata={youtubeMetadata}
@@ -308,7 +310,13 @@ export default function NewPostModal({
                     key={link.id}
                     preview={link.preview}
                     url={link.url}
+                    status={link.status}
+                    error={link.error}
                     onRemove={() => removeLink(link.id)}
+                    onRetry={() => retryLink(link.id)}
+                    onPublishWithoutPreview={() =>
+                      acceptLinkWithoutPreview(link.id)
+                    }
                   />
                 ))}
 

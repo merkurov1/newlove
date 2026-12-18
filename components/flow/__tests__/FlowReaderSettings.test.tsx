@@ -33,6 +33,47 @@ describe('FlowReaderSettings', () => {
     expect(screen.getByRole('button', { name: 'Light' })).toHaveAttribute('aria-pressed', 'false');
   });
 
+  it('selects the index view and reveals categories only in that view', () => {
+    const onChange = jest.fn();
+    const { rerender } = render(<FlowReaderSettings prefs={prefs()} onChange={onChange} />);
+
+    expect(screen.getByRole('button', { name: 'Feed' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByRole('button', { name: 'Heritage' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Grid' }));
+    expect(onChange).toHaveBeenCalledWith({ view: 'grid' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Categories' }));
+    expect(onChange).toHaveBeenCalledWith({ view: 'categories' });
+
+    rerender(
+      <FlowReaderSettings
+        prefs={prefs({ view: 'categories', category: 'heritage' })}
+        onChange={onChange}
+      />
+    );
+
+    expect(screen.getByRole('button', { name: 'Categories' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+    expect(screen.getByRole('button', { name: 'Heritage' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+    expect(screen.getByRole('button', { name: 'Heart & Angel' })).toHaveAttribute(
+      'aria-pressed',
+      'false'
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Temple' }));
+    expect(onChange).toHaveBeenCalledWith({ category: 'temple' });
+
+    // Tapping the selected category again clears the filter.
+    fireEvent.click(screen.getByRole('button', { name: 'Heritage' }));
+    expect(onChange).toHaveBeenCalledWith({ category: null });
+  });
+
   it('steps text size and disables the control at both bounds', () => {
     const onChange = jest.fn();
     const { rerender } = render(<FlowReaderSettings prefs={prefs()} onChange={onChange} />);

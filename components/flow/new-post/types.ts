@@ -11,18 +11,8 @@ export type YouTubeMetadata = {
 
 export type LinkPreviewProvider = "youtube" | "imdb" | "web";
 
-export type ImdbMetadata = {
-  id: string;
-  url: string;
-  title: string | null;
-  year: number | null;
-  endYear: number | null;
-  type: string | null;
-  typeLabel: string | null;
-  rating: number | null;
-  poster: string | null;
-  description: string | null;
-};
+/** Same shape the parse-url API returns; shared with the link card. */
+export type ImdbMetadata = import("@/lib/flow/imdb").ImdbMetadata;
 
 export type LinkPreview = {
   url?: string;
@@ -46,10 +36,31 @@ export type FlowImageAttachment = {
   file?: File;
 };
 
+/**
+ * How far link-preview parsing got for one attachment. This is composer-only
+ * state: it is never serialized into `metadata.link_preview(s)`.
+ *
+ * - `loading` — request scheduled (debounced) or in flight; skeleton shown.
+ * - `ready` — the parser returned real metadata (title/description/image).
+ * - `partial` — the parser answered, but the page gave up nothing beyond its
+ *   domain (the API's own fallback shape), so the card is mostly empty.
+ * - `error` — the preview request itself failed; the URL is still attached.
+ * - `fallback` — the author accepted publishing the bare link as-is.
+ */
+export type LinkPreviewStatus =
+  | "loading"
+  | "ready"
+  | "partial"
+  | "error"
+  | "fallback";
+
 export type FlowLinkAttachment = {
   id: string;
   url: string;
   preview: LinkPreview;
+  status?: LinkPreviewStatus;
+  /** Human-readable parser failure, shown only in the `error` state. */
+  error?: string | null;
 };
 
 export type Item = {

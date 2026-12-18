@@ -124,9 +124,7 @@ describe('Flow composer URL handling', () => {
       />
     );
 
-    expect(screen.getByText('Unsafe link').closest('a')).not.toHaveAttribute(
-      'href'
-    );
+    expect(screen.getByText('Unsafe link').closest('a')).toBeNull();
   });
 });
 
@@ -144,7 +142,9 @@ describe('Flow link preview', () => {
       />
     );
 
-    expect(screen.getByText('The Art Newspaper')).toBeInTheDocument();
+    expect(
+      screen.getByText('The Art Newspaper · theartnewspaper.com')
+    ).toBeInTheDocument();
   });
 
   it('falls back to the domain for previews without a site name', () => {
@@ -174,22 +174,25 @@ describe('Flow link preview', () => {
       />
     );
 
-    expect(screen.getByText('example.com').closest('a')?.className).toContain(
-      'focus-visible:text-[var(--ink)]'
-    );
+    const titleLink = screen.getByText('Example article').closest('a');
+
+    expect(titleLink).toHaveAttribute('href', 'https://example.com/article');
+    expect(titleLink).toHaveAttribute('target', '_blank');
+    expect(titleLink?.className).toContain('flow-link__title--link');
   });
 
-  it('keeps a compact, persistent receipt instead of a full preview card', () => {
+  it('shows the full published card: image, title, description, source', () => {
     render(
       <LinkPreviewCard
         url="https://example.com/article"
         preview={{
           url: 'https://example.com/article',
           title: 'Example article',
-          description: 'A long description that should stay out of the composer.',
+          description: 'A long description of the linked piece.',
           image: 'https://example.com/og.jpg',
           site_name: 'Example',
           domain: 'example.com',
+          favicon: 'https://example.com/favicon.ico',
         }}
       />
     );
@@ -197,28 +200,99 @@ describe('Flow link preview', () => {
     const receipt = screen.getByText('Example article').closest('[data-attachment]');
 
     expect(receipt).toHaveAttribute('data-attachment', 'link');
-    expect(receipt).toHaveAttribute('data-preview-state', 'complete');
-    expect(receipt?.className).toContain('min-h-9');
-    expect(screen.queryByText('A long description that should stay out of the composer.')).toBeNull();
-    expect(receipt?.querySelector('img')).toBeNull();
+    expect(receipt).toHaveAttribute('data-preview-state', 'ready');
+    expect(screen.getByText('Preview ready')).toBeInTheDocument();
+    expect(
+      screen.getByText('A long description of the linked piece.')
+    ).toBeInTheDocument();
+    expect(receipt?.querySelector('.flow-link__media img')).not.toBeNull();
+    expect(receipt?.querySelector('.flow-link__favicon')).toHaveAttribute(
+      'src',
+      'https://example.com/favicon.ico'
+    );
+    expect(screen.getByText('Example ↗').closest('a')).toHaveAttribute(
+      'href',
+      'https://example.com/article'
+    );
   });
 
-  it('marks a retained URL without preview metadata', () => {
+  it('marks a domain-only preview as partial, with retry and publish-without-preview', () => {
+    const onRetry = jest.fn();
+    const onPublishWithoutPreview = jest.fn();
     const fallbackUrl = 'https://example.com/article';
 
     render(
       <LinkPreviewCard
         url={fallbackUrl}
-        preview={{ url: fallbackUrl, title: fallbackUrl }}
+        preview={{
+          url: fallbackUrl,
+          title: 'example.com',
+          site_name: 'example.com',
+          domain: 'example.com',
+        }}
+        onRetry={onRetry}
+        onPublishWithoutPreview={onPublishWithoutPreview}
       />
     );
 
     const receipt = screen
-      .getByText('example.com')
+      .getByText('Only the domain could be read')
       .closest('[data-attachment]');
 
-    expect(receipt).toHaveAttribute('data-preview-state', 'fallback');
+    expect(receipt).toHaveAttribute('data-preview-state', 'partial');
+    expect(
+      screen.getByText(/gave up no title, description or image/)
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry preview' }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Publish without preview' })
+    );
+    expect(onPublishWithoutPreview).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows a skeleton card while the preview is loading', () => {
+    render(
+      <LinkPreviewCard
+        url="https://example.com/article"
+        preview={{ url: 'https://example.com/article', title: 'https://example.com/article' }}
+        status="loading"
+      />
+    );
+
+    const receipt = screen
+      .getByText('Loading link preview…')
+      .closest('[data-attachment]');
+
+    expect(receipt).toHaveAttribute('data-preview-state', 'loading');
+    expect(receipt).toHaveAttribute('aria-busy', 'true');
+    expect(receipt?.querySelector('.flow-link-skeleton')).not.toBeNull();
     expect(screen.getByText('example.com')).toBeInTheDocument();
+  });
+
+  it('shows the parser error honestly and keeps the bare link publishable', () => {
+    render(
+      <LinkPreviewCard
+        url="https://example.com/article"
+        preview={{ url: 'https://example.com/article', title: 'https://example.com/article' }}
+        status="error"
+        error="Could not load link preview."
+        onRetry={jest.fn()}
+        onPublishWithoutPreview={jest.fn()}
+      />
+    );
+
+    const receipt = screen.getByText('Preview failed').closest('[data-attachment]');
+
+    expect(receipt).toHaveAttribute('data-preview-state', 'error');
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Could not load link preview. The link itself is attached'
+    );
+    expect(
+      screen.getByRole('button', { name: 'Publish without preview' })
+    ).toBeInTheDocument();
   });
 
   it('renders YouTube as a small row with one-line identity, not a video card', () => {
@@ -461,7 +535,11 @@ describe('Flow link preview', () => {
 
       expect(result.current.bodyMd).toBe('Read  ');
       expect(result.current.links[0].url).toBe('https://example.com/article');
-      expect(result.current.links[0].preview.title).toBe('Typed article');
+      expect(result.current.links[0].status).toBe('loading');
+
+      await waitFor(() => {
+        expect(result.current.links[0].preview.title).toBe('Typed article');
+      });
     });
 
     it('allows publishing while preview enrichment is still pending', async () => {
@@ -523,9 +601,51 @@ describe('Flow link preview', () => {
           title: 'Late preview',
         })
       );
+
+      // Let the debounced request settle so it cannot leak into later tests.
+      await waitFor(() => {
+        expect(result.current.isParsingLink).toBe(false);
+      });
     });
 
-    it('ignores a superseded link parse for the same destination', async () => {
+    it('debounces rapid parses of the same destination into one request', async () => {
+      const fetchMock = jest.fn().mockResolvedValue(
+        apiResponse({
+          url: 'https://example.com/article',
+          domain: 'example.com',
+          title: 'Fresh preview',
+          description: 'Parsed once.',
+        })
+      );
+      global.fetch = fetchMock as typeof fetch;
+
+      const { result } = renderHook(() => useNewPostModal({ open: true, onClose: jest.fn() }));
+
+      let firstCall!: Promise<void>;
+
+      act(() => {
+        firstCall = result.current.parseLink('https://example.com/article');
+      });
+
+      // The attachment and its loading state exist before any request.
+      expect(result.current.links).toHaveLength(1);
+      expect(result.current.links[0].status).toBe('loading');
+      expect(fetchMock).not.toHaveBeenCalled();
+
+      await act(async () => {
+        await Promise.all([
+          firstCall,
+          result.current.parseLink('https://example.com/article'),
+        ]);
+      });
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(result.current.links).toHaveLength(1);
+      expect(result.current.links[0].preview.title).toBe('Fresh preview');
+      expect(result.current.links[0].status).toBe('ready');
+    });
+
+    it('ignores a superseded in-flight link parse for the same destination', async () => {
       const stale = deferredResponse();
       const fetchMock = jest
         .fn()
@@ -544,15 +664,15 @@ describe('Flow link preview', () => {
       let firstCall!: Promise<void>;
 
       act(() => {
-        firstCall = result.current.parseLink('https://example.com/article');
+        firstCall = result.current.parseLink('https://example.com/article', {
+          immediate: true,
+        });
       });
 
       await act(async () => {
-        await result.current.parseLink('https://example.com/article');
-      });
-
-      await waitFor(() => {
-        expect(result.current.links).toHaveLength(1);
+        await result.current.parseLink('https://example.com/article', {
+          immediate: true,
+        });
       });
 
       expect(result.current.links[0].preview.title).toBe('Fresh preview');
@@ -570,6 +690,74 @@ describe('Flow link preview', () => {
 
       expect(result.current.links).toHaveLength(1);
       expect(result.current.links[0].preview.title).toBe('Fresh preview');
+    });
+
+    it('marks a domain-only parser answer as partial, not ready', async () => {
+      global.fetch = jest.fn().mockResolvedValue(
+        apiResponse({
+          url: 'https://example.com/article',
+          domain: 'example.com',
+          site_name: 'example.com',
+          title: 'example.com',
+        })
+      ) as typeof fetch;
+
+      const { result } = renderHook(() => useNewPostModal({ open: true, onClose: jest.fn() }));
+
+      await act(async () => {
+        await result.current.parseLink('https://example.com/article');
+      });
+
+      expect(result.current.links[0].status).toBe('partial');
+      expect(result.current.links[0].error).toBeNull();
+    });
+
+    it('keeps the link with an error status, then accepts or retries it', async () => {
+      const fetchMock = jest
+        .fn()
+        .mockResolvedValueOnce({
+          ok: false,
+          status: 500,
+          json: async () => ({ error: 'Could not load link preview.' }),
+        } as unknown as Response)
+        .mockResolvedValueOnce(
+          apiResponse({
+            url: 'https://example.com/article',
+            domain: 'example.com',
+            title: 'Recovered preview',
+            description: 'Second attempt worked.',
+          })
+        );
+      global.fetch = fetchMock as typeof fetch;
+
+      const { result } = renderHook(() => useNewPostModal({ open: true, onClose: jest.fn() }));
+
+      await act(async () => {
+        await result.current.parseLink('https://example.com/article');
+      });
+
+      expect(result.current.links).toHaveLength(1);
+      expect(result.current.links[0].status).toBe('error');
+      expect(result.current.links[0].error).toBe('Could not load link preview.');
+      expect(result.current.canSubmit).toBe(true);
+
+      act(() => {
+        result.current.acceptLinkWithoutPreview(result.current.links[0].id);
+      });
+
+      expect(result.current.links[0].status).toBe('fallback');
+      expect(result.current.links[0].error).toBeNull();
+
+      await act(async () => {
+        result.current.retryLink(result.current.links[0].id);
+      });
+
+      await waitFor(() => {
+        expect(result.current.links[0].status).toBe('ready');
+      });
+
+      expect(result.current.links[0].preview.title).toBe('Recovered preview');
+      expect(fetchMock).toHaveBeenCalledTimes(2);
     });
 
     it('does not restore a link whose parse finishes after removal', async () => {
@@ -600,7 +788,9 @@ describe('Flow link preview', () => {
       let repeatedParse!: Promise<void>;
 
       act(() => {
-        repeatedParse = result.current.parseLink('https://example.com/article');
+        repeatedParse = result.current.parseLink('https://example.com/article', {
+          immediate: true,
+        });
       });
 
       act(() => {
@@ -1163,7 +1353,7 @@ describe('Flow composer dialog accessibility', () => {
     expect(dialog.className).not.toMatch(/(^|\s)border(\s|$)/);
   });
 
-  it('shows parsing in the fixed bottom row without inserting a preview block', async () => {
+  it('shows a skeleton card and the bottom-row status while parsing', async () => {
     const originalFetch = global.fetch;
     const pending = deferredResponse();
 
@@ -1182,7 +1372,8 @@ describe('Flow composer dialog accessibility', () => {
       });
 
       expect(await screen.findByRole('status')).toHaveTextContent('Loading link…');
-      expect(document.querySelector('[class*="aspect-"]')).toBeNull();
+      expect(document.querySelector('.flow-link-skeleton')).not.toBeNull();
+      expect(screen.getByText('Loading link preview…')).toBeInTheDocument();
       expect(screen.getByLabelText('Post text')).toBeInTheDocument();
       expect(screen.getByLabelText('Post text')).not.toBeDisabled();
 
