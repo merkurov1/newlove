@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { Fragment, useState, useEffect, useRef } from 'react';
 import { usePathname } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
+import { Maximize2, Minimize2 } from 'lucide-react';
 import { useAuth } from '@/components/AuthContext';
 import useIsTelegram from '@/components/useIsTelegram';
 import ComposerTrigger from '@/components/flow/ComposerTrigger';
@@ -57,6 +58,7 @@ export default function Header() {
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [isSiteMenuOpen, setIsSiteMenuOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
 
   const telegramApp = useIsTelegram();
   const pathname = usePathname() || '';
@@ -118,6 +120,14 @@ export default function Header() {
 
     window.addEventListener('scroll', handleScroll);
     return () => window.removeEventListener('scroll', handleScroll);
+  }, []);
+
+  useEffect(() => {
+    const syncFullscreen = () => setIsFullscreen(Boolean(document.fullscreenElement));
+
+    syncFullscreen();
+    document.addEventListener('fullscreenchange', syncFullscreen);
+    return () => document.removeEventListener('fullscreenchange', syncFullscreen);
   }, []);
 
   useEffect(() => {
@@ -206,6 +216,18 @@ export default function Header() {
   }
 
   const closeSiteMenu = () => setIsSiteMenuOpen(false);
+
+  const toggleFullscreen = async () => {
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+      } else if (document.documentElement.requestFullscreen) {
+        await document.documentElement.requestFullscreen();
+      }
+    } catch {
+      // Fullscreen can be denied by the browser or the embedding app.
+    }
+  };
 
   const sectionLinkClass = (active: boolean) =>
     `block font-bold text-sm sm:text-base uppercase tracking-[0.2em] transition-colors ${
@@ -581,6 +603,20 @@ export default function Header() {
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
           {canComposeFlow && <ComposerTrigger />}
           <PierrotTrigger compact />
+          <button
+            type="button"
+            onClick={() => void toggleFullscreen()}
+            className="site-header-surface flex h-10 w-10 items-center justify-center rounded-full border border-stone-300/60 bg-transparent text-stone-700 transition hover:border-stone-600 hover:text-stone-950 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stone-900 sm:h-11 sm:w-11"
+            aria-label={isFullscreen ? 'Выключить полный экран' : 'Включить полный экран'}
+            aria-pressed={isFullscreen}
+            title={isFullscreen ? 'Выключить полный экран' : 'Включить полный экран'}
+          >
+            {isFullscreen ? (
+              <Minimize2 size={18} strokeWidth={1.8} aria-hidden="true" />
+            ) : (
+              <Maximize2 size={18} strokeWidth={1.8} aria-hidden="true" />
+            )}
+          </button>
         </div>
 
         {isFlowRoute && (

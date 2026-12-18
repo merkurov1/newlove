@@ -1,6 +1,37 @@
 import { pageMetadata, SITE_URL, absoluteUrl } from '../seo';
+import { sanitizeMetadata } from '../metadataSanitize';
 
 describe('page metadata canonical and multilingual rules', () => {
+  it('completes partial social metadata for crawlers', () => {
+    const metadata = sanitizeMetadata({
+      title: 'Flow issue',
+      description: 'A public issue.',
+      alternates: { canonical: `${SITE_URL}/flow-issues/example` },
+      openGraph: { title: 'Flow issue', type: 'article' },
+      twitter: { card: 'summary_large_image' },
+    });
+
+    expect(metadata.openGraph).toMatchObject({
+      title: 'Flow issue',
+      description: 'A public issue.',
+      url: `${SITE_URL}/flow-issues/example`,
+      siteName: 'Anton Merkurov',
+      locale: 'en_US',
+      type: 'article',
+    });
+    expect(metadata.openGraph?.images).toEqual([
+      expect.objectContaining({ width: 1200, height: 630 }),
+    ]);
+    expect(metadata.twitter).toMatchObject({
+      card: 'summary_large_image',
+      title: 'Flow issue',
+      description: 'A public issue.',
+      images: [expect.stringContaining(`${SITE_URL}/og?`)],
+      site: '@merkurov',
+      creator: '@merkurov',
+    });
+  });
+
   it('always emits a self-referencing canonical URL', () => {
     const metadata = pageMetadata({
       title: 'Journal',

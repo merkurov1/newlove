@@ -48,13 +48,38 @@ type AIContext = {
 
 const SITE_URL = 'https://www.merkurov.love';
 
-async function loadContent(slug: string): Promise<FlowContent | null> {
-  const bundle = await getCachedFlowItem(slug);
-  if (!bundle) return null;
+function decodeSlugParam(slug: string): string {
+  // Next can pass either an already-decoded segment or the encoded segment.
+  // A literal `%` in a legacy slug must not turn the whole page into a 500.
+  try {
+    return decodeURIComponent(slug);
+  } catch {
+    return slug;
+  }
+}
 
-  return normalizeFlowItem(bundle.item as any, {
-    media: bundle.media as any,
-  });
+type LoadedFlowItem = {
+  bundle: NonNullable<Awaited<ReturnType<typeof getCachedFlowItem>>>;
+  content: FlowContent;
+};
+
+async function loadFlowItem(slugParam: string): Promise<LoadedFlowItem | null> {
+  const decodedSlug = decodeSlugParam(slugParam);
+  const candidates = decodedSlug === slugParam ? [decodedSlug] : [decodedSlug, slugParam];
+
+  for (const candidate of candidates) {
+    const bundle = await getCachedFlowItem(candidate);
+    if (!bundle) continue;
+
+    return {
+      bundle,
+      content: normalizeFlowItem(bundle.item as any, {
+        media: bundle.media as any,
+      }),
+    };
+  }
+
+  return null;
 }
 
 function imageDimensions(metadata: FlowSocialMetadata) {
@@ -68,10 +93,10 @@ function imageDimensions(metadata: FlowSocialMetadata) {
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { slug } = await params;
-  const decodedSlug = decodeURIComponent(slug);
 
   try {
-    const content = await loadContent(decodedSlug);
+    const loaded = await loadFlowItem(slug);
+    const content = loaded?.content ?? null;
 
     if (!content) {
       return sanitizeMetadata({
@@ -610,13 +635,12 @@ function FlowHero({
 
 export default async function FlowItemPage({ params }: PageProps) {
   const { slug } = await params;
-  const decodedSlug = decodeURIComponent(slug);
+  const loaded = await loadFlowItem(slug);
+  if (!loaded) notFound();
 
-  const content = await loadContent(decodedSlug);
-  if (!content) notFound();
-
-  const bundle = await getCachedFlowItem(decodedSlug);
-  const context = (bundle?.aiContext as AIContext | null) ?? null;
+  const { bundle, content } = loaded;
+  const decodedSlug = decodeSlugParam(slug);
+  const context = (bundle.aiContext as AIContext | null) ?? null;
   const metadata = resolveFlowMetadataFromContent(content);
   const headings = content.body ? extractHeadings(content.body) : [];
   const headingIds = headingIdsByLine(headings);

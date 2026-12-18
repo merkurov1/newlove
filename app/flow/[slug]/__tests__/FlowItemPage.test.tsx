@@ -103,7 +103,8 @@ function bundle(overrides: Record<string, unknown> = {}, aiContext: unknown = RE
 
 async function renderPage(
   overrides: Record<string, unknown> = {},
-  aiContext: unknown = READY_CONTEXT
+  aiContext: unknown = READY_CONTEXT,
+  slug = 'a-measured-publication'
 ) {
   mockedGetCachedFlowItem.mockResolvedValue(bundle(overrides, aiContext));
   mockedGetCachedFlowNeighbors.mockResolvedValue({
@@ -122,7 +123,7 @@ async function renderPage(
   });
 
   const element = await FlowItemPage({
-    params: Promise.resolve({ slug: 'a-measured-publication' }),
+    params: Promise.resolve({ slug }),
   });
 
   return render(element);
@@ -137,6 +138,18 @@ beforeEach(() => {
 });
 
 describe('Flow item reader composition', () => {
+  it('loads an encoded slug without querying the encoded value', async () => {
+    await renderPage({}, READY_CONTEXT, 'a-measured-%70ublication');
+
+    expect(mockedGetCachedFlowItem).toHaveBeenCalledWith('a-measured-publication');
+  });
+
+  it('does not throw when a legacy slug contains a literal percent sign', async () => {
+    await renderPage({}, READY_CONTEXT, 'a-measured-100%-publication');
+
+    expect(mockedGetCachedFlowItem).toHaveBeenCalledWith('a-measured-100%-publication');
+  });
+
   it('orders content, Pierrot, share and reader navigation without duplicates', async () => {
     const { container } = await renderPage();
 

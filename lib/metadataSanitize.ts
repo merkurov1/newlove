@@ -160,6 +160,57 @@ export function sanitizeMetadata(input: any): Metadata {
       out.twitter = tw;
     }
 
+    // Social crawlers are less forgiving than browsers: an otherwise valid
+    // page preview is frequently dropped when one of the shared-card fields
+    // is missing. Complete every explicitly requested social card from the
+    // page metadata, while leaving pages without social metadata untouched.
+    if (isPlainObject(input.openGraph) || isPlainObject(input.twitter)) {
+      const titleValue = out.title as any;
+      const title =
+        typeof out.title === 'string'
+          ? out.title
+          : isPlainObject(titleValue) && typeof titleValue.absolute === 'string'
+            ? titleValue.absolute
+            : 'Anton Merkurov';
+      const description = typeof out.description === 'string' ? out.description : '';
+      const canonical =
+        isPlainObject(input.alternates) && typeof input.alternates.canonical === 'string'
+          ? input.alternates.canonical.trim()
+          : 'https://www.merkurov.love/';
+      const fallbackImage = `https://www.merkurov.love/og?${new URLSearchParams({
+        title,
+        subtitle: 'Anton Merkurov',
+      }).toString()}`;
+      const existingImage = (out.openGraph as any)?.images?.[0];
+      const imageUrl =
+        typeof existingImage === 'string'
+          ? existingImage
+          : typeof existingImage?.url === 'string'
+            ? existingImage.url
+            : fallbackImage;
+
+      if (isPlainObject(out.openGraph)) {
+        const og = out.openGraph as any;
+        og.title ||= title;
+        og.description ||= description;
+        og.url ||= canonical;
+        og.siteName ||= 'Anton Merkurov';
+        og.locale ||= 'en_US';
+        og.type ||= 'website';
+        og.images ||= [{ url: imageUrl, width: 1200, height: 630, alt: title }];
+      }
+
+      if (isPlainObject(out.twitter)) {
+        const twitter = out.twitter as any;
+        twitter.card ||= 'summary_large_image';
+        twitter.title ||= title;
+        twitter.description ||= description;
+        twitter.images ||= [imageUrl];
+        twitter.site ||= '@merkurov';
+        twitter.creator ||= '@merkurov';
+      }
+    }
+
     // 9. alternates
     if (isPlainObject(input.alternates)) {
       const alt: any = {};

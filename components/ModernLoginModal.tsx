@@ -8,6 +8,7 @@ import injectedModule from '@web3-onboard/injected-wallets';
 import walletConnectModule from '@web3-onboard/walletconnect';
 import { ethers } from 'ethers';
 import { createClient as createBrowserClient } from '@/lib/supabase-browser';
+import { safeLoginReturnPath } from '@/lib/auth/returnPath';
 
 const supabase = createBrowserClient();
 
@@ -182,13 +183,28 @@ export default function ModernLoginModal({
     if (typeof onClose === 'function') onClose();
     setLoading(true);
     try {
-      // Ensure we redirect back to the current page after OAuth completes.
-      // Use canonical origin as redirectTo to avoid OAuth provider issues;
-      // save the full desired path into localStorage so we can navigate after sign-in.
-      const desiredRedirect = typeof window !== 'undefined' ? window.location.href : undefined;
-      const canonical = process.env.NEXT_PUBLIC_SITE_URL || (typeof window !== 'undefined' ? window.location.origin : undefined);
-      try { if (typeof window !== 'undefined' && desiredRedirect) try { localStorage.setItem('supabase_oauth_redirect', desiredRedirect); } catch (e) {} } catch (e) {}
-      const { error } = await supabase.auth.signInWithOAuth({ provider: "google", options: { redirectTo: canonical } } as any);
+      // OAuth must return through the normal login callback so the server can
+      // exchange the code and preserve the page that opened the modal.
+      const currentPath =
+        typeof window !== 'undefined'
+          ? `${window.location.pathname}${window.location.search}${window.location.hash}`
+          : '/';
+      const returnPath = safeLoginReturnPath(currentPath) ?? '/';
+      const callbackUrl =
+        typeof window !== 'undefined'
+          ? `${window.location.origin}/login?next=${encodeURIComponent(returnPath)}`
+          : undefined;
+      try {
+        if (typeof window !== 'undefined') {
+          localStorage.setItem('login_redirect_path', returnPath);
+        }
+      } catch {
+        // The callback URL still carries the return path when storage is blocked.
+      }
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: { redirectTo: callbackUrl },
+      } as any);
       if (error) setWeb3Error(error.message);
     } catch (e: any) {
       setWeb3Error(e.message || String(e));
