@@ -245,6 +245,9 @@ export async function POST(req: Request) {
             ? result.facebook?.url ?? facebookState.externalUri ?? null
             : null,
         error: facebookState?.lastError ?? null,
+        // Admin retry UI reads lastError/skipReason (distribution state shape).
+        lastError: facebookState?.lastError ?? null,
+        skipReason: facebookState?.skipReason ?? null,
         attempts: facebookState?.attempts ?? 0,
         uncertain: facebookState?.uncertain ?? false,
       },
