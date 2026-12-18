@@ -1,6 +1,6 @@
 import { Cormorant_Garamond, JetBrains_Mono, Manrope } from 'next/font/google';
 import BarClient from './BarClient';
-import { sanitizeMetadata } from '@/lib/metadataSanitize';
+import { TALKS_METADATA } from '@/lib/bar/metadata';
 import styles from './bar.module.css';
 
 const cormorant = Cormorant_Garamond({
@@ -25,12 +25,7 @@ const jetbrainsMono = JetBrains_Mono({
   display: 'swap',
 });
 
-export const metadata = sanitizeMetadata({
-  alternates: { canonical: 'https://www.merkurov.love/talks' },
-  robots: { index: false, follow: false },
-  title: "Pierrot's | Talks",
-  description: 'Ночной бар на пятнадцать мест. Вход только для зарегистрированных.',
-});
+export const metadata = TALKS_METADATA;
 
 export default function TalksPage() {
   return (

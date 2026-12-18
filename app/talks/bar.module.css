@@ -93,6 +93,37 @@
   letter-spacing: -0.08em;
 }
 
+.fullscreenButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid var(--bar-line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--bar-muted);
+  cursor: pointer;
+  transition: color 0.2s ease, border-color 0.2s ease, background 0.2s ease;
+}
+
+.fullscreenButton:hover,
+.fullscreenButton:focus-visible,
+.fullscreenButtonActive {
+  border-color: var(--bar-amber);
+  color: var(--bar-amber);
+}
+
+.fullscreenButtonActive {
+  background: rgba(217, 165, 91, 0.12);
+}
+
+.fullscreenButton:focus-visible {
+  outline: 1px solid var(--bar-amber);
+  outline-offset: 2px;
+}
+
 .musicError {
   margin: 8px 0 0;
   color: var(--bar-muted);

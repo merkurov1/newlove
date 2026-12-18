@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
+import { Maximize2, Minimize2 } from 'lucide-react';
 import {
   BAR_DATE_LOCALES,
   BAR_LANGUAGES,
@@ -534,6 +535,7 @@ export default function BarClient() {
   const [banReason, setBanReason] = useState('');
   const [musicPlaying, setMusicPlaying] = useState(false);
   const [musicError, setMusicError] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
 
   const inFlightRef = useRef(false);
   const stateFailureStreakRef = useRef(0);
@@ -571,6 +573,26 @@ export default function BarClient() {
       if (isBarLanguage(stored)) setLanguage(stored);
     } catch {
       /* private mode / storage unavailable */
+    }
+  }, []);
+
+  useEffect(() => {
+    const syncFullscreen = () => setIsFullscreen(Boolean(document.fullscreenElement));
+
+    syncFullscreen();
+    document.addEventListener('fullscreenchange', syncFullscreen);
+    return () => document.removeEventListener('fullscreenchange', syncFullscreen);
+  }, []);
+
+  const toggleFullscreen = useCallback(async () => {
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+      } else if (document.documentElement.requestFullscreen) {
+        await document.documentElement.requestFullscreen();
+      }
+    } catch {
+      // Fullscreen can be denied by the browser or the embedding app.
     }
   }, []);
 
@@ -1097,6 +1119,20 @@ export default function BarClient() {
           >
             <span className={styles.musicSignal} aria-hidden="true">{musicPlaying ? ')))' : '···'}</span>
             {musicPlaying ? t('musicOff') : t('musicOn')}
+          </button>
+          <button
+            type="button"
+            className={`${styles.fullscreenButton} ${isFullscreen ? styles.fullscreenButtonActive : ''}`}
+            aria-label={isFullscreen ? t('fullscreenOff') : t('fullscreenOn')}
+            aria-pressed={isFullscreen}
+            title={isFullscreen ? t('fullscreenOff') : t('fullscreenOn')}
+            onClick={() => void toggleFullscreen()}
+          >
+            {isFullscreen ? (
+              <Minimize2 size={16} strokeWidth={1.8} aria-hidden="true" />
+            ) : (
+              <Maximize2 size={16} strokeWidth={1.8} aria-hidden="true" />
+            )}
           </button>
           <div className={styles.languageSwitcher} role="group" aria-label={t('languageLabel')}>
             {BAR_LANGUAGES.map((lang) => (

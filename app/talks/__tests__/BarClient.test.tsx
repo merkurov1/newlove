@@ -255,6 +255,60 @@ describe('BarClient', () => {
     });
   });
 
+  it('toggles fullscreen from the local bar header', async () => {
+    installFetch({});
+    let fullscreenElement: Element | null = null;
+    const requestFullscreen = jest.fn(async () => {
+      fullscreenElement = document.documentElement;
+      document.dispatchEvent(new Event('fullscreenchange'));
+    });
+    const exitFullscreen = jest.fn(async () => {
+      fullscreenElement = null;
+      document.dispatchEvent(new Event('fullscreenchange'));
+    });
+    Object.defineProperty(document, 'fullscreenElement', {
+      configurable: true,
+      get: () => fullscreenElement,
+    });
+    Object.defineProperty(document.documentElement, 'requestFullscreen', {
+      configurable: true,
+      value: requestFullscreen,
+    });
+    Object.defineProperty(document, 'exitFullscreen', {
+      configurable: true,
+      value: exitFullscreen,
+    });
+
+    try {
+      render(<BarClient />);
+
+      await waitFor(() => {
+        expect(screen.getByRole('button', { name: 'Во весь экран' })).toBeInTheDocument();
+      });
+
+      fireEvent.click(screen.getByRole('button', { name: 'Во весь экран' }));
+      await waitFor(() => expect(requestFullscreen).toHaveBeenCalledTimes(1));
+      await waitFor(() => {
+        expect(
+          screen.getByRole('button', { name: 'Выйти из полноэкранного режима' })
+        ).toHaveAttribute('aria-pressed', 'true');
+      });
+
+      fireEvent.click(screen.getByRole('button', { name: 'Выйти из полноэкранного режима' }));
+      await waitFor(() => expect(exitFullscreen).toHaveBeenCalledTimes(1));
+      await waitFor(() => {
+        expect(screen.getByRole('button', { name: 'Во весь экран' })).toHaveAttribute(
+          'aria-pressed',
+          'false'
+        );
+      });
+    } finally {
+      Reflect.deleteProperty(document, 'fullscreenElement');
+      Reflect.deleteProperty(document.documentElement, 'requestFullscreen');
+      Reflect.deleteProperty(document, 'exitFullscreen');
+    }
+  });
+
   it('hides expired replicas while keeping fresh ones in the room', async () => {
     const now = Date.now();
     installFetch({
