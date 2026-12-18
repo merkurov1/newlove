@@ -56,6 +56,7 @@ export type CrosspostChannelState = {
   chatId: string | null;
   attempts: number;
   lastError: string | null;
+  skipReason?: string | null;
   uncertain: boolean;
   contentHash: string | null;
   startedAt: string | null;

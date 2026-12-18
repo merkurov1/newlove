@@ -3,6 +3,7 @@ import { revalidatePath, revalidateTag, unstable_cache } from 'next/cache';
 import { createClient } from '@supabase/supabase-js';
 import { resolveSupabaseRequestTimeoutMs } from '@/lib/supabase/timeout';
 import { normalizeFlowItem, type FlowItemInput } from './content';
+import type { FlowCategorySlug } from './categories';
 
 export const FLOW_ITEMS_CACHE_TAG = 'flow-items';
 
@@ -180,12 +181,17 @@ export function normalizeFlowListItem(
 export async function loadFlowItemsPage(
   limit: number,
   offset: number,
+  category: FlowCategorySlug | null = null,
 ): Promise<CachedFlowItemsResult> {
   const result = await getCachedFlowItems(limit, offset);
 
   return {
     ...result,
-    items: result.items.map(normalizeFlowListItem),
+    items: result.items.map(normalizeFlowListItem).filter((item) => {
+      if (!category) return true;
+      const metadata = item.metadata as { category?: unknown } | null | undefined;
+      return metadata?.category === category;
+    }),
   };
 }
 

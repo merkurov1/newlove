@@ -1635,6 +1635,7 @@ export async function formatTelegramMessage(
     visibility: null,
     rawType: 'note',
     contentType: 'note',
+    category: null,
     title: title ?? '',
     titleSource: 'manual',
     description: '',

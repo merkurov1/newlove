@@ -20,6 +20,7 @@ export type FlowDistributionState = {
   externalId?: string | null;
   externalUri?: string | null;
   lastError?: string | null;
+  skipReason?: string | null;
   attempts?: number;
   uncertain?: boolean;
   phase?: string | null;

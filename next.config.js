@@ -119,6 +119,10 @@ const nextConfig = {
 
   // Автоматический Tree-Shaking для утилит и иконок
   experimental: {
+    // Jest (via next/jest) consumes the resolved TypeScript config through
+    // Next's compiler API. The CLI path emits non-JSON output in this
+    // workspace with TypeScript 5.9 and prevents Jest from starting.
+    useTypeScriptCli: false,
     optimizePackageImports: ['lucide-react', 'date-fns', '@tiptap/react'],
     // Preserve the previous opt-in behaviour (disabled unless explicitly set).
     ...(process.env.ENABLE_OPTIMIZE_CSS === '1' ? { optimizeCss: true } : {}),
