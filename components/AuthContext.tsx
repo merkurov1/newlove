@@ -280,11 +280,23 @@ export function AuthProvider(props: React.PropsWithChildren) {
 
   const signInWithGoogle = React.useCallback(async (): Promise<void> => {
     try {
-      const requestedPath =
-        typeof window !== 'undefined'
-          ? localStorage.getItem('login_redirect_path') ||
-            `${window.location.pathname}${window.location.search}`
-          : '/art-engine';
+      let requestedPath: string | null = null;
+      if (typeof window !== 'undefined') {
+        const current = new URL(window.location.href);
+        // The login page's explicit `next` survives private browsing and
+        // external OAuth redirects; storage is only a convenience fallback.
+        requestedPath = current.searchParams.get('next');
+        if (!requestedPath) {
+          try {
+            requestedPath = window.localStorage.getItem('login_redirect_path');
+          } catch {
+            // Safari private browsing can deny storage access.
+          }
+        }
+        if (!requestedPath && current.pathname !== '/login') {
+          requestedPath = `${current.pathname}${current.search}`;
+        }
+      }
 
       const safePath = safeLoginReturnPath(requestedPath) ?? '/art-engine';
 

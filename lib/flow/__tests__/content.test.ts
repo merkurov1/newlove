@@ -26,6 +26,39 @@ function item(overrides: Record<string, unknown> = {}) {
 }
 
 describe('Content Resolver — mixed content', () => {
+  it('normalizes the published Fanny link publication without a body or attached media', () => {
+    const content = normalizeFlowItem(
+      item({
+        id: '9e08c9d7-6423-4224-9357-a51c523c513c',
+        slug: 'fanny-hit-the-mark-anton-merkurov-2026-2yyzw',
+        title: 'Fanny Hit the Mark — Anton Merkurov, 2026',
+        type: 'link',
+        body_md: null,
+        metadata: {
+          link_preview: {
+            url: 'https://fanny-hit-the-mark.vercel.app/en',
+            title: 'Fanny Hit the Mark — Anton Merkurov, 2026',
+            description: 'A digital artwork exploring historical memory.',
+            image: 'https://fanny-hit-the-mark.vercel.app/artwork.png',
+            image_width: 1200,
+            image_height: 1312,
+            site_name: 'fanny-hit-the-mark.vercel.app',
+          },
+        },
+      })
+    );
+
+    expect(content.contentType).toBe('link');
+    expect(content.body).toBe('');
+    expect(content.links[0].image).toContain('/artwork.png');
+    expect(resolveFlowMetadataFromContent(content)).toMatchObject({
+      canonicalUrl: `${FLOW_SITE_URL}/flow/fanny-hit-the-mark-anton-merkurov-2026-2yyzw`,
+      previewImage: 'https://fanny-hit-the-mark.vercel.app/artwork.png',
+      imageWidth: 1200,
+      imageHeight: 1312,
+    });
+  });
+
   it('keeps text, images with captions, video and several links together', () => {
     const content = normalizeFlowItem(
       item({

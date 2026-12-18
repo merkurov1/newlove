@@ -59,6 +59,7 @@ describe('Flow link cards', () => {
       'target',
       '_blank'
     );
+    expect(screen.getByText('Example ↗').closest('a')).not.toHaveAttribute('onClick');
   });
 
   it('renders Telegram links as their own card that opens Telegram', () => {

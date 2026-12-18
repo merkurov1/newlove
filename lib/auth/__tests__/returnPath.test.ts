@@ -66,4 +66,16 @@ describe('login return path', () => {
   it('falls back safely when nothing valid is available', () => {
     expect(resolveLoginReturnPath({})).toBe('/art-engine');
   });
+
+  it('preserves the Pierrot Bar route through an explicit OAuth callback next value', () => {
+    expect(
+      resolveLoginReturnPath({ requested: '/talks', fallback: '/art-engine' })
+    ).toBe('/talks');
+  });
+
+  it('does not replace a safe requested route with a stale stored route', () => {
+    expect(
+      resolveLoginReturnPath({ requested: '/talks', stored: '/art-engine' })
+    ).toBe('/talks');
+  });
 });

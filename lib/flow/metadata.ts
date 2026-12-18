@@ -87,9 +87,9 @@ function selectImage(content: FlowContent): SelectedImage | null {
     return {
       url: linkImage,
       alt: matchingLink?.title ?? content.title,
-      width: null,
-      height: null,
-      mime: null,
+      width: matchingLink?.imageWidth ?? null,
+      height: matchingLink?.imageHeight ?? null,
+      mime: matchingLink?.imageMime ?? null,
     };
   }
 

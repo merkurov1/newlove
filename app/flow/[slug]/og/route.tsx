@@ -37,7 +37,12 @@ async function getItem(slug: string): Promise<FlowRow | null> {
     },
   });
 
-  const decoded = decodeURIComponent(slug);
+  let decoded = slug;
+  try {
+    decoded = decodeURIComponent(slug);
+  } catch {
+    // A literal percent in a legacy slug is still a valid lookup candidate.
+  }
 
   const { data } = await supabase
     .from('items')

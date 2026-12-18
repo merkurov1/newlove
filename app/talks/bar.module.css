@@ -36,7 +36,7 @@
 
 .monoLabel {
   font-family: var(--bar-font-mono, 'JetBrains Mono', ui-monospace, monospace);
-  font-size: 11px;
+  font-size: clamp(12px, 1.7vw, 14px);
   letter-spacing: 0.14em;
   text-transform: uppercase;
   color: var(--bar-muted);
@@ -117,11 +117,47 @@
   background: rgba(8, 7, 5, 0.54);
   color: var(--bar-muted);
   font-family: var(--bar-font-mono, 'JetBrains Mono', ui-monospace, monospace);
-  font-size: 10px;
+  font-size: clamp(11px, 1.55vw, 13px);
   letter-spacing: 0.06em;
   line-height: 1.5;
   text-transform: uppercase;
   box-shadow: inset 0 0 18px rgba(217, 165, 91, 0.025);
+}
+
+.nightCity {
+  display: inline-flex;
+  gap: 0.35em;
+  margin-right: 0.55em;
+  color: var(--bar-amber);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.worldTimes {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 5px 12px;
+  width: 100%;
+  padding-top: 4px;
+  color: var(--bar-muted);
+  letter-spacing: 0.025em;
+  text-transform: none;
+}
+
+.worldTime,
+.worldTimeActive {
+  white-space: nowrap;
+}
+
+.worldTime strong {
+  color: var(--bar-cream);
+  font-weight: 500;
+}
+
+.worldTimeActive {
+  color: var(--bar-amber);
+  font-weight: 600;
 }
 
 .terminalPrompt,
@@ -171,10 +207,12 @@
   background: transparent;
   border: none;
   border-radius: 999px;
-  padding: 4px 8px;
+  min-width: 44px;
+  min-height: 36px;
+  padding: 7px 10px;
   color: var(--bar-muted);
   font-family: var(--bar-font-mono, 'JetBrains Mono', ui-monospace, monospace);
-  font-size: 10px;
+  font-size: 12px;
   letter-spacing: 0.08em;
   cursor: pointer;
   transition:
@@ -219,7 +257,8 @@
 
 .muted {
   color: var(--bar-muted);
-  line-height: 1.55;
+  font-size: clamp(15px, 2vw, 17px);
+  line-height: 1.6;
   margin: 6px 0;
   text-align: center;
   max-width: 560px;
@@ -554,7 +593,7 @@
 
 .seatNumber {
   font-family: var(--bar-font-mono, 'JetBrains Mono', ui-monospace, monospace);
-  font-size: 10px;
+  font-size: 12px;
   color: var(--bar-muted);
 }
 
@@ -571,7 +610,8 @@
   font-size: 15px;
   font-weight: 600;
   border-radius: 999px;
-  padding: 11px 22px;
+  min-height: 44px;
+  padding: 12px 24px;
   cursor: pointer;
   text-decoration: none;
   display: inline-flex;
@@ -1092,7 +1132,7 @@
 
 .feedMeta {
   font-family: var(--bar-font-mono, 'JetBrains Mono', ui-monospace, monospace);
-  font-size: 10px;
+  font-size: 12px;
   letter-spacing: 0.12em;
   text-transform: uppercase;
   color: var(--bar-muted);
@@ -1178,7 +1218,13 @@
   .nightTerminal {
     justify-content: flex-start;
     gap: 4px 8px;
-    font-size: 9px;
+    font-size: 11px;
+    line-height: 1.6;
+  }
+
+  .worldTimes {
+    justify-content: flex-start;
+    gap: 4px 10px;
   }
 
   .terminalDivider:last-of-type,
@@ -1252,7 +1298,7 @@
   }
 
   .seatNumber {
-    font-size: 9px;
+    font-size: 11px;
   }
 }
 

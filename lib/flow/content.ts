@@ -105,6 +105,9 @@ export type FlowLink = {
   title: string | null;
   description: string | null;
   image: string | null;
+  imageWidth?: number | null;
+  imageHeight?: number | null;
+  imageMime?: string | null;
   siteName: string | null;
   domain: string | null;
   favicon?: string | null;
@@ -510,6 +513,9 @@ type PreviewCandidate = {
   title: string | null;
   description: string | null;
   image: string | null;
+  imageWidth: number | null;
+  imageHeight: number | null;
+  imageMime: string | null;
   siteName: string | null;
   domain: string | null;
   favicon?: string | null;
@@ -595,6 +601,9 @@ function getLinkPreviews(metadata: UnknownRecord): PreviewCandidate[] {
       title,
       description,
       image,
+      imageWidth: readNumber(record.image_width ?? record.imageWidth),
+      imageHeight: readNumber(record.image_height ?? record.imageHeight),
+      imageMime: readString(record.image_mime ?? record.imageMime ?? record.mime),
       siteName:
         meaningfulText(record.site_name ?? record.siteName, 160) ??
         (provider === 'imdb' ? 'IMDb' : domain),
@@ -620,6 +629,9 @@ function getLinkPreviews(metadata: UnknownRecord): PreviewCandidate[] {
           title: null,
           description: null,
           image: null,
+          imageWidth: null,
+          imageHeight: null,
+          imageMime: null,
           siteName: domainFor(url),
           domain: domainFor(url),
         });
@@ -1100,6 +1112,9 @@ export function normalizeFlowItem(
     ...preview,
     favicon: preview.favicon ?? null,
     inBody: false,
+    imageWidth: preview.imageWidth,
+    imageHeight: preview.imageHeight,
+    imageMime: preview.imageMime,
   }));
 
   if (sourceUrl && !isYouTubeUrl(sourceUrl)) {
@@ -1119,6 +1134,9 @@ export function normalizeFlowItem(
         title,
         description: descriptionCandidate,
         image,
+        imageWidth: null,
+        imageHeight: null,
+        imageMime: null,
         siteName:
           meaningfulText(metadata.site_name, 160) ??
           (provider === 'imdb' ? 'IMDb' : domain),

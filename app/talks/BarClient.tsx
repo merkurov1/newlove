@@ -240,21 +240,16 @@ function isNight(date: Date, zone: string): boolean {
   return hour >= 18 || hour < 6;
 }
 
-function nextNightInMinutes(date: Date, zone: string): number {
-  const currentlyNight = isNight(date, zone);
-  let leftNight = !currentlyNight;
+function minutesUntilNight(date: Date, zone: string): number | null {
+  if (isNight(date, zone)) return null;
 
-  for (let minutes = 15; minutes <= 48 * 60; minutes += 15) {
-    const candidate = new Date(date.getTime() + minutes * 60_000);
-    const night = isNight(candidate, zone);
-    if (currentlyNight && !leftNight) {
-      if (!night) leftNight = true;
-      continue;
-    }
-    if (night) return minutes;
+  // Sample real elapsed minutes, not wall-clock hours. Intl therefore handles
+  // a skipped/repeated hour at a DST boundary correctly.
+  for (let minutes = 1; minutes <= 48 * 60; minutes += 1) {
+    if (isNight(new Date(date.getTime() + minutes * 60_000), zone)) return minutes;
   }
 
-  return 48 * 60;
+  return null;
 }
 
 function formatNightTime(date: Date, zone: string, language: BarLanguage): string {
@@ -268,15 +263,22 @@ function formatNightTime(date: Date, zone: string, language: BarLanguage): strin
 
 function NightTerminalLine({ now, language }: { now: number; language: BarLanguage }) {
   const date = new Date(now);
-  const current = NIGHT_STOPS.find((stop) => isNight(date, stop.zone)) ?? NIGHT_STOPS[0];
-  const next = NIGHT_STOPS.filter((stop) => stop.city !== current.city)
-    .map((stop) => ({ stop, minutes: nextNightInMinutes(date, stop.zone) }))
+  const locations = NIGHT_STOPS.map((stop) => ({
+    ...stop,
+    night: isNight(date, stop.zone),
+    time: formatNightTime(date, stop.zone, language),
+    untilNight: minutesUntilNight(date, stop.zone),
+  }));
+  const active = locations.filter((location) => location.night);
+  const next = locations
+    .filter((location) => location.untilNight !== null)
+    .map((location) => ({ stop: location, minutes: location.untilNight as number }))
     .sort((left, right) => left.minutes - right.minutes)[0];
 
   return (
     <div
       className={styles.nightTerminal}
-      aria-label={`${translateBar(language, 'nightNow')}: ${current.city}`}
+      aria-label={`${translateBar(language, 'nightNow')}: ${active.map((location) => location.city).join(', ')}`}
     >
       <span className={styles.terminalPrompt}>night@pierrot:~$</span>
       <span className={styles.terminalCommand}>whereis-night</span>
@@ -284,15 +286,25 @@ function NightTerminalLine({ now, language }: { now: number; language: BarLangua
         ·
       </span>
       <span className={styles.terminalStatus}>
-        {translateBar(language, 'nightNow')} <strong>{current.city}</strong>{' '}
-        {formatNightTime(date, current.zone, language)}
+        {translateBar(language, 'nightNow')} {active.length > 0 ? active.map((location) => (
+          <strong key={location.city} className={styles.nightCity}>
+            {location.city} {location.time}
+          </strong>
+        )) : <strong>{translateBar(language, 'nightNone')}</strong>}
       </span>
       <span className={styles.terminalDivider} aria-hidden="true">
         →
       </span>
       <span className={styles.terminalStatus}>
-        {translateBar(language, 'nightNext')} <strong>{next.stop.city}</strong>{' '}
-        <span className={styles.terminalEta}>+{Math.max(1, Math.round(next.minutes / 60))}h</span>
+        {translateBar(language, 'nightNext')} <strong>{next?.stop.city ?? '—'}</strong>{' '}
+        {next && <span className={styles.terminalEta}>+{Math.max(1, Math.round(next.minutes / 60))}h</span>}
+      </span>
+      <span className={styles.worldTimes} aria-label="World local times">
+        {locations.map((location) => (
+          <span key={location.city} className={location.night ? styles.worldTimeActive : styles.worldTime}>
+            <span>{location.city}</span> <strong>{location.time}</strong>
+          </span>
+        ))}
       </span>
       <span className={styles.terminalCursor} aria-hidden="true">
         _
@@ -504,6 +516,7 @@ export default function BarClient() {
   const [state, setState] = useState<BarState | null>(null);
   const [failures, setFailures] = useState(0);
   const [now, setNow] = useState(() => Date.now());
+  const [clockNow, setClockNow] = useState(() => Date.now());
   const [selectedSeat, setSelectedSeat] = useState<number | null>(null);
   const [cardSeat, setCardSeat] = useState<Seat | null>(null);
   const [reportReason, setReportReason] = useState('');
@@ -537,6 +550,20 @@ export default function BarClient() {
     (key: BarCopyKey, vars?: Record<string, string | number>) => translateBar(language, key, vars),
     [language]
   );
+
+  useEffect(() => {
+    const updateClock = () => setClockNow(Date.now());
+    updateClock();
+    const id = window.setInterval(updateClock, 60_000);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') updateClock();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, []);
 
   useEffect(() => {
     try {
@@ -1102,7 +1129,7 @@ export default function BarClient() {
       />
       {musicError && <p className={styles.musicError}>{t('musicError')}</p>}
 
-      <NightTerminalLine now={now} language={language} />
+      <NightTerminalLine now={clockNow} language={language} />
 
       <h1 className={styles.title}>{t('title')}</h1>
 
@@ -1791,7 +1818,7 @@ function PieroFigure({
     <figure className={styles.piero}>
       <div className={`${styles.pieroPhotoWrap} ${awake ? '' : styles.pieroAsleep}`}>
         <Image
-          src="/pierrot/pierrot-avatar-512.jpg"
+          src="https://txvkqcitalfbjytmnawq.supabase.co/storage/v1/object/public/artifacts/IMG_2119.png"
           alt={alt}
           width={512}
           height={512}
