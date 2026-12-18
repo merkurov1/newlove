@@ -28,7 +28,7 @@ const jetbrainsMono = JetBrains_Mono({
 export const metadata = sanitizeMetadata({
   alternates: { canonical: 'https://www.merkurov.love/talks' },
   robots: { index: false, follow: false },
-  title: 'Бар «У Пьеро» | Talks',
+  title: "Pierrot's | Talks",
   description: 'Ночной бар на пятнадцать мест. Вход только для зарегистрированных.',
 });
 

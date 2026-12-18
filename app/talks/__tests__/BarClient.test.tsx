@@ -191,7 +191,7 @@ describe('BarClient', () => {
     expect(screen.queryByText('Анна')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'EN' }));
-    expect(screen.getByRole('heading', { name: "At Pierrot's" })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: "Pierrot's" })).toBeInTheDocument();
     expect(screen.getByText('In the bar 1 / 15')).toBeInTheDocument();
     expect(screen.getByText('Open · it is always night here')).toBeInTheDocument();
 

@@ -135,9 +135,18 @@ type Toast = { id: number; text: string };
 
 const MAX_MESSAGE_LENGTH = 240;
 const MESSAGE_LIFE_MS = 60_000;
-const POLL_MS = 2_000;
+const POLL_MS = 4_000;
 const HEARTBEAT_MS = 30_000;
 const PRESENCE_TIMEOUT_MS = 180_000;
+const TRUSTFM_AMBIENT_STREAM = 'https://radio1.trustfm.net/';
+
+const NIGHT_STOPS = [
+  { city: 'Reykjavík', zone: 'Atlantic/Reykjavik' },
+  { city: 'New York', zone: 'America/New_York' },
+  { city: 'Mexico City', zone: 'America/Mexico_City' },
+  { city: 'Tokyo', zone: 'Asia/Tokyo' },
+  { city: 'Sydney', zone: 'Australia/Sydney' },
+] as const;
 
 /* ---------------------------------------------------------------- helpers */
 
@@ -213,6 +222,83 @@ function formatDateTime(iso: string | null, language: BarLanguage): string {
     hour: '2-digit',
     minute: '2-digit',
   });
+}
+
+function localHour(date: Date, zone: string): number {
+  const hour = new Intl.DateTimeFormat('en-GB', {
+    timeZone: zone,
+    hour: '2-digit',
+    hourCycle: 'h23',
+  })
+    .formatToParts(date)
+    .find((part) => part.type === 'hour')?.value;
+  return hour ? Number(hour) : 0;
+}
+
+function isNight(date: Date, zone: string): boolean {
+  const hour = localHour(date, zone);
+  return hour >= 18 || hour < 6;
+}
+
+function nextNightInMinutes(date: Date, zone: string): number {
+  const currentlyNight = isNight(date, zone);
+  let leftNight = !currentlyNight;
+
+  for (let minutes = 15; minutes <= 48 * 60; minutes += 15) {
+    const candidate = new Date(date.getTime() + minutes * 60_000);
+    const night = isNight(candidate, zone);
+    if (currentlyNight && !leftNight) {
+      if (!night) leftNight = true;
+      continue;
+    }
+    if (night) return minutes;
+  }
+
+  return 48 * 60;
+}
+
+function formatNightTime(date: Date, zone: string, language: BarLanguage): string {
+  return new Intl.DateTimeFormat(BAR_DATE_LOCALES[language], {
+    timeZone: zone,
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).format(date);
+}
+
+function NightTerminalLine({ now, language }: { now: number; language: BarLanguage }) {
+  const date = new Date(now);
+  const current = NIGHT_STOPS.find((stop) => isNight(date, stop.zone)) ?? NIGHT_STOPS[0];
+  const next = NIGHT_STOPS.filter((stop) => stop.city !== current.city)
+    .map((stop) => ({ stop, minutes: nextNightInMinutes(date, stop.zone) }))
+    .sort((left, right) => left.minutes - right.minutes)[0];
+
+  return (
+    <div
+      className={styles.nightTerminal}
+      aria-label={`${translateBar(language, 'nightNow')}: ${current.city}`}
+    >
+      <span className={styles.terminalPrompt}>night@pierrot:~$</span>
+      <span className={styles.terminalCommand}>whereis-night</span>
+      <span className={styles.terminalDivider} aria-hidden="true">
+        ·
+      </span>
+      <span className={styles.terminalStatus}>
+        {translateBar(language, 'nightNow')} <strong>{current.city}</strong>{' '}
+        {formatNightTime(date, current.zone, language)}
+      </span>
+      <span className={styles.terminalDivider} aria-hidden="true">
+        →
+      </span>
+      <span className={styles.terminalStatus}>
+        {translateBar(language, 'nightNext')} <strong>{next.stop.city}</strong>{' '}
+        <span className={styles.terminalEta}>+{Math.max(1, Math.round(next.minutes / 60))}h</span>
+      </span>
+      <span className={styles.terminalCursor} aria-hidden="true">
+        _
+      </span>
+    </div>
+  );
 }
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -433,8 +519,14 @@ export default function BarClient() {
   const [adminError, setAdminError] = useState<string | null>(null);
   const [banTerm, setBanTerm] = useState<'forever' | 'day' | 'week'>('forever');
   const [banReason, setBanReason] = useState('');
+  const [musicPlaying, setMusicPlaying] = useState(false);
+  const [musicError, setMusicError] = useState(false);
 
   const inFlightRef = useRef(false);
+  const stateFailureStreakRef = useRef(0);
+  const nextStateAttemptAtRef = useRef(0);
+  const adminInFlightRef = useRef(false);
+  const musicRef = useRef<HTMLAudioElement | null>(null);
   const seenPokesRef = useRef<Set<string> | null>(null);
   const prevSeatRef = useRef<number | null>(null);
   const intentionalLeaveRef = useRef(false);
@@ -464,6 +556,33 @@ export default function BarClient() {
     }
   }, []);
 
+  const toggleMusic = useCallback(async () => {
+    const audio = musicRef.current;
+    if (!audio) return;
+
+    if (musicPlaying) {
+      audio.pause();
+      setMusicPlaying(false);
+      return;
+    }
+
+    setMusicError(false);
+    try {
+      await audio.play();
+      setMusicPlaying(true);
+    } catch {
+      setMusicError(true);
+      setMusicPlaying(false);
+    }
+  }, [musicPlaying]);
+
+  useEffect(() => {
+    const audio = musicRef.current;
+    return () => {
+      audio?.pause();
+    };
+  }, []);
+
   const pushToast = useCallback((text: string) => {
     const id = ++toastSeqRef.current;
     setToasts((prev) => [...prev.slice(-3), { id, text }]);
@@ -472,7 +591,9 @@ export default function BarClient() {
     }, 6_000);
   }, []);
 
-  const fetchState = useCallback(async () => {
+  const fetchState = useCallback(async (force = false) => {
+    if (document.visibilityState === 'hidden' && !force) return;
+    if (!force && Date.now() < nextStateAttemptAtRef.current) return;
     if (inFlightRef.current) return;
     inFlightRef.current = true;
     try {
@@ -489,6 +610,8 @@ export default function BarClient() {
         piero: { ...raw.piero, limited: raw.piero.limited === true },
       };
       setFailures(0);
+      stateFailureStreakRef.current = 0;
+      nextStateAttemptAtRef.current = 0;
 
       // Poke-тосты: на первой загрузке старые не показываем.
       if (seenPokesRef.current === null) {
@@ -532,6 +655,12 @@ export default function BarClient() {
 
       setState(next);
     } catch {
+      stateFailureStreakRef.current += 1;
+      const backoff = Math.min(
+        POLL_MS * 2 ** Math.min(stateFailureStreakRef.current - 1, 3),
+        30_000
+      );
+      nextStateAttemptAtRef.current = Date.now() + backoff;
       setFailures((prev) => prev + 1);
     } finally {
       inFlightRef.current = false;
@@ -539,10 +668,10 @@ export default function BarClient() {
   }, [pushToast, t]);
 
   useEffect(() => {
-    void fetchState();
+    void fetchState(true);
     const id = window.setInterval(() => void fetchState(), POLL_MS);
     const onVisibility = () => {
-      if (document.visibilityState === 'visible') void fetchState();
+      if (document.visibilityState === 'visible') void fetchState(true);
     };
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
@@ -551,11 +680,33 @@ export default function BarClient() {
     };
   }, [fetchState]);
 
-  // Секундный тик для таяния реплик и подсветки poke.
+  // Секундный тик нужен только пока на экране есть затухающая реплика, poke
+  // или открытая админка с относительным временем presence.
   useEffect(() => {
+    const hasExpiringMessage = state?.messages.some((message) => {
+      const createdAt = Date.parse(message.createdAt);
+      return Number.isFinite(createdAt) && Date.now() - createdAt < MESSAGE_LIFE_MS;
+    });
+    const hasVisibleTimer = hasExpiringMessage || pokedAt !== null || adminOpen;
+    if (document.visibilityState === 'hidden' || !hasVisibleTimer) return;
+
     const id = window.setInterval(() => setNow(Date.now()), 1_000);
-    return () => window.clearInterval(id);
-  }, []);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') setNow(Date.now());
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [adminOpen, pokedAt, state?.messages]);
+
+  useEffect(() => {
+    if (pokedAt === null) return;
+    const remaining = Math.max(0, 5_000 - (Date.now() - pokedAt));
+    const id = window.setTimeout(() => setPokedAt(null), remaining);
+    return () => window.clearTimeout(id);
+  }, [pokedAt]);
 
   const me = state?.me ?? null;
   const seated = me?.seatId != null;
@@ -589,22 +740,43 @@ export default function BarClient() {
     };
   }, [seated, fetchState]);
 
-  const fetchAdmin = useCallback(async () => {
+  const fetchAdmin = useCallback(async (force = false) => {
+    if (document.visibilityState === 'hidden' && !force) return;
+    if (adminInFlightRef.current) return;
+    adminInFlightRef.current = true;
     try {
       const data = await api<unknown>('/api/talks/admin');
       setAdminData(parseAdmin(data));
       setAdminError(null);
     } catch (err) {
       setAdminError(describeError(language, err, 'adminLoadFailed'));
+    } finally {
+      adminInFlightRef.current = false;
     }
   }, [language]);
 
   useEffect(() => {
     if (!adminOpen || !me?.isAdmin) return;
-    void fetchAdmin();
+    void fetchAdmin(true);
     const id = window.setInterval(() => void fetchAdmin(), 10_000);
-    return () => window.clearInterval(id);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') void fetchAdmin(true);
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
   }, [adminOpen, me?.isAdmin, fetchAdmin]);
+
+  useEffect(() => {
+    if (!adminOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setAdminOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [adminOpen]);
 
   /* -------------------------------------------------------------- actions */
 
@@ -749,7 +921,7 @@ export default function BarClient() {
               : t('toastReportClosed')
       );
       if (action === 'ban') setBanReason('');
-      await Promise.all([fetchAdmin(), fetchState()]);
+      await Promise.all([fetchAdmin(true), fetchState(true)]);
     } catch (err) {
       pushToast(describeError(language, err, 'toastActionFailed'));
     } finally {
@@ -872,7 +1044,7 @@ export default function BarClient() {
   const resolvedReports = adminData ? adminData.reports.filter((report) => report.resolvedAt) : [];
 
   return (
-    <div className={styles.bar} lang={language}>
+    <div className={styles.bar} lang={language} data-bar-shell="true">
       {offline && (
         <div className={styles.offlineBanner} role="alert">
           <span>
@@ -889,6 +1061,16 @@ export default function BarClient() {
         <span className={styles.monoLabel}>{t('headerOpen')}</span>
         <div className={styles.headerRight}>
           <span className={styles.monoLabel}>{t('occupiedCount', { occupied })}</span>
+          <button
+            type="button"
+            className={`${styles.musicButton} ${musicPlaying ? styles.musicButtonActive : ''}`}
+            aria-pressed={musicPlaying}
+            onClick={() => void toggleMusic()}
+            title={musicPlaying ? t('musicOff') : t('musicOn')}
+          >
+            <span className={styles.musicSignal} aria-hidden="true">{musicPlaying ? ')))' : '···'}</span>
+            {musicPlaying ? t('musicOff') : t('musicOn')}
+          </button>
           <div className={styles.languageSwitcher} role="group" aria-label={t('languageLabel')}>
             {BAR_LANGUAGES.map((lang) => (
               <button
@@ -906,6 +1088,21 @@ export default function BarClient() {
           </div>
         </div>
       </header>
+
+      <audio
+        ref={musicRef}
+        src={TRUSTFM_AMBIENT_STREAM}
+        preload="none"
+        onEnded={() => setMusicPlaying(false)}
+        onError={() => {
+          setMusicError(true);
+          setMusicPlaying(false);
+        }}
+        aria-hidden="true"
+      />
+      {musicError && <p className={styles.musicError}>{t('musicError')}</p>}
+
+      <NightTerminalLine now={now} language={language} />
 
       <h1 className={styles.title}>{t('title')}</h1>
 
@@ -1108,341 +1305,393 @@ export default function BarClient() {
                 {adminOpen ? t('adminHide') : t('adminShow')}
               </button>
               {adminOpen && (
-                <div className={styles.adminPanel}>
-                  {adminError && <p className={styles.muted}>{adminError}</p>}
-                  {!adminData && !adminError && <p className={styles.muted}>{t('adminLoading')}</p>}
-
-                  {adminData?.ops && (
-                    <div className={styles.adminSection}>
-                      <span className={styles.monoLabel}>{t('adminStateTitle')}</span>
-                      <div className={styles.opsGrid}>
-                        <div className={styles.opsCard}>
-                          <span className={styles.opsLabel}>{t('adminHall')}</span>
-                          <span className={styles.opsValue}>
-                            {adminData.ops.occupancy.occupied} / {adminData.ops.occupancy.total}
-                          </span>
-                          <span className={styles.opsMeta}>
-                            {t('adminActiveSessions', {
-                              count: adminData.ops.sessions.active,
-                            })}
-                          </span>
-                        </div>
-                        <div className={styles.opsCard}>
-                          <span className={styles.opsLabel}>{t('adminPiero')}</span>
-                          <span className={styles.opsValue}>
-                            {pieroStateLabel(language, adminData.ops.piero.state)}
-                          </span>
-                          <span className={styles.opsMeta}>
-                            {t('adminUsage', {
-                              calls: adminData.ops.piero.callsThisHour,
-                              max: adminData.ops.piero.limits.maxCallsPerHour,
-                              spent: adminData.ops.piero.spentTodayUsd.toFixed(4),
-                              budget: adminData.ops.piero.limits.dailyBudgetUsd,
-                            })}
-                            {adminData.ops.piero.limitedReason
-                              ? t('adminLimitReason', {
-                                  reason: adminData.ops.piero.limitedReason,
-                                })
-                              : ''}
-                          </span>
-                          <span className={styles.opsMeta}>
-                            {adminData.ops.piero.modelConfigured
-                              ? t('adminModelConfigured', {
-                                  model: adminData.ops.piero.limits.model,
-                                })
-                              : t('adminModelMissing')}
-                          </span>
-                          {adminData.ops.piero.lastErrorAt ? (
-                            <span className={styles.opsError}>
-                              {t('adminErrorLine', {
-                                code: adminData.ops.piero.lastErrorCode ?? 'AI',
-                                time: formatDateTime(adminData.ops.piero.lastErrorAt, language),
-                              })}
-                            </span>
-                          ) : (
-                            <span className={styles.opsMeta}>{t('adminNoErrors')}</span>
-                          )}
-                        </div>
-                        <div className={styles.opsCard}>
-                          <span className={styles.opsLabel}>{t('adminModeration')}</span>
-                          <span className={styles.opsValue}>
-                            {t('adminReportsCount', {
-                              count: adminData.ops.moderation.unresolvedReports,
-                            })}
-                          </span>
-                          <span className={styles.opsMeta}>
-                            {t('adminActiveBans', {
-                              count: adminData.ops.moderation.activeBans,
-                            })}
-                          </span>
-                        </div>
-                      </div>
-
-                      {adminData.ops.recentActivity.messages.length > 0 && (
-                        <div className={styles.activityList}>
-                          <span className={styles.monoLabel}>{t('adminRecentActivity')}</span>
-                          {adminData.ops.recentActivity.messages.slice(0, 5).map((item) => (
-                            <div key={item.id} className={styles.activityRow}>
-                              <span className={styles.feedMeta}>
-                                {formatDateTime(item.createdAt, language)} ·{' '}
-                                {item.kind === 'piero'
-                                  ? t('pieroName')
-                                  : item.kind === 'system'
-                                    ? t('barName')
-                                    : (item.name ?? t('guest'))}
-                                {item.seatId !== null ? t('seatSuffix', { seat: item.seatId }) : ''}
-                              </span>
-                              {item.body && (
-                                <span className={styles.activityBody}>{item.body}</span>
-                              )}
-                            </div>
-                          ))}
-                        </div>
-                      )}
+                <div
+                  className={styles.adminModalBackdrop}
+                  role="presentation"
+                  onClick={() => setAdminOpen(false)}
+                >
+                  <div
+                    className={styles.adminModal}
+                    role="dialog"
+                    aria-modal="true"
+                    aria-labelledby="bar-admin-title"
+                    onClick={(event) => event.stopPropagation()}
+                  >
+                    <div className={styles.adminModalHeader}>
+                      <span id="bar-admin-title" className={styles.monoLabel}>
+                        {t('adminShow')}
+                      </span>
+                      <button
+                        type="button"
+                        className={styles.ghostButton}
+                        onClick={() => setAdminOpen(false)}
+                        aria-label="Закрыть админку"
+                      >
+                        ×
+                      </button>
                     </div>
-                  )}
+                    <div className={styles.adminModalBody}>
+                      <div className={styles.adminPanel}>
+                        {adminError && <p className={styles.muted}>{adminError}</p>}
+                        {!adminData && !adminError && (
+                          <p className={styles.muted}>{t('adminLoading')}</p>
+                        )}
 
-                  {adminData && (
-                    <div className={styles.adminSection}>
-                      <div className={styles.adminHead}>
-                        <span className={styles.monoLabel}>
-                          {t('adminAtBar', { count: adminData.seats.length })}
-                        </span>
-                      </div>
-                      {adminData.seats.length === 0 && (
-                        <p className={styles.muted}>{t('adminEmptyHall')}</p>
-                      )}
-                      {adminData.seats.map((seat) => (
-                        <div key={seat.id} className={styles.adminSeatRow}>
-                          <div className={styles.reportInfo}>
-                            <span className={styles.seatBadge}>
-                              {t('adminSeatBadge', {
-                                seat: seat.id,
-                                name: seat.name ?? t('guest'),
-                              })}
-                            </span>
-                            <span className={styles.mutedLeft}>
-                              {seat.fresh
-                                ? formatLastSeen(language, seat.lastSeenAt, now)
-                                : t('adminStaleSeat')}
-                            </span>
-                          </div>
-                          {seat.userId && (
-                            <div className={styles.reportActions}>
-                              <button
-                                type="button"
-                                className={styles.ghostButton}
-                                disabled={busy !== null || seat.userId === me.id}
-                                onClick={() =>
-                                  void adminAction('kick', { userId: seat.userId ?? undefined })
-                                }
-                              >
-                                {seat.userId === me.id ? t('adminYou') : t('adminKick')}
-                              </button>
-                              <button
-                                type="button"
-                                className={styles.dangerButton}
-                                disabled={busy !== null || seat.userId === me.id}
-                                onClick={() =>
-                                  void adminAction('ban', { userId: seat.userId ?? undefined })
-                                }
-                              >
-                                {t('adminBan')}
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  {adminData && (
-                    <div className={styles.adminSection}>
-                      <div className={styles.adminHead}>
-                        <span className={styles.monoLabel}>
-                          {t('adminReports', { count: activeReports.length })}
-                        </span>
-                        <div className={styles.adminControls}>
-                          <label className={styles.banTerm}>
-                            {t('adminBanTerm')}
-                            <select
-                              value={banTerm}
-                              onChange={(event) => setBanTerm(event.target.value as typeof banTerm)}
-                            >
-                              <option value="forever">{t('adminBanForever')}</option>
-                              <option value="day">{t('adminBanDay')}</option>
-                              <option value="week">{t('adminBanWeek')}</option>
-                            </select>
-                          </label>
-                          <input
-                            className={styles.banReasonInput}
-                            value={banReason}
-                            maxLength={240}
-                            onChange={(event) => setBanReason(event.target.value)}
-                            placeholder={t('adminBanReasonPlaceholder')}
-                            aria-label={t('adminBanReasonAria')}
-                          />
-                        </div>
-                      </div>
-                      {activeReports.length === 0 && (
-                        <p className={styles.muted}>{t('adminNoReports')}</p>
-                      )}
-                      {activeReports.map((report) => (
-                        <div key={report.id} className={styles.reportRow}>
-                          <div className={styles.reportInfo}>
-                            <span className={styles.feedMeta}>
-                              {formatDateTime(report.createdAt, language)}
-                              {report.createdAt ? ' · ' : ''}
-                              {t('reporterArrow', {
-                                reporter: report.reporterName ?? t('guest'),
-                                target: report.targetName ?? t('guest'),
-                              })}
-                              {report.targetSeatId !== null
-                                ? t('seatSuffix', { seat: report.targetSeatId })
-                                : ''}
-                            </span>
-                            {report.reason ? (
-                              <span className={styles.reportReason}>{report.reason}</span>
-                            ) : (
-                              <span className={styles.mutedLeft}>{t('adminNoReason')}</span>
-                            )}
-                            {report.messageBody ? (
-                              <span className={styles.reportContext}>
-                                «{report.messageBody}»
-                                <span className={styles.feedMeta}>
-                                  {' '}
-                                  — {report.messageAuthorName ?? report.targetName ?? t('guest')}
-                                  {report.messageCreatedAt
-                                    ? `, ${formatDateTime(report.messageCreatedAt, language)}`
+                        {adminData?.ops && (
+                          <div className={styles.adminSection}>
+                            <span className={styles.monoLabel}>{t('adminStateTitle')}</span>
+                            <div className={styles.opsGrid}>
+                              <div className={styles.opsCard}>
+                                <span className={styles.opsLabel}>{t('adminHall')}</span>
+                                <span className={styles.opsValue}>
+                                  {adminData.ops.occupancy.occupied} /{' '}
+                                  {adminData.ops.occupancy.total}
+                                </span>
+                                <span className={styles.opsMeta}>
+                                  {t('adminActiveSessions', {
+                                    count: adminData.ops.sessions.active,
+                                  })}
+                                </span>
+                              </div>
+                              <div className={styles.opsCard}>
+                                <span className={styles.opsLabel}>{t('adminPiero')}</span>
+                                <span className={styles.opsValue}>
+                                  {pieroStateLabel(language, adminData.ops.piero.state)}
+                                </span>
+                                <span className={styles.opsMeta}>
+                                  {t('adminUsage', {
+                                    calls: adminData.ops.piero.callsThisHour,
+                                    max: adminData.ops.piero.limits.maxCallsPerHour,
+                                    spent: adminData.ops.piero.spentTodayUsd.toFixed(4),
+                                    budget: adminData.ops.piero.limits.dailyBudgetUsd,
+                                  })}
+                                  {adminData.ops.piero.limitedReason
+                                    ? t('adminLimitReason', {
+                                        reason: adminData.ops.piero.limitedReason,
+                                      })
                                     : ''}
                                 </span>
-                              </span>
-                            ) : report.messageId ? (
-                              <span className={styles.mutedLeft}>{t('adminMessageGone')}</span>
-                            ) : null}
+                                <span className={styles.opsMeta}>
+                                  {adminData.ops.piero.modelConfigured
+                                    ? t('adminModelConfigured', {
+                                        model: adminData.ops.piero.limits.model,
+                                      })
+                                    : t('adminModelMissing')}
+                                </span>
+                                {adminData.ops.piero.lastErrorAt ? (
+                                  <span className={styles.opsError}>
+                                    {t('adminErrorLine', {
+                                      code: adminData.ops.piero.lastErrorCode ?? 'AI',
+                                      time: formatDateTime(
+                                        adminData.ops.piero.lastErrorAt,
+                                        language
+                                      ),
+                                    })}
+                                  </span>
+                                ) : (
+                                  <span className={styles.opsMeta}>{t('adminNoErrors')}</span>
+                                )}
+                              </div>
+                              <div className={styles.opsCard}>
+                                <span className={styles.opsLabel}>{t('adminModeration')}</span>
+                                <span className={styles.opsValue}>
+                                  {t('adminReportsCount', {
+                                    count: adminData.ops.moderation.unresolvedReports,
+                                  })}
+                                </span>
+                                <span className={styles.opsMeta}>
+                                  {t('adminActiveBans', {
+                                    count: adminData.ops.moderation.activeBans,
+                                  })}
+                                </span>
+                              </div>
+                            </div>
+
+                            {adminData.ops.recentActivity.messages.length > 0 && (
+                              <div className={styles.activityList}>
+                                <span className={styles.monoLabel}>{t('adminRecentActivity')}</span>
+                                {adminData.ops.recentActivity.messages.slice(0, 5).map((item) => (
+                                  <div key={item.id} className={styles.activityRow}>
+                                    <span className={styles.feedMeta}>
+                                      {formatDateTime(item.createdAt, language)} ·{' '}
+                                      {item.kind === 'piero'
+                                        ? t('pieroName')
+                                        : item.kind === 'system'
+                                          ? t('barName')
+                                          : (item.name ?? t('guest'))}
+                                      {item.seatId !== null
+                                        ? t('seatSuffix', { seat: item.seatId })
+                                        : ''}
+                                    </span>
+                                    {item.body && (
+                                      <span className={styles.activityBody}>{item.body}</span>
+                                    )}
+                                  </div>
+                                ))}
+                              </div>
+                            )}
                           </div>
-                          <div className={styles.reportActions}>
-                            {report.targetUserId && (
-                              <>
+                        )}
+
+                        {adminData && (
+                          <div className={styles.adminSection}>
+                            <div className={styles.adminHead}>
+                              <span className={styles.monoLabel}>
+                                {t('adminAtBar', { count: adminData.seats.length })}
+                              </span>
+                            </div>
+                            {adminData.seats.length === 0 && (
+                              <p className={styles.muted}>{t('adminEmptyHall')}</p>
+                            )}
+                            {adminData.seats.map((seat) => (
+                              <div key={seat.id} className={styles.adminSeatRow}>
+                                <div className={styles.reportInfo}>
+                                  <span className={styles.seatBadge}>
+                                    {t('adminSeatBadge', {
+                                      seat: seat.id,
+                                      name: seat.name ?? t('guest'),
+                                    })}
+                                  </span>
+                                  <span className={styles.mutedLeft}>
+                                    {seat.fresh
+                                      ? formatLastSeen(language, seat.lastSeenAt, now)
+                                      : t('adminStaleSeat')}
+                                  </span>
+                                </div>
+                                {seat.userId && (
+                                  <div className={styles.reportActions}>
+                                    <button
+                                      type="button"
+                                      className={styles.ghostButton}
+                                      disabled={busy !== null || seat.userId === me.id}
+                                      onClick={() =>
+                                        void adminAction('kick', {
+                                          userId: seat.userId ?? undefined,
+                                        })
+                                      }
+                                    >
+                                      {seat.userId === me.id ? t('adminYou') : t('adminKick')}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className={styles.dangerButton}
+                                      disabled={busy !== null || seat.userId === me.id}
+                                      onClick={() =>
+                                        void adminAction('ban', {
+                                          userId: seat.userId ?? undefined,
+                                        })
+                                      }
+                                    >
+                                      {t('adminBan')}
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
+                        {adminData && (
+                          <div className={styles.adminSection}>
+                            <div className={styles.adminHead}>
+                              <span className={styles.monoLabel}>
+                                {t('adminReports', { count: activeReports.length })}
+                              </span>
+                              <div className={styles.adminControls}>
+                                <label className={styles.banTerm}>
+                                  {t('adminBanTerm')}
+                                  <select
+                                    value={banTerm}
+                                    onChange={(event) =>
+                                      setBanTerm(event.target.value as typeof banTerm)
+                                    }
+                                  >
+                                    <option value="forever">{t('adminBanForever')}</option>
+                                    <option value="day">{t('adminBanDay')}</option>
+                                    <option value="week">{t('adminBanWeek')}</option>
+                                  </select>
+                                </label>
+                                <input
+                                  className={styles.banReasonInput}
+                                  value={banReason}
+                                  maxLength={240}
+                                  onChange={(event) => setBanReason(event.target.value)}
+                                  placeholder={t('adminBanReasonPlaceholder')}
+                                  aria-label={t('adminBanReasonAria')}
+                                />
+                              </div>
+                            </div>
+                            {activeReports.length === 0 && (
+                              <p className={styles.muted}>{t('adminNoReports')}</p>
+                            )}
+                            {activeReports.map((report) => (
+                              <div key={report.id} className={styles.reportRow}>
+                                <div className={styles.reportInfo}>
+                                  <span className={styles.feedMeta}>
+                                    {formatDateTime(report.createdAt, language)}
+                                    {report.createdAt ? ' · ' : ''}
+                                    {t('reporterArrow', {
+                                      reporter: report.reporterName ?? t('guest'),
+                                      target: report.targetName ?? t('guest'),
+                                    })}
+                                    {report.targetSeatId !== null
+                                      ? t('seatSuffix', { seat: report.targetSeatId })
+                                      : ''}
+                                  </span>
+                                  {report.reason ? (
+                                    <span className={styles.reportReason}>{report.reason}</span>
+                                  ) : (
+                                    <span className={styles.mutedLeft}>{t('adminNoReason')}</span>
+                                  )}
+                                  {report.messageBody ? (
+                                    <span className={styles.reportContext}>
+                                      «{report.messageBody}»
+                                      <span className={styles.feedMeta}>
+                                        {' '}
+                                        —{' '}
+                                        {report.messageAuthorName ??
+                                          report.targetName ??
+                                          t('guest')}
+                                        {report.messageCreatedAt
+                                          ? `, ${formatDateTime(report.messageCreatedAt, language)}`
+                                          : ''}
+                                      </span>
+                                    </span>
+                                  ) : report.messageId ? (
+                                    <span className={styles.mutedLeft}>
+                                      {t('adminMessageGone')}
+                                    </span>
+                                  ) : null}
+                                </div>
+                                <div className={styles.reportActions}>
+                                  {report.targetUserId && (
+                                    <>
+                                      <button
+                                        type="button"
+                                        className={styles.ghostButton}
+                                        disabled={busy !== null}
+                                        onClick={() =>
+                                          void adminAction('kick', {
+                                            userId: report.targetUserId ?? undefined,
+                                            reportId: report.id,
+                                          })
+                                        }
+                                      >
+                                        {t('adminKick')}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className={styles.dangerButton}
+                                        disabled={busy !== null}
+                                        onClick={() =>
+                                          void adminAction('ban', {
+                                            userId: report.targetUserId ?? undefined,
+                                            reportId: report.id,
+                                            reason: report.reason,
+                                          })
+                                        }
+                                      >
+                                        {t('adminBan')}
+                                      </button>
+                                    </>
+                                  )}
+                                  <button
+                                    type="button"
+                                    className={styles.ghostButton}
+                                    disabled={busy !== null}
+                                    onClick={() =>
+                                      void adminAction('resolve', { reportId: report.id })
+                                    }
+                                  >
+                                    {t('adminCloseReport')}
+                                  </button>
+                                </div>
+                              </div>
+                            ))}
+
+                            {resolvedReports.length > 0 && (
+                              <details className={styles.adminResolved}>
+                                <summary>
+                                  {t('adminResolvedSummary', {
+                                    count: resolvedReports.length,
+                                  })}
+                                </summary>
+                                {resolvedReports.slice(0, 10).map((report) => (
+                                  <div key={report.id} className={styles.reportRow}>
+                                    <div className={styles.reportInfo}>
+                                      <span className={styles.feedMeta}>
+                                        {formatDateTime(report.createdAt, language)} ·{' '}
+                                        {t('reporterArrow', {
+                                          reporter: report.reporterName ?? t('guest'),
+                                          target: report.targetName ?? t('guest'),
+                                        })}{' '}
+                                        ·{' '}
+                                        {t('adminClosedAt', {
+                                          time: formatDateTime(report.resolvedAt, language),
+                                        })}
+                                        {report.resolution ? ` (${report.resolution})` : ''}
+                                      </span>
+                                      {report.reason && (
+                                        <span className={styles.mutedLeft}>{report.reason}</span>
+                                      )}
+                                      {report.messageBody && (
+                                        <span className={styles.mutedLeft}>
+                                          «{report.messageBody}»
+                                        </span>
+                                      )}
+                                    </div>
+                                  </div>
+                                ))}
+                              </details>
+                            )}
+                          </div>
+                        )}
+
+                        {adminData && adminData.bans.length > 0 && (
+                          <div className={styles.adminSection}>
+                            <span className={styles.monoLabel}>{t('adminBannedTitle')}</span>
+                            {adminData.bans.map((ban) => (
+                              <div key={ban.userId} className={styles.reportRow}>
+                                <div className={styles.reportInfo}>
+                                  <span>
+                                    {ban.name ?? t('guest')}
+                                    <span
+                                      className={`${styles.statusBadge} ${
+                                        ban.active ? styles.statusActive : styles.statusExpired
+                                      }`}
+                                    >
+                                      {ban.active ? t('adminBanActive') : t('adminBanExpired')}
+                                    </span>
+                                  </span>
+                                  <span className={styles.mutedLeft}>
+                                    {ban.until
+                                      ? t('adminBanUntil', {
+                                          time: formatDateTime(ban.until, language),
+                                        })
+                                      : t('adminBanForeverLabel')}
+                                    {ban.reason ? ` · ${ban.reason}` : ''}
+                                    {ban.createdAt
+                                      ? t('adminBanSince', {
+                                          time: formatDateTime(ban.createdAt, language),
+                                        })
+                                      : ''}
+                                  </span>
+                                </div>
                                 <button
                                   type="button"
                                   className={styles.ghostButton}
                                   disabled={busy !== null}
-                                  onClick={() =>
-                                    void adminAction('kick', {
-                                      userId: report.targetUserId ?? undefined,
-                                      reportId: report.id,
-                                    })
-                                  }
+                                  onClick={() => void adminAction('unban', { userId: ban.userId })}
                                 >
-                                  {t('adminKick')}
+                                  {t('adminUnban')}
                                 </button>
-                                <button
-                                  type="button"
-                                  className={styles.dangerButton}
-                                  disabled={busy !== null}
-                                  onClick={() =>
-                                    void adminAction('ban', {
-                                      userId: report.targetUserId ?? undefined,
-                                      reportId: report.id,
-                                      reason: report.reason,
-                                    })
-                                  }
-                                >
-                                  {t('adminBan')}
-                                </button>
-                              </>
-                            )}
-                            <button
-                              type="button"
-                              className={styles.ghostButton}
-                              disabled={busy !== null}
-                              onClick={() => void adminAction('resolve', { reportId: report.id })}
-                            >
-                              {t('adminCloseReport')}
-                            </button>
-                          </div>
-                        </div>
-                      ))}
-
-                      {resolvedReports.length > 0 && (
-                        <details className={styles.adminResolved}>
-                          <summary>
-                            {t('adminResolvedSummary', {
-                              count: resolvedReports.length,
-                            })}
-                          </summary>
-                          {resolvedReports.slice(0, 10).map((report) => (
-                            <div key={report.id} className={styles.reportRow}>
-                              <div className={styles.reportInfo}>
-                                <span className={styles.feedMeta}>
-                                  {formatDateTime(report.createdAt, language)} ·{' '}
-                                  {t('reporterArrow', {
-                                    reporter: report.reporterName ?? t('guest'),
-                                    target: report.targetName ?? t('guest'),
-                                  })}{' '}
-                                  ·{' '}
-                                  {t('adminClosedAt', {
-                                    time: formatDateTime(report.resolvedAt, language),
-                                  })}
-                                  {report.resolution ? ` (${report.resolution})` : ''}
-                                </span>
-                                {report.reason && (
-                                  <span className={styles.mutedLeft}>{report.reason}</span>
-                                )}
-                                {report.messageBody && (
-                                  <span className={styles.mutedLeft}>«{report.messageBody}»</span>
-                                )}
                               </div>
-                            </div>
-                          ))}
-                        </details>
-                      )}
-                    </div>
-                  )}
-
-                  {adminData && adminData.bans.length > 0 && (
-                    <div className={styles.adminSection}>
-                      <span className={styles.monoLabel}>{t('adminBannedTitle')}</span>
-                      {adminData.bans.map((ban) => (
-                        <div key={ban.userId} className={styles.reportRow}>
-                          <div className={styles.reportInfo}>
-                            <span>
-                              {ban.name ?? t('guest')}
-                              <span
-                                className={`${styles.statusBadge} ${
-                                  ban.active ? styles.statusActive : styles.statusExpired
-                                }`}
-                              >
-                                {ban.active ? t('adminBanActive') : t('adminBanExpired')}
-                              </span>
-                            </span>
-                            <span className={styles.mutedLeft}>
-                              {ban.until
-                                ? t('adminBanUntil', {
-                                    time: formatDateTime(ban.until, language),
-                                  })
-                                : t('adminBanForeverLabel')}
-                              {ban.reason ? ` · ${ban.reason}` : ''}
-                              {ban.createdAt
-                                ? t('adminBanSince', {
-                                    time: formatDateTime(ban.createdAt, language),
-                                  })
-                                : ''}
-                            </span>
+                            ))}
                           </div>
-                          <button
-                            type="button"
-                            className={styles.ghostButton}
-                            disabled={busy !== null}
-                            onClick={() => void adminAction('unban', { userId: ban.userId })}
-                          >
-                            {t('adminUnban')}
-                          </button>
-                        </div>
-                      ))}
+                        )}
+                      </div>
                     </div>
-                  )}
+                  </div>
                 </div>
               )}
             </section>
