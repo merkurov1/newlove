@@ -119,6 +119,13 @@ function DistributionPanel({
           >
             подключить или обновить токен ↗
           </Link>
+          {' · '}Facebook:{' '}
+          <Link
+            href="/admin/pierrot/analytics#facebook-connection"
+            className="text-[#990F3D] hover:underline"
+          >
+            подключить или переподключить Page ↗
+          </Link>
         </p>
       </div>
 
@@ -127,9 +134,7 @@ function DistributionPanel({
           const state = readDistributionState(item.metadata, key);
           const status = state?.status ?? 'not_attempted';
           const uncertain = Boolean(state?.uncertain);
-          const metaDisabled = key === 'threads';
           const canRetry =
-            !metaDisabled &&
             status !== 'published' &&
             status !== 'publishing' &&
             busy === null;
@@ -168,8 +173,26 @@ function DistributionPanel({
               )}
 
               {state?.lastError && (
-                <p className="mt-2 rounded bg-red-50 px-2 py-1 text-red-700">
+                <p
+                  className={`mt-2 rounded px-2 py-1 ${
+                    status === 'skipped'
+                      ? 'bg-amber-50 text-amber-700'
+                      : 'bg-red-50 text-red-700'
+                  }`}
+                >
                   {state.lastError}
+                  {state.skipReason === 'facebook_disconnected' && (
+                    <>
+                      {' '}
+                      <Link
+                        href="/admin/pierrot/analytics#facebook-connection"
+                        className="underline"
+                      >
+                        Переподключить Facebook
+                      </Link>
+                      , затем нажмите «Повторить».
+                    </>
+                  )}
                 </p>
               )}
 
@@ -188,11 +211,6 @@ function DistributionPanel({
                 </button>
               )}
 
-              {metaDisabled && status !== 'published' && (
-                <p className="mt-2 text-stone-500">
-                  Кросспост отключён
-                </p>
-              )}
             </div>
           );
         })}

@@ -404,6 +404,28 @@ describe('Pierrot analytics workspace', () => {
     expect(html).not.toContain('facebook-app-secret');
   });
 
+  it('shows the Facebook disconnected banner with reconnect action', async () => {
+    (loadFacebookConnectionState as unknown as jest.Mock).mockResolvedValue(
+      facebookState({
+        status: 'needs_reauthorization',
+        connected: false,
+        pageId: '111',
+        pageName: 'Page One',
+        tokenStored: true,
+        lastErrorCode: 'needs_reauthorization',
+        lastErrorAt: '2026-11-03T08:00:00.000Z',
+      })
+    );
+
+    const html = await renderPage();
+
+    expect(html).toContain('Facebook disconnected since');
+    expect(html).toContain('кросспост Flow в Facebook остановлен');
+    expect(html).toContain('Переподключить Facebook');
+    expect(html).toContain('/api/admin/analytics/facebook/authorize');
+    expect(html).toContain('id="facebook-connection"');
+  });
+
   it('shows explicit Meta App configuration missing without a fake connect button', async () => {
     (getFacebookOAuthConfig as unknown as jest.Mock).mockReturnValue({
       configured: false,
