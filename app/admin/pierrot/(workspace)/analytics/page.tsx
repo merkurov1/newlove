@@ -739,6 +739,19 @@ export default async function AnalyticsPage({ searchParams }: { searchParams?: S
           </div>
         )}
 
+        {(facebook.status === 'needs_reauthorization' ||
+          facebook.status === 'error' ||
+          facebook.status === 'disabled') && (
+          <div className="pw-analytics-banner pw-analytics-banner--warn" role="alert">
+            Facebook disconnected
+            {facebook.lastErrorAt
+              ? ` since ${new Date(facebook.lastErrorAt).toLocaleString('ru-RU')}`
+              : ''}
+            : кросспост Flow в Facebook остановлен до переподключения.{' '}
+            <a href="#facebook-connection">Переподключить Facebook ↓</a>
+          </div>
+        )}
+
         {dashboardOutdated && (
           <div className="pw-analytics-banner pw-analytics-banner--warn">
             Сохранённый снимок аналитики создан по старой схеме и не отображается как актуальный.

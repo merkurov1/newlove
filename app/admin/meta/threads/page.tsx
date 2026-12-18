@@ -90,6 +90,7 @@ export default async function ThreadsOAuthPage({ searchParams }: PageProps) {
   const callback = callbackUrl(host, protocol);
   const userIdConfigured = Boolean(process.env.META_THREADS_USER_ID?.trim());
   const accessTokenConfigured = Boolean(process.env.META_THREADS_ACCESS_TOKEN?.trim());
+  const crosspostEnabled = process.env.META_THREADS_CROSSPOST_ENABLED !== 'false';
 
   return (
     <div className="space-y-8">
@@ -121,7 +122,7 @@ export default async function ThreadsOAuthPage({ searchParams }: PageProps) {
         </div>
       )}
 
-      <section className="grid gap-3 sm:grid-cols-3">
+      <section className="grid gap-3 sm:grid-cols-4">
         <div className="border border-[#D9D3CD] bg-white p-4">
           <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#89827B]">
             OAuth app
@@ -152,6 +153,18 @@ export default async function ThreadsOAuthPage({ searchParams }: PageProps) {
             {accessTokenConfigured ? 'Токен задан' : 'Токен не задан'}
           </p>
           <p className="mt-1 text-xs text-[#746D66]">META_THREADS_ACCESS_TOKEN</p>
+        </div>
+
+        <div className="border border-[#D9D3CD] bg-white p-4">
+          <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#89827B]">
+            Flow crosspost
+          </p>
+          <p className="mt-2 text-sm font-medium text-[#211F1F]">
+            {crosspostEnabled ? 'Включён' : 'Выключен'}
+          </p>
+          <p className="mt-1 text-xs text-[#746D66]">
+            META_THREADS_CROSSPOST_ENABLED (по умолчанию включён, false — выключить)
+          </p>
         </div>
       </section>
 

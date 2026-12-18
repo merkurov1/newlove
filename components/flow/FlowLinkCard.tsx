@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { ArrowRight, Send } from 'lucide-react';
 
 import FlowImageComponent from './FlowImage';
+import FlowLinkFavicon from './FlowLinkFavicon';
 import type { FlowLink } from '@/lib/flow/content';
 import { flowLinkKind, internalFlowPath } from '@/lib/flow/linkKind';
 import {
@@ -13,18 +14,33 @@ import {
 
 export type FlowLinkCardVariant = 'card' | 'row' | 'reader';
 
+/**
+ * A normalized link plus the favicon the parser stored, when the caller has
+ * it. `normalizeFlowItem` does not carry `favicon`, so feed/reader records
+ * simply omit it and the card derives the origin icon instead — existing
+ * `metadata.link_preview` records need no migration either way.
+ */
+export type FlowLinkCardLink = FlowLink & { favicon?: string | null };
+
 type FlowLinkCardProps = {
-  link: FlowLink;
+  link: FlowLinkCardLink;
   /** The Flow publication this card belongs to. */
   itemHref: string;
   variant?: FlowLinkCardVariant;
+  /**
+   * Where the title and image lead. `item` (feed) opens the Flow post and
+   * leaves the external jump to the source line; `external` (reader page,
+   * composer preview) opens the destination itself, so the composer shows
+   * exactly the card that will be published.
+   */
+  hrefMode?: 'item' | 'external';
 };
 
-function titleFor(link: FlowLink): string {
+function titleFor(link: FlowLinkCardLink): string {
   return link.title || link.siteName || link.domain || link.url;
 }
 
-function domainFor(link: FlowLink): string {
+function domainFor(link: FlowLinkCardLink): string {
   return link.siteName || link.domain || '';
 }
 
@@ -32,127 +48,291 @@ function sourceLabel(domain: string, fallback: string): string {
   return domain || fallback;
 }
 
+/** `Site name · domain`, collapsing to one label when they coincide. */
+function eyebrowLabel(link: FlowLinkCardLink): string {
+  const siteName = link.siteName?.trim();
+  const domain = link.domain?.trim();
+
+  if (siteName && domain && siteName.toLowerCase() !== domain.toLowerCase()) {
+    return `${siteName} · ${domain}`;
+  }
+
+  return siteName || domain || 'Source';
+}
+
+type PlateProps = {
+  link: FlowLinkCardLink;
+  variant: FlowLinkCardVariant;
+  kind: 'external' | 'telegram' | 'internal';
+  /** Destination of the whole plate for telegram/internal; null for external. */
+  plateHref: string | null;
+  plateExternal: boolean;
+  /** Destination of title/image for external plates. */
+  titleHref: string;
+  titleExternal: boolean;
+  eyebrow: React.ReactNode;
+  source: React.ReactNode;
+};
+
+/**
+ * One editorial plate for every link family: a large cover image, a source
+ * eyebrow with favicon, a serif title, the description and a source line.
+ * Without an image the plate turns typographic — an oversized initial of
+ * the domain sits behind the text instead of an empty grey box.
+ */
+function LinkPlate({
+  link,
+  variant,
+  kind,
+  plateHref,
+  plateExternal,
+  titleHref,
+  titleExternal,
+  eyebrow,
+  source,
+}: PlateProps) {
+  const title = titleFor(link);
+  const row = variant === 'row';
+  const initial = (link.domain || domainFor(link) || title)
+    .replace(/^www\./i, '')
+    .charAt(0)
+    .toUpperCase();
+  const className = [
+    'flow-link',
+    `flow-link--${kind}`,
+    `flow-link--${variant}`,
+    link.image ? '' : 'flow-link--no-media',
+  ]
+    .filter(Boolean)
+    .join(' ');
+
+  const media = link.image ? (
+    <span className="flow-link__media" aria-hidden="true">
+      <FlowImageComponent
+        src={link.image}
+        alt=""
+        aspectRatio={row ? '4 / 3' : '1.91 / 1'}
+        sizes={
+          row
+            ? '112px'
+            : variant === 'reader'
+              ? '(max-width: 720px) 100vw, 680px'
+              : '(max-width: 720px) 100vw, 760px'
+        }
+        transformWidth={row ? 320 : 1200}
+      />
+    </span>
+  ) : null;
+
+  const text = (
+    <span className="flow-link__text">
+      <span className="flow-link__eyebrow">{eyebrow}</span>
+      {plateHref ? (
+        <span className="flow-link__title">{title}</span>
+      ) : titleExternal ? (
+        <a
+          href={titleHref}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="flow-link__title flow-link__title--link"
+        >
+          {title}
+        </a>
+      ) : (
+        <Link href={titleHref} className="flow-link__title flow-link__title--link">
+          {title}
+        </Link>
+      )}
+      {link.description && !row ? (
+        <span className="flow-link__description">{link.description}</span>
+      ) : null}
+      {source}
+    </span>
+  );
+
+  const inner = (
+    <>
+      {!link.image && !row && initial ? (
+        <span className="flow-link__initial" aria-hidden="true">
+          {initial}
+        </span>
+      ) : null}
+      {row ? (
+        <>
+          {text}
+          {media}
+        </>
+      ) : (
+        <>
+          {media}
+          {text}
+        </>
+      )}
+    </>
+  );
+
+  if (plateHref) {
+    if (plateExternal) {
+      return (
+        <a
+          href={plateHref}
+          target="_blank"
+          rel="noopener noreferrer"
+          data-link-kind={kind}
+          data-variant={variant}
+          className={className}
+        >
+          {inner}
+        </a>
+      );
+    }
+
+    return (
+      <Link
+        href={plateHref}
+        data-link-kind={kind}
+        data-variant={variant}
+        className={className}
+      >
+        {inner}
+      </Link>
+    );
+  }
+
+  const mediaLink = link.image ? (
+    titleExternal ? (
+      <a
+        href={titleHref}
+        target="_blank"
+        rel="noopener noreferrer"
+        tabIndex={-1}
+        aria-hidden="true"
+        className="flow-link__media-link"
+      >
+        {media}
+      </a>
+    ) : (
+      <Link
+        href={titleHref}
+        tabIndex={-1}
+        aria-hidden="true"
+        className="flow-link__media-link"
+      >
+        {media}
+      </Link>
+    )
+  ) : null;
+
+  return (
+    <div data-link-kind={kind} data-variant={variant} className={className}>
+      {row ? (
+        <>
+          {text}
+          {mediaLink}
+        </>
+      ) : (
+        <>
+          {mediaLink}
+          {text}
+        </>
+      )}
+      {!link.image && !row && initial ? (
+        <span className="flow-link__initial" aria-hidden="true">
+          {initial}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
 function TelegramLinkCard({
   link,
   variant,
 }: {
-  link: FlowLink;
+  link: FlowLinkCardLink;
   variant: FlowLinkCardVariant;
 }) {
-  const title = titleFor(link);
-  const reader = variant === 'reader';
-
   return (
-    <a
-      href={link.url}
-      target="_blank"
-      rel="noopener noreferrer"
-      data-link-kind="telegram"
-      data-variant={variant}
-      className={`flow-link flow-link--telegram flow-link--${variant}`}
-    >
-      <span className="flow-link__text">
-        <span className="flow-link__eyebrow">
+    <LinkPlate
+      link={link}
+      variant={variant}
+      kind="telegram"
+      plateHref={link.url}
+      plateExternal
+      titleHref={link.url}
+      titleExternal
+      eyebrow={
+        <>
           <Send size={11} strokeWidth={1.8} aria-hidden="true" />
           Telegram
-        </span>
-        <span className="flow-link__title">{title}</span>
-        {reader && link.description ? (
-          <span className="flow-link__description">{link.description}</span>
-        ) : null}
-        <span className="flow-link__source">Telegram ↗</span>
-      </span>
-
-      {link.image ? (
-        <span className="flow-link__media" aria-hidden="true">
-          <FlowImageComponent
-            src={link.image}
-            alt=""
-            aspectRatio="4 / 3"
-            sizes={reader ? '(max-width: 640px) 100vw, 160px' : '112px'}
-            transformWidth={320}
-          />
-        </span>
-      ) : null}
-    </a>
+        </>
+      }
+      source={<span className="flow-link__source">Telegram ↗</span>}
+    />
   );
 }
 
 function InternalLinkCard({
   link,
-  variant,
-}: {
-  link: FlowLink;
-  variant: FlowLinkCardVariant;
-}) {
+  itemHref,
+  variant = 'card',
+  hrefMode,
+}: FlowLinkCardProps) {
   const href = internalFlowPath(link.url);
-  const title = titleFor(link);
   const domain = sourceLabel(domainFor(link), 'merkurov.love');
-  const reader = variant === 'reader';
 
   if (!href) {
-    return <ExternalLinkCard link={link} itemHref={link.url} variant={variant} />;
+    return (
+      <ExternalLinkCard
+        link={link}
+        itemHref={itemHref}
+        variant={variant}
+        hrefMode={hrefMode}
+      />
+    );
   }
 
   return (
-    <Link
-      href={href}
-      data-link-kind="internal"
-      data-variant={variant}
-      className={`flow-link flow-link--internal flow-link--${variant}`}
-    >
-      <span className="flow-link__text">
-        <span className="flow-link__eyebrow">
+    <LinkPlate
+      link={link}
+      variant={variant}
+      kind="internal"
+      plateHref={href}
+      plateExternal={false}
+      titleHref={href}
+      titleExternal={false}
+      eyebrow={
+        <>
+          <FlowLinkFavicon src={link.favicon} url={link.url} />
           <ArrowRight size={11} strokeWidth={1.8} aria-hidden="true" />
           {domain}
-        </span>
-        <span className="flow-link__title">{title}</span>
-        {reader && link.description ? (
-          <span className="flow-link__description">{link.description}</span>
-        ) : null}
-        <span className="flow-link__source">{domain} →</span>
-      </span>
-
-      {link.image ? (
-        <span className="flow-link__media" aria-hidden="true">
-          <FlowImageComponent
-            src={link.image}
-            alt=""
-            aspectRatio="4 / 3"
-            sizes={reader ? '(max-width: 640px) 100vw, 160px' : '112px'}
-            transformWidth={320}
-          />
-        </span>
-      ) : null}
-    </Link>
+        </>
+      }
+      source={<span className="flow-link__source">{domain} →</span>}
+    />
   );
 }
 
-function ExternalLinkCard({ link, itemHref, variant }: FlowLinkCardProps) {
-  const domain = domainFor(link);
-  const title = titleFor(link);
-  const label = sourceLabel(domain, 'Source');
-  const reader = variant === 'reader';
+function ExternalLinkCard({ link, itemHref, variant, hrefMode }: FlowLinkCardProps) {
+  const label = sourceLabel(domainFor(link), 'Source');
+  const external = hrefMode === 'external';
 
   return (
-    <div
-      data-link-kind="external"
-      data-variant={variant}
-      className={`flow-link flow-link--external flow-link--${variant}`}
-    >
-      <div className="flow-link__text">
-        <span className="flow-link__eyebrow">{label}</span>
-
-        <Link href={itemHref} className="flow-link__title flow-link__title--link">
-          {title}
-        </Link>
-
-        {link.description && (reader || variant === 'card') ? (
-          <Link href={itemHref} className="flow-link__description">
-            {link.description}
-          </Link>
-        ) : null}
-
+    <LinkPlate
+      link={link}
+      variant={variant ?? 'card'}
+      kind="external"
+      plateHref={null}
+      plateExternal={false}
+      titleHref={external ? link.url : itemHref}
+      titleExternal={external}
+      eyebrow={
+        <>
+          <FlowLinkFavicon src={link.favicon} url={link.url} />
+          {eyebrowLabel(link)}
+        </>
+      }
+      source={
         <a
           href={link.url}
           target="_blank"
@@ -162,29 +342,12 @@ function ExternalLinkCard({ link, itemHref, variant }: FlowLinkCardProps) {
         >
           {label} ↗
         </a>
-      </div>
-
-      {link.image ? (
-        <Link
-          href={itemHref}
-          tabIndex={-1}
-          aria-hidden="true"
-          className="flow-link__media"
-        >
-          <FlowImageComponent
-            src={link.image}
-            alt=""
-            aspectRatio="4 / 3"
-            sizes={reader ? '(max-width: 640px) 100vw, 180px' : '128px'}
-            transformWidth={320}
-          />
-        </Link>
-      ) : null}
-    </div>
+      }
+    />
   );
 }
 
-function fallbackImdbMetadata(link: FlowLink): ImdbMetadata | null {
+function fallbackImdbMetadata(link: FlowLinkCardLink): ImdbMetadata | null {
   const id = imdbTitleIdFromUrl(link.url);
 
   if (!id) return null;
@@ -214,16 +377,29 @@ function yearLabel(metadata: ImdbMetadata): string | null {
 }
 
 /**
- * A curated IMDb reference: compact poster, editorial type hierarchy and no
+ * A curated IMDb reference: large poster, editorial type hierarchy and no
  * commerce affordances. Missing rating or description simply removes a line;
  * every value shown comes from the provider or the stored preview.
  */
-function ImdbCard({ link, variant }: { link: FlowLink; variant: FlowLinkCardVariant }) {
+function ImdbCard({
+  link,
+  variant,
+}: {
+  link: FlowLinkCardLink;
+  variant: FlowLinkCardVariant;
+}) {
   const metadata = link.imdb ?? fallbackImdbMetadata(link);
   const id = metadata?.id ?? imdbTitleIdFromUrl(link.url);
 
   if (!metadata || !id) {
-    return <ExternalLinkCard link={link} itemHref={link.url} variant={variant} />;
+    return (
+      <ExternalLinkCard
+        link={link}
+        itemHref={link.url}
+        variant={variant}
+        hrefMode="external"
+      />
+    );
   }
 
   const title = metadata.title?.trim() || link.title?.trim() || 'IMDb title';
@@ -255,8 +431,8 @@ function ImdbCard({ link, variant }: { link: FlowLink; variant: FlowLinkCardVari
             src={poster}
             alt=""
             aspectRatio="2 / 3"
-            sizes={reader ? '112px' : variant === 'row' ? '48px' : '88px'}
-            transformWidth={320}
+            sizes={reader ? '160px' : variant === 'row' ? '56px' : '128px'}
+            transformWidth={480}
           />
         ) : (
           <span className="flow-imdb__poster-empty" aria-hidden="true">
@@ -275,7 +451,7 @@ function ImdbCard({ link, variant }: { link: FlowLink; variant: FlowLinkCardVari
 
         {meta ? <span className="flow-imdb__meta">{meta}</span> : null}
 
-        {description && (reader || variant === 'card') ? (
+        {description && variant !== 'row' ? (
           <span className="flow-imdb__description">{description}</span>
         ) : null}
 
@@ -291,14 +467,31 @@ export default function FlowLinkCard({
   link,
   itemHref,
   variant = 'card',
+  hrefMode = 'item',
 }: FlowLinkCardProps) {
   const kind = flowLinkKind(link.url);
 
   if (kind === 'telegram') return <TelegramLinkCard link={link} variant={variant} />;
-  if (kind === 'internal') return <InternalLinkCard link={link} variant={variant} />;
+  if (kind === 'internal') {
+    return (
+      <InternalLinkCard
+        link={link}
+        itemHref={itemHref}
+        variant={variant}
+        hrefMode={hrefMode}
+      />
+    );
+  }
   if (link.provider === 'imdb' || link.imdb || imdbTitleIdFromUrl(link.url)) {
     return <ImdbCard link={link} variant={variant} />;
   }
 
-  return <ExternalLinkCard link={link} itemHref={itemHref} variant={variant} />;
+  return (
+    <ExternalLinkCard
+      link={link}
+      itemHref={itemHref}
+      variant={variant}
+      hrefMode={hrefMode}
+    />
+  );
 }

@@ -244,4 +244,79 @@ describe('Flow link cards', () => {
       '/flow/note'
     );
   });
+
+  it('shows the large plate: cover image, description and favicon', () => {
+    render(
+      <FlowLinkCard
+        link={{
+          ...link({
+            image: 'https://example.com/og.jpg',
+            siteName: 'Example Magazine',
+          }),
+          favicon: 'https://example.com/icon.png',
+        }}
+        itemHref="/flow/example"
+        variant="card"
+      />
+    );
+
+    const card = document.querySelector('[data-link-kind="external"]');
+
+    expect(card?.querySelector('.flow-link__media img')).not.toBeNull();
+    expect(screen.getByText('A preview description')).toBeInTheDocument();
+    expect(screen.getByText('Example Magazine · example.com')).toBeInTheDocument();
+    expect(card?.querySelector('.flow-link__favicon')).toHaveAttribute(
+      'src',
+      'https://example.com/icon.png'
+    );
+  });
+
+  it('derives the origin favicon for existing records without one', () => {
+    render(<FlowLinkCard link={link()} itemHref="/flow/example" variant="reader" />);
+
+    expect(document.querySelector('.flow-link__favicon')).toHaveAttribute(
+      'src',
+      'https://example.com/favicon.ico'
+    );
+  });
+
+  it('opens the destination itself in external mode (reader and composer)', () => {
+    render(
+      <FlowLinkCard
+        link={link({ image: 'https://example.com/og.jpg' })}
+        itemHref="/flow/example"
+        variant="reader"
+        hrefMode="external"
+      />
+    );
+
+    const titleLink = screen.getByText('Example article').closest('a');
+
+    expect(titleLink).toHaveAttribute('href', 'https://example.com/article');
+    expect(titleLink).toHaveAttribute('target', '_blank');
+  });
+
+  it('renders a bare existing record gracefully without image or description', () => {
+    render(
+      <FlowLinkCard
+        link={link({
+          title: null,
+          description: null,
+          image: null,
+          siteName: null,
+        })}
+        itemHref="/flow/example"
+        variant="card"
+      />
+    );
+
+    const card = document.querySelector('[data-link-kind="external"]');
+
+    expect(card).toHaveClass('flow-link--no-media');
+    expect(card?.querySelector('.flow-link__initial')).toHaveTextContent('E');
+    expect(screen.getByText('example.com ↗').closest('a')).toHaveAttribute(
+      'href',
+      'https://example.com/article'
+    );
+  });
 });

@@ -299,9 +299,26 @@ html.flow-d-scroll {
   overflow: hidden;
 }
 
-.flow-post--link .flow-post__title,
 .flow-post--video .flow-post__title {
   margin-bottom: 0;
+}
+
+/* Attached-link plates in the stream; the card itself is styled in
+ * flow.css through the .flow-d tokens, so dark mode follows for free. */
+.flow-post__link-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 1.1rem;
+  margin-top: 1.6rem;
+}
+
+.flow-post--link .flow-post__link-cards {
+  margin-top: 0;
+}
+
+.flow-post--link .flow-post__title + * .flow-post__link-cards,
+.flow-post__text--link + .flow-post__link-cards {
+  margin-top: 1.6rem;
 }
 
 .flow-post__source {

@@ -2,6 +2,7 @@ import { NextResponse, after } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { requireAdminFromRequest } from '@/lib/serverAuth';
 import { loadFlowItemsPage, invalidateFlowCache } from '@/lib/flow/items-cash';
+import { normalizeFlowCategory } from '@/lib/flow/categories';
 import { createFlowItem } from '@/lib/flow/publish';
 
 export const runtime = 'nodejs';
@@ -39,10 +40,21 @@ export async function GET(req: Request) {
 
     const offset = Math.max(parseInt(offsetParam || '0', 10) || 0, 0);
 
+    // Optional category filter (`items.metadata.category`). Absent means
+    // the original unfiltered list; present-but-unknown is a client error
+    // rather than a silently empty or silently unfiltered page.
+    const categoryParam = searchParams.get('category');
+    const category =
+      categoryParam === null ? null : normalizeFlowCategory(categoryParam);
+
+    if (categoryParam !== null && category === null) {
+      return NextResponse.json({ error: 'Unknown category.' }, { status: 400 });
+    }
+
     // The same shared server-side loader feeds the Journal page, so cached
     // publication/visibility rules and normalization cannot drift between the
     // HTML page and the public API.
-    const result = await loadFlowItemsPage(limit, offset);
+    const result = await loadFlowItemsPage(limit, offset, category);
 
     return NextResponse.json(result, {
       status: 200,

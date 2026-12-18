@@ -1,7 +1,8 @@
 'use client';
 
-import { Check, Minus, Plus } from 'lucide-react';
+import { Check, FolderOpen, LayoutGrid, Minus, Plus, Rows3 } from 'lucide-react';
 
+import { FLOW_CATEGORIES } from '@/lib/flow/categories';
 import {
   FLOW_READER_FONT_SCALE_MAX,
   FLOW_READER_FONT_SCALE_MIN,
@@ -9,6 +10,7 @@ import {
   FLOW_READER_LINE_HEIGHT_MIN,
   type FlowReaderPrefs,
   type FlowReaderTheme,
+  type FlowReaderView,
 } from '@/lib/flow/readerState';
 
 type Props = {
@@ -20,6 +22,12 @@ const THEMES: Array<{ value: FlowReaderTheme; label: string }> = [
   { value: 'light', label: 'Light' },
   { value: 'sepia', label: 'Sepia' },
   { value: 'dark', label: 'Dark' },
+];
+
+const VIEWS: Array<{ value: FlowReaderView; label: string; Icon: typeof Rows3 }> = [
+  { value: 'feed', label: 'Feed', Icon: Rows3 },
+  { value: 'grid', label: 'Grid', Icon: LayoutGrid },
+  { value: 'categories', label: 'Categories', Icon: FolderOpen },
 ];
 
 const FONT_STEP = 0.1;
@@ -35,6 +43,46 @@ export default function FlowReaderSettings({ prefs, onChange }: Props) {
 
   return (
     <div className="flow-reader-settings">
+      <fieldset className="flow-reader-settings__group">
+        <legend className="flow-reader-settings__legend">View</legend>
+
+        <div className="flow-reader-settings__views" role="group" aria-label="Flow view">
+          {VIEWS.map(({ value, label, Icon }) => (
+            <button
+              key={value}
+              type="button"
+              className="flow-reader-settings__view"
+              aria-pressed={prefs.view === value}
+              onClick={() => onChange({ view: value })}
+            >
+              <Icon size={15} strokeWidth={1.5} aria-hidden="true" />
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {prefs.view === 'categories' && (
+          <div className="flow-reader-settings__categories" role="group" aria-label="Category">
+            {FLOW_CATEGORIES.map((category) => (
+              <button
+                key={category.slug}
+                type="button"
+                className="flow-reader-settings__category"
+                aria-pressed={prefs.category === category.slug}
+                onClick={() =>
+                  onChange({
+                    category: prefs.category === category.slug ? null : category.slug,
+                  })
+                }
+              >
+                {prefs.category === category.slug && <Check size={12} aria-hidden="true" />}
+                {category.label}
+              </button>
+            ))}
+          </div>
+        )}
+      </fieldset>
+
       <fieldset className="flow-reader-settings__group">
         <legend className="flow-reader-settings__legend">Theme</legend>
 

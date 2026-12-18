@@ -5,6 +5,7 @@
  * break reading. Everything is versioned and validated on read, and nothing
  * personal (no Telegram user, no initData, no tokens) is ever written.
  */
+import { normalizeFlowCategory, type FlowCategorySlug } from './categories';
 
 export const FLOW_READER_STATE_VERSION = 1;
 export const FLOW_READER_STATE_KEY = 'flow_reader_state_v1';
@@ -33,6 +34,8 @@ export type FlowReaderState = {
 };
 
 export type FlowReaderTheme = 'light' | 'sepia' | 'dark';
+export type FlowReaderView = 'feed' | 'grid' | 'categories';
+export type { FlowCategorySlug } from './categories';
 
 export type FlowReaderPrefs = {
   version: typeof FLOW_READER_PREFS_VERSION;
@@ -42,6 +45,8 @@ export type FlowReaderPrefs = {
   /** Multiplier applied to body line-height. */
   lineHeight: number;
   focusMode: boolean;
+  view: FlowReaderView;
+  category: FlowCategorySlug | null;
 };
 
 export const FLOW_READER_FONT_SCALE_MIN = 0.85;
@@ -55,6 +60,8 @@ export const DEFAULT_FLOW_READER_PREFS: FlowReaderPrefs = {
   fontScale: 1,
   lineHeight: 1.75,
   focusMode: false,
+  view: 'feed',
+  category: null,
 };
 
 export type FlowFeedPosition = {
@@ -257,6 +264,8 @@ export function sanitizeFlowReaderPrefs(value: unknown): FlowReaderPrefs {
     fontScale,
     lineHeight,
     focusMode: value.focusMode === true,
+    view: value.view === 'grid' || value.view === 'categories' ? value.view : 'feed',
+    category: normalizeFlowCategory(value.category),
   };
 }
 

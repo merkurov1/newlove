@@ -22,6 +22,9 @@ import {
   normalizeImdbYear,
   type ImdbMetadata,
 } from './imdb';
+import { normalizeFlowCategory, type FlowCategorySlug } from './categories';
+
+export type { FlowCategorySlug } from './categories';
 
 export const FLOW_SITE_URL = 'https://www.merkurov.love';
 export const FLOW_HOME_PATH = '/flow';
@@ -104,6 +107,7 @@ export type FlowLink = {
   image: string | null;
   siteName: string | null;
   domain: string | null;
+  favicon?: string | null;
   inBody: boolean;
   provider?: 'youtube' | 'imdb' | 'web';
   imdb?: ImdbMetadata | null;
@@ -121,6 +125,8 @@ export type FlowContent = {
   visibility: string | null;
   rawType: string;
   contentType: FlowContentType;
+  /** Validated `metadata.category` slug, or `null` when absent/unknown. */
+  category: FlowCategorySlug | null;
   title: string;
   titleSource: FlowTitleSource;
   description: string;
@@ -506,6 +512,7 @@ type PreviewCandidate = {
   image: string | null;
   siteName: string | null;
   domain: string | null;
+  favicon?: string | null;
   provider?: 'youtube' | 'imdb' | 'web';
   imdb?: ImdbMetadata | null;
 };
@@ -592,6 +599,7 @@ function getLinkPreviews(metadata: UnknownRecord): PreviewCandidate[] {
         meaningfulText(record.site_name ?? record.siteName, 160) ??
         (provider === 'imdb' ? 'IMDb' : domain),
       domain,
+      favicon: normalizeHttpUrl(record.favicon ?? record.favicon_url ?? record.faviconUrl),
       provider,
       imdb:
         provider === 'imdb'
@@ -1090,6 +1098,7 @@ export function normalizeFlowItem(
 
   const links: FlowLink[] = previews.map((preview) => ({
     ...preview,
+    favicon: preview.favicon ?? null,
     inBody: false,
   }));
 
@@ -1114,6 +1123,7 @@ export function normalizeFlowItem(
           meaningfulText(metadata.site_name, 160) ??
           (provider === 'imdb' ? 'IMDb' : domain),
         domain,
+        favicon: normalizeHttpUrl(metadata.favicon),
         inBody: false,
         provider,
         imdb:
@@ -1307,6 +1317,7 @@ export function normalizeFlowItem(
     visibility: readString(item.visibility),
     rawType,
     contentType,
+    category: normalizeFlowCategory(metadata.category),
     title,
     titleSource,
     description: truncateGraphemes(description, 300).trim(),

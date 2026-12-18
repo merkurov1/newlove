@@ -53,7 +53,7 @@ describe('GET /api/flow/items', () => {
     const response = await GET(request('/api/flow/items?limit=10&offset=10'));
     const json = await response.json();
 
-    expect(loadFlowItemsPage).toHaveBeenCalledWith(10, 10);
+    expect(loadFlowItemsPage).toHaveBeenCalledWith(10, 10, null);
     expect(response.status).toBe(200);
     expect(response.headers.get('cache-control')).toBe('no-store');
     expect(json).toEqual({
@@ -74,11 +74,41 @@ describe('GET /api/flow/items', () => {
 
     await GET(request('/api/flow/items?limit=999&offset=-5'));
 
-    expect(loadFlowItemsPage).toHaveBeenCalledWith(50, 0);
+    expect(loadFlowItemsPage).toHaveBeenCalledWith(50, 0, null);
 
     await GET(request('/api/flow/items?limit=0&offset=abc'));
 
-    expect(loadFlowItemsPage).toHaveBeenLastCalledWith(10, 0);
+    expect(loadFlowItemsPage).toHaveBeenLastCalledWith(10, 0, null);
+  });
+
+  it('passes a valid category filter through to the shared loader', async () => {
+    loadFlowItemsPage.mockResolvedValue({
+      items: [item],
+      hasMore: false,
+      total: 1,
+      nextOffset: 1,
+    });
+
+    const response = await GET(
+      request('/api/flow/items?limit=10&offset=0&category=heart-and-angel')
+    );
+
+    expect(response.status).toBe(200);
+    expect(loadFlowItemsPage).toHaveBeenCalledWith(10, 0, 'heart-and-angel');
+  });
+
+  it('rejects an unknown category instead of guessing', async () => {
+    const response = await GET(request('/api/flow/items?category=not-a-category'));
+    const json = await response.json();
+
+    expect(response.status).toBe(400);
+    expect(json).toEqual({ error: 'Unknown category.' });
+    expect(loadFlowItemsPage).not.toHaveBeenCalled();
+
+    const empty = await GET(request('/api/flow/items?category='));
+
+    expect(empty.status).toBe(400);
+    expect(loadFlowItemsPage).not.toHaveBeenCalled();
   });
 
   it('returns a JSON 500 with diagnostics when the loader fails', async () => {

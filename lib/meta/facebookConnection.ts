@@ -47,6 +47,7 @@ export type FacebookConnectionState = {
   lastCheckedAt: string | null;
   lastErrorCode: string | null;
   lastErrorMessage: string | null;
+  lastErrorAt: string | null;
 };
 
 export type FacebookPageCredentials = {
@@ -68,6 +69,7 @@ export function emptyFacebookConnectionState(): FacebookConnectionState {
     lastCheckedAt: null,
     lastErrorCode: null,
     lastErrorMessage: null,
+    lastErrorAt: null,
   };
 }
 
@@ -143,6 +145,7 @@ export async function loadFacebookConnectionState(
     lastCheckedAt: readMetaString(meta, 'last_checked_at'),
     lastErrorCode: row.last_error_code,
     lastErrorMessage: redactFacebookDiagnostic(row.last_error_message),
+    lastErrorAt: row.last_error_at ?? null,
   };
 }
 

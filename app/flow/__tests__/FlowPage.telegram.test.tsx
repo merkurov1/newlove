@@ -246,9 +246,15 @@ describe('Telegram Flow layout', () => {
 
     expect(heading).toHaveTextContent('Saved Flow title');
     expect(heading).not.toHaveTextContent('Open Graph headline');
-    expect(
-      document.querySelector('[data-flow-entry-id="linked-entry"] .flow-post__link-grid')
-    ).toHaveTextContent('example.com');
+
+    const card = document.querySelector(
+      '[data-flow-entry-id="linked-entry"] .flow-link'
+    );
+
+    expect(card).not.toBeNull();
+    expect(card).toHaveTextContent('Open Graph headline');
+    expect(card).toHaveTextContent('example.com');
+    expect(card).toHaveTextContent('Linked page description');
   });
 
   it('omits an empty feed title without leaving a broken heading', async () => {
