@@ -1,4 +1,4 @@
-import type { Item } from "./types";
+import type { Item, LinkPreview } from "./types";
 
 export const LAST_DRAFT_KEY = "flow:last-draft-id";
 export const AUTOSAVE_INTERVAL = 10_000;
@@ -450,4 +450,30 @@ export function isProbablyImageUrl(value: string): boolean {
   } catch {
     return false;
   }
+}
+/**
+ * The parse-url API never fails for an unreachable page: it answers with a
+ * fallback record whose title is just the site name/domain and which carries
+ * no description or image. Detect that shape so the composer can say
+ * honestly that only the domain could be read, instead of presenting the
+ * fallback as a successful preview.
+ */
+export function isBareLinkPreview(preview: LinkPreview, url: string): boolean {
+  if (preview.description?.trim() || preview.image?.trim()) return false;
+
+  const imdb = preview.imdb;
+
+  if (imdb && (imdb.title?.trim() || imdb.poster || imdb.rating != null)) {
+    return false;
+  }
+
+  const title = preview.title?.trim().toLowerCase() ?? "";
+
+  if (!title) return true;
+
+  const identities = [url, preview.url, preview.domain, preview.site_name]
+    .map((value) => value?.trim().toLowerCase())
+    .filter(Boolean);
+
+  return identities.includes(title);
 }

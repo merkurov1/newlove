@@ -10,6 +10,7 @@ import {
   completeUrlEndingBefore,
   extractStandaloneUrlsFromText,
   extractUrlsFromText,
+  isBareLinkPreview,
   isYouTubeVideo,
   isProbablyImageUrl,
   normalizeExtractedUrl,
@@ -25,6 +26,14 @@ interface UseNewPostModalParams {
   itemId?: string | null;
   lang?: string | null;
 }
+
+/**
+ * Preview requests are debounced per destination: the attachment and its
+ * skeleton appear synchronously, but the network call waits this long so a
+ * paste followed by typing the same URL (or a double trigger) collapses
+ * into one request. Retries skip the wait.
+ */
+export const LINK_PREVIEW_DEBOUNCE_MS = 300;
 
 function makeId(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random()
@@ -87,6 +96,9 @@ export function useNewPostModal({
   const linkRequestsRef = useRef<Map<string, number>>(new Map());
   const suppressedLinkKeysRef = useRef<Set<string>>(new Set());
   const pendingLinkParsesRef = useRef<Set<number>>(new Set());
+  const linkDebounceRef = useRef<
+    Map<string, { timer: ReturnType<typeof setTimeout>; resolve: () => void }>
+  >(new Map());
   const youtubeRequestSeqRef = useRef(0);
   const pendingYouTubeParsesRef = useRef<Set<number>>(new Set());
   const uploadEpochRef = useRef(0);
@@ -130,6 +142,22 @@ export function useNewPostModal({
     !isUploadingImage &&
     !isClearing;
 
+  // Wake a debounced parse early; its epoch/suppression guards decide
+  // whether it may still fetch or must quietly give up.
+  const cancelLinkDebounce = useCallback((key?: string) => {
+    const entries = key
+      ? [[key, linkDebounceRef.current.get(key)] as const]
+      : Array.from(linkDebounceRef.current.entries());
+
+    for (const [entryKey, pending] of entries) {
+      if (!pending) continue;
+
+      clearTimeout(pending.timer);
+      linkDebounceRef.current.delete(entryKey);
+      pending.resolve();
+    }
+  }, []);
+
   // Reset the composer when it closes.
   useEffect(() => {
     if (!open) {
@@ -138,6 +166,7 @@ export function useNewPostModal({
       linkEpochRef.current += 1;
       youtubeRequestSeqRef.current += 1;
       uploadEpochRef.current += 1;
+      cancelLinkDebounce();
       linkRequestsRef.current.clear();
       suppressedLinkKeysRef.current.clear();
       pendingLinkParsesRef.current.clear();
@@ -261,17 +290,25 @@ export function useNewPostModal({
           if (restoredLinkKeys.has(key)) return;
 
           restoredLinkKeys.add(key);
+
+          const restoredPreview = {
+            ...preview,
+            url,
+            title:
+              typeof preview.title === "string" && preview.title.trim()
+                ? preview.title
+                : url,
+          };
+
           restoredLinks.push({
             id: makeId("link"),
             url,
-            preview: {
-              ...preview,
-              url,
-              title:
-                typeof preview.title === "string" && preview.title.trim()
-                  ? preview.title
-                  : url,
-            },
+            preview: restoredPreview,
+            // A stored bare record is shown as such, with a chance to
+            // re-parse it, instead of masquerading as a full preview.
+            status: isBareLinkPreview(restoredPreview, url)
+              ? "partial"
+              : "ready",
           });
         };
 
@@ -295,6 +332,7 @@ export function useNewPostModal({
                 url: sourceUrl,
                 title: sourceUrl,
               },
+              status: "partial",
             });
           }
         }
@@ -371,7 +409,7 @@ export function useNewPostModal({
     return () => {
       cancelled = true;
     };
-  }, [open, itemId]);
+  }, [open, itemId, cancelLinkDebounce]);
 
   const uploadImageFile = useCallback(
     async (file: File): Promise<FlowImageAttachment> => {
@@ -500,12 +538,22 @@ export function useNewPostModal({
       // Remember the destination so an older parse response cannot restore an
       // attachment the author has just deleted.
       suppressedLinkKeysRef.current.add(urlDedupeKey(removed.url));
+      cancelLinkDebounce(urlDedupeKey(removed.url));
     }
 
     setLinks((prev) => prev.filter((link) => link.id !== id));
   };
 
-  const parseLink = useCallback(async (url: string, options?: { forceLink?: boolean }) => {
+  /** The author accepts the bare link: hide the warning, keep the URL. */
+  const acceptLinkWithoutPreview = (id: string) => {
+    setLinks((prev) =>
+      prev.map((link) =>
+        link.id === id ? { ...link, status: "fallback", error: null } : link
+      )
+    );
+  };
+
+  const parseLink = useCallback(async (url: string, options?: { forceLink?: boolean; immediate?: boolean }) => {
     const normalized = normalizeExtractedUrl(url) ?? normalizePastedUrl(url);
 
     if (!normalized) {
@@ -552,12 +600,17 @@ export function useNewPostModal({
     setError(null);
     setShowLinkInput(false);
 
-    // The destination becomes a first-class attachment synchronously. A slow
-    // preview provider must never be a prerequisite for publishing, and a
-    // failed request must never lose the URL the author supplied.
+    // The destination becomes a first-class attachment synchronously, in
+    // its loading state. A slow preview provider must never be a
+    // prerequisite for publishing, and a failed request must never lose
+    // the URL the author supplied.
     setLinks((prev) => {
       if (prev.some((link) => urlDedupeKey(link.url) === requestKey)) {
-        return prev;
+        return prev.map((link) =>
+          urlDedupeKey(link.url) === requestKey
+            ? { ...link, status: 'loading' as const, error: null }
+            : link
+        );
       }
 
       return [
@@ -569,11 +622,31 @@ export function useNewPostModal({
             url: normalized,
             title: normalized,
           },
+          status: 'loading' as const,
+          error: null,
         },
       ];
     });
 
     try {
+      if (!options?.immediate) {
+        // Debounce per destination: a newer parse of the same URL wakes
+        // this one early, and the isCurrent guard below then retires it
+        // without a request. Different destinations never block each other.
+        cancelLinkDebounce(requestKey);
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(() => {
+            linkDebounceRef.current.delete(requestKey);
+            resolve();
+          }, LINK_PREVIEW_DEBOUNCE_MS);
+
+          linkDebounceRef.current.set(requestKey, { timer, resolve });
+        });
+
+        if (!isCurrent() || suppressedLinkKeysRef.current.has(requestKey)) {
+          return;
+        }
+      }
       const parseUrl = `/api/flow/parse-url?url=${encodeURIComponent(normalized)}`;
       const authHeaders = telegramAuthHeaders();
       const res = Object.keys(authHeaders).length
@@ -606,6 +679,26 @@ export function useNewPostModal({
         return;
       }
 
+      const preview = {
+        url: finalUrl,
+        canonical_url: data.canonical_url || finalUrl,
+        title: data.title || finalUrl,
+        description: data.description,
+        image: data.image,
+        image_width: data.image_width,
+        image_height: data.image_height,
+        site_name: data.site_name,
+        favicon: data.favicon,
+        domain: data.domain,
+        provider: data.provider,
+        imdb: data.imdb,
+      };
+      // The API answers 200 with a domain-only fallback when the page
+      // itself could not be read; that is `partial`, not a real preview.
+      const status = isBareLinkPreview(preview, finalUrl)
+        ? ('partial' as const)
+        : ('ready' as const);
+
       setLinks((prev) => {
         const result: FlowLinkAttachment[] = [];
         let placed = false;
@@ -615,24 +708,7 @@ export function useNewPostModal({
 
           if (key === requestKey || key === finalKey) {
             if (!placed) {
-              result.push({
-                ...link,
-                url: finalUrl,
-                preview: {
-                  url: finalUrl,
-                  canonical_url: data.canonical_url || finalUrl,
-                  title: data.title || finalUrl,
-                  description: data.description,
-                  image: data.image,
-                  image_width: data.image_width,
-                  image_height: data.image_height,
-                  site_name: data.site_name,
-                  favicon: data.favicon,
-                  domain: data.domain,
-                  provider: data.provider,
-                  imdb: data.imdb,
-                },
-              });
+              result.push({ ...link, url: finalUrl, preview, status, error: null });
               placed = true;
             }
 
@@ -646,20 +722,9 @@ export function useNewPostModal({
           result.push({
             id: makeId('link'),
             url: finalUrl,
-            preview: {
-              url: finalUrl,
-              canonical_url: data.canonical_url || finalUrl,
-              title: data.title || finalUrl,
-              description: data.description,
-              image: data.image,
-              image_width: data.image_width,
-              image_height: data.image_height,
-              site_name: data.site_name,
-              favicon: data.favicon,
-              domain: data.domain,
-              provider: data.provider,
-              imdb: data.imdb,
-            },
+            preview,
+            status,
+            error: null,
           });
         }
 
@@ -679,15 +744,22 @@ export function useNewPostModal({
         return;
       }
 
+      // Surface the failure on the attachment itself (with retry / publish
+      // without preview), and keep any preview an earlier parse already
+      // earned instead of wiping it back to the bare URL.
       setLinks((prev) =>
         prev.map((link) =>
           urlDedupeKey(link.url) === requestKey
             ? {
                 ...link,
-                preview: {
-                  url: link.url,
-                  title: link.url,
-                },
+                status: 'error' as const,
+                error:
+                  err instanceof Error
+                    ? err.message
+                    : 'Could not load link preview.',
+                preview: isBareLinkPreview(link.preview, link.url)
+                  ? { url: link.url, title: link.url }
+                  : link.preview,
               }
             : link
         )
@@ -700,7 +772,19 @@ export function useNewPostModal({
       pendingLinkParsesRef.current.delete(requestId);
       setIsParsingLink(pendingLinkParsesRef.current.size > 0);
     }
-  }, []);
+  }, [cancelLinkDebounce]);
+
+  /** Re-run the parser for one attachment, without the debounce wait. */
+  const retryLink = useCallback(
+    (id: string) => {
+      const link = links.find((candidate) => candidate.id === id);
+
+      if (!link) return;
+
+      void parseLink(link.url, { forceLink: true, immediate: true });
+    },
+    [links, parseLink]
+  );
 
   const parseYouTube = useCallback(async (url: string) => {
     const normalized = normalizeExtractedUrl(url) ?? normalizePastedUrl(url);
@@ -860,6 +944,11 @@ export function useNewPostModal({
     // not refresh the closure, so a local flag keeps the first video.
     let hasYouTubeAttachment = Boolean(youtubeUrl || youtubeMetadata);
 
+    // Attachments insert synchronously in paste order; their debounced
+    // preview requests then run in parallel instead of queueing behind
+    // each other.
+    const pendingParses: Promise<void>[] = [];
+
     for (const url of urls) {
       if (isProbablyImageUrl(url)) {
         setImages((prev) =>
@@ -879,14 +968,16 @@ export function useNewPostModal({
         // Keep the first video and process other URLs as links.
         if (!hasYouTubeAttachment) {
           hasYouTubeAttachment = true;
-          await parseYouTube(url);
+          pendingParses.push(parseYouTube(url));
         } else {
-          await parseLink(url, { forceLink: true });
+          pendingParses.push(parseLink(url, { forceLink: true }));
         }
       } else {
-        await parseLink(url);
+        pendingParses.push(parseLink(url));
       }
     }
+
+    await Promise.all(pendingParses);
   };
 
   /**
@@ -1234,6 +1325,7 @@ export function useNewPostModal({
       uploadEpochRef.current += 1;
       linkRequestsRef.current.clear();
       suppressedLinkKeysRef.current.clear();
+      cancelLinkDebounce();
       pendingLinkParsesRef.current.clear();
       pendingYouTubeParsesRef.current.clear();
       pendingUploadsRef.current.clear();
@@ -1297,6 +1389,8 @@ export function useNewPostModal({
     setBodyMd,
     links,
     parseLink,
+    retryLink,
+    acceptLinkWithoutPreview,
     removeLink,
     showLinkInput,
     setShowLinkInput,

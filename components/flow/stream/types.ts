@@ -23,6 +23,10 @@ export type FlowLink = {
   siteName: string | null;
   domain: string | null;
   inBody: boolean;
+  /** Present on normalized feed payloads; absent on older fixtures. */
+  provider?: 'youtube' | 'imdb' | 'web';
+  imdb?: import('@/lib/flow/imdb').ImdbMetadata | null;
+  favicon?: string | null;
 };
 
 export type FlowItem = {
@@ -32,6 +36,8 @@ export type FlowItem = {
   lang: string;
   type: string;
   contentType: string;
+  /** Validated `metadata.category` slug from the server, or `null`. */
+  category?: string | null;
   status: string;
   visibility: string;
   body_md?: string | null;

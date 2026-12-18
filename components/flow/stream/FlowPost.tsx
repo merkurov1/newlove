@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useEffect, useRef, type CSSProperties } from 'react';
 
 import FlowImageComponent from '@/components/flow/FlowImage';
+import FlowLinkCard from '@/components/flow/FlowLinkCard';
 import { internalFlowPath } from '@/lib/flow/linkKind';
 
 import { mediaMatches } from './media';
@@ -180,36 +181,37 @@ function SourceLink({
   );
 }
 
-function LinkBody({
+/**
+ * Attached links render as the same large plate the composer previewed and
+ * the reader shows. The author's own text stays above the card as a comment;
+ * the card itself carries the destination's title, image and source.
+ */
+function LinkCards({
   body,
-  link,
+  links,
   itemHref,
 }: {
   body: string;
-  link: FlowLink | null;
+  links: FlowLink[];
   itemHref: string;
 }) {
-  const domain = link ? link.domain || domainOf(link.url) : '';
+  if (!body && links.length === 0) return null;
 
   return (
-    <div className="flow-post__link-grid" data-reveal style={reveal(REVEAL.link)}>
-      <div className="flow-post__link-copy">
-        {body && <p className="flow-post__text flow-post__text--link">{body}</p>}
-        {link && (
-          <SourceLink url={link.url} label={domain ? `${domain} ↗` : 'Source ↗'} />
-        )}
-      </div>
+    <div data-reveal style={reveal(REVEAL.link)}>
+      {body && <p className="flow-post__text flow-post__text--link">{body}</p>}
 
-      {link?.image && (
-        <Link href={itemHref} className="flow-post__link-media" data-media>
-          <FlowImageComponent
-            src={link.image}
-            alt=""
-            aspectRatio="4 / 3"
-            objectFit="cover"
-            sizes="(max-width: 720px) 100vw, 260px"
-          />
-        </Link>
+      {links.length > 0 && (
+        <div className="flow-post__link-cards">
+          {links.map((link) => (
+            <FlowLinkCard
+              key={link.url}
+              link={link}
+              itemHref={itemHref}
+              variant="card"
+            />
+          ))}
+        </div>
       )}
     </div>
   );
@@ -266,12 +268,18 @@ export default function FlowPost({ item, admin, onEdit, onDelete }: FlowPostProp
   const link = links[0] ?? null;
   const video = videos[0] ?? null;
   const body = (item.bodyExcerpt || item.bodyText || '').trim();
+  // A link card carries the destination's own title, so the post heading
+  // only appears when the author saved a distinct title of their own.
   const title =
-    item.showTitle && item.title
-      ? item.title
-      : kind === 'link' || kind === 'video'
-        ? item.title || link?.title || video?.title || ''
-        : '';
+    kind === 'link'
+      ? item.title && item.title.trim() !== (link?.title ?? '').trim()
+        ? item.title
+        : ''
+      : item.showTitle && item.title
+        ? item.title
+        : kind === 'video'
+          ? item.title || video?.title || ''
+          : '';
   const articleRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
@@ -402,7 +410,14 @@ export default function FlowPost({ item, admin, onEdit, onDelete }: FlowPostProp
           )}
 
         {kind === 'link' && (
-          <LinkBody body={body} link={link} itemHref={href} />
+          <LinkCards body={body} links={links} itemHref={href} />
+        )}
+
+        {/* Attachments on other kinds were previously invisible in the
+            feed; the same card now follows the text/media. Video posts keep
+            their own body so the destination is not shown twice. */}
+        {kind !== 'link' && kind !== 'video' && links.length > 0 && (
+          <LinkCards body="" links={links} itemHref={href} />
         )}
 
         {kind === 'video' && video && (
