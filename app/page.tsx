@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { HomeIntro } from '@/components/home/HomeIntro';
 import HomeFlow from '@/components/home/HomeFlow';
 import HomeArtEngine from '@/components/home/HomeArtEngine';
+import { HomeShowcase } from '@/components/home/HomeShowcase';
 import HomeIndex from '@/components/home/HomeIndex';
 import { pageMetadata, ROUTE_COPY } from '@/lib/seo';
 import { JsonLd } from '@/components/seo/JsonLd';
@@ -71,6 +72,8 @@ export default async function Home() {
               </PierrotSectionLink>
             </div>
           </section>
+
+          <HomeShowcase />
 
           <div className="grid min-w-0 grid-cols-1 gap-14 lg:grid-cols-[7fr_5fr] lg:gap-14">
             <HomeFlow items={flowItems} />
