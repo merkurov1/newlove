@@ -9,6 +9,7 @@ import {
   type CSSProperties,
   type ReactNode,
 } from 'react';
+import { FolderOpen, LayoutGrid, Play, Rows3 } from 'lucide-react';
 
 import NewPostModal from '@/components/flow/NewPostModal';
 import useIsTelegram from '@/components/useIsTelegram';
@@ -16,11 +17,25 @@ import { useTelegramBottomButton } from '@/components/telegram/useTelegramBottom
 import { telegramAuthHeaders } from '@/lib/telegram/clientAuth';
 import { hapticSelection } from '@/lib/telegram/webApp';
 import {
+  DEFAULT_FLOW_READER_PREFS,
   readFlowFeedPosition,
+  readFlowReaderPrefs,
+  safeLocalStorage,
   safeSessionStorage,
+  sanitizeFlowReaderPrefs,
   writeFlowFeedPosition,
+  writeFlowReaderPrefs,
+  type FlowCategorySlug,
   type FlowFeedPosition,
+  type FlowReaderPrefs,
+  type FlowReaderView,
 } from '@/lib/flow/readerState';
+import {
+  FLOW_CATEGORIES,
+  flowCategoryLabel,
+  normalizeFlowCategory,
+} from '@/lib/flow/categories';
+import FlowImage from '@/components/flow/FlowImage';
 import { flowToneForItem } from '@/lib/flow/tone';
 import { GA_EVENTS, trackGaEvent } from '@/lib/analytics/ga4';
 
@@ -32,7 +47,12 @@ import {
   FlowTopBar,
   PointerLight,
 } from '@/components/flow/stream/FlowChrome';
-import type { FlowItem, FlowResponse } from '@/components/flow/stream/types';
+import {
+  flowItemDate,
+  flowItemHref,
+  type FlowItem,
+  type FlowResponse,
+} from '@/components/flow/stream/types';
 import { mediaMatches } from '@/components/flow/stream/media';
 
 const PAGE_SIZE = 10;
@@ -60,6 +80,139 @@ function Message({ children, action }: { children: ReactNode; action?: ReactNode
   );
 }
 
+const FLOW_VIEWS: Array<{ value: FlowReaderView; label: string; Icon: typeof Rows3 }> = [
+  { value: 'feed', label: 'Feed', Icon: Rows3 },
+  { value: 'grid', label: 'Grid', Icon: LayoutGrid },
+  { value: 'categories', label: 'Categories', Icon: FolderOpen },
+];
+
+/** The API category filter implied by the current preferences, if any. */
+function categoryFilterFor(prefs: FlowReaderPrefs): FlowCategorySlug | null {
+  return prefs.view === 'categories' ? prefs.category : null;
+}
+
+/**
+ * Floating view switcher for the index. It writes through the same reader
+ * preferences as the appearance settings, so the choice made here is the
+ * choice the reader dialog shows, and vice versa.
+ */
+function FlowViewBar({
+  prefs,
+  onChange,
+}: {
+  prefs: FlowReaderPrefs;
+  onChange: (patch: Partial<Omit<FlowReaderPrefs, 'version'>>) => void;
+}) {
+  return (
+    <div className="flow-viewbar">
+      <div className="flow-viewbar__segmented" role="group" aria-label="Flow view">
+        {FLOW_VIEWS.map(({ value, label, Icon }) => (
+          <button
+            key={value}
+            type="button"
+            className="flow-viewbar__view"
+            aria-pressed={prefs.view === value}
+            onClick={() => onChange({ view: value })}
+          >
+            <Icon size={14} strokeWidth={1.5} aria-hidden="true" />
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {prefs.view === 'categories' && (
+        <div className="flow-viewbar__categories" role="group" aria-label="Category">
+          {FLOW_CATEGORIES.map((category) => (
+            <button
+              key={category.slug}
+              type="button"
+              className="flow-viewbar__category"
+              aria-pressed={prefs.category === category.slug}
+              onClick={() =>
+                onChange({
+                  category: prefs.category === category.slug ? null : category.slug,
+                })
+              }
+            >
+              {category.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** One publication as a grid card: cover first, then date, title, excerpt. */
+function FlowGridCard({
+  item,
+  admin,
+  onEdit,
+  onDelete,
+}: {
+  item: FlowItem;
+  admin: boolean;
+  onEdit: () => void;
+  onDelete: () => void;
+}) {
+  const video = item.videos?.[0];
+  const cover =
+    item.images?.[0]?.url ??
+    video?.thumbnail ??
+    item.links?.find((link) => link.image)?.image ??
+    null;
+  const excerpt = (item.bodyExcerpt || item.description || '').trim();
+  const title = (item.title || '').trim() || excerpt || 'Untitled';
+  const date = flowItemDate(item);
+  const category = flowCategoryLabel(normalizeFlowCategory(item.category));
+  const meta = [date, category].filter(Boolean).join(' · ');
+
+  return (
+    <article className="flow-grid-card" data-flow-entry-id={item.id}>
+      <Link href={flowItemHref(item)} className="flow-grid-card__link">
+        {cover ? (
+          <span className="flow-grid-card__media">
+            <FlowImage
+              src={cover}
+              alt={item.images?.[0]?.alt || title}
+              sizes="(max-width: 640px) 100vw, (max-width: 1100px) 50vw, 33vw"
+              aspectRatio="4 / 3"
+            />
+            {video && (
+              <span className="flow-grid-card__play" aria-hidden="true">
+                <Play size={16} strokeWidth={1.5} />
+              </span>
+            )}
+          </span>
+        ) : (
+          <span className="flow-grid-card__media flow-grid-card__media--text">
+            <span>{excerpt || title}</span>
+          </span>
+        )}
+
+        <span className="flow-grid-card__body">
+          {meta && <span className="flow-grid-card__meta">{meta}</span>}
+          <span className="flow-grid-card__title">{title}</span>
+          {excerpt && excerpt !== title && (
+            <span className="flow-grid-card__excerpt">{excerpt}</span>
+          )}
+        </span>
+      </Link>
+
+      {admin && (
+        <div className="flow-grid-card__admin">
+          <button type="button" onClick={onEdit}>
+            Edit
+          </button>
+          <button type="button" onClick={onDelete}>
+            Delete
+          </button>
+        </div>
+      )}
+    </article>
+  );
+}
+
 export default function FlowFeedClient({
   initialItems,
   initialHasMore,
@@ -80,10 +233,17 @@ export default function FlowFeedClient({
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
   const [loadError, setLoadError] = useState<string | null>(null);
+  // Server markup is always the plain feed; stored view preferences are
+  // applied after mount so hydration stays deterministic.
+  const [prefs, setPrefs] = useState<FlowReaderPrefs>(DEFAULT_FLOW_READER_PREFS);
+  const [prefsReady, setPrefsReady] = useState(false);
   const isTelegram = useIsTelegram();
 
   const observerRef = useRef<HTMLDivElement>(null);
   const isFetchingRef = useRef(false);
+  const fetchSeqRef = useRef(0);
+  const prefsRef = useRef<FlowReaderPrefs>(DEFAULT_FLOW_READER_PREFS);
+  const filterRef = useRef<FlowCategorySlug | null>(null);
   const itemsRef = useRef<FlowItem[]>(initialItems);
   const mountedRef = useRef(false);
   const flowViewSentRef = useRef(false);
@@ -95,7 +255,13 @@ export default function FlowFeedClient({
   } | null>(null);
 
   const loadItems = useCallback(async (reset = false) => {
-    if (isFetchingRef.current) return;
+    // Pagination never overlaps itself, but a reset (view/category change,
+    // refresh) supersedes whatever is in flight: only the latest request
+    // may write state, so a slow unfiltered page cannot land on top of a
+    // category the reader has already chosen.
+    if (!reset && isFetchingRef.current) return;
+
+    const seq = ++fetchSeqRef.current;
 
     isFetchingRef.current = true;
 
@@ -108,7 +274,15 @@ export default function FlowFeedClient({
 
     try {
       const offset = reset ? 0 : itemsRef.current.length;
-      const response = await fetch(`/api/flow/items?limit=${PAGE_SIZE}&offset=${offset}`, {
+      const params = new URLSearchParams({
+        limit: String(PAGE_SIZE),
+        offset: String(offset),
+      });
+      const category = filterRef.current;
+
+      if (category) params.set('category', category);
+
+      const response = await fetch(`/api/flow/items?${params.toString()}`, {
         cache: 'no-store',
       });
 
@@ -118,7 +292,7 @@ export default function FlowFeedClient({
         throw new Error(json.error || 'Could not load Flow.');
       }
 
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || seq !== fetchSeqRef.current) return;
 
       const incoming = Array.isArray(json.items) ? json.items : [];
       const nextItems = reset
@@ -143,19 +317,51 @@ export default function FlowFeedClient({
 
       setLoadError(null);
     } catch (error) {
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || seq !== fetchSeqRef.current) return;
 
       console.error('[flow] failed to load items:', error);
       setLoadError(error instanceof Error ? error.message : 'Could not load Flow.');
     } finally {
-      isFetchingRef.current = false;
+      // A superseded request leaves the flags to its successor.
+      if (seq === fetchSeqRef.current) {
+        isFetchingRef.current = false;
 
-      if (mountedRef.current) {
-        setLoading(false);
-        setLoadingMore(false);
+        if (mountedRef.current) {
+          setLoading(false);
+          setLoadingMore(false);
+        }
       }
     }
   }, []);
+
+  /**
+   * Apply a view/category choice: persist it with the reader preferences
+   * and reload only when the implied API filter actually changes (feed ⇄
+   * grid reuses the loaded page; entering/leaving a category refetches).
+   */
+  const updateViewPrefs = useCallback(
+    (patch: Partial<Omit<FlowReaderPrefs, 'version'>>) => {
+      const previousView = prefsRef.current.view;
+      const next = sanitizeFlowReaderPrefs({ ...prefsRef.current, ...patch });
+
+      prefsRef.current = next;
+      writeFlowReaderPrefs(safeLocalStorage(), next);
+      setPrefs(next);
+      hapticSelection();
+
+      const nextFilter = categoryFilterFor(next);
+
+      if (nextFilter !== filterRef.current) {
+        filterRef.current = nextFilter;
+        setActiveIndex(0);
+        window.scrollTo({ top: 0, behavior: 'auto' });
+        void loadItems(true);
+      } else if (next.view !== previousView) {
+        window.scrollTo({ top: 0, behavior: 'auto' });
+      }
+    },
+    [loadItems]
+  );
 
   const checkAdmin = useCallback(async () => {
     try {
@@ -208,7 +414,16 @@ export default function FlowFeedClient({
       trackGaEvent(GA_EVENTS.flowView, { section: 'flow' });
     }
 
-    if (itemsRef.current.length === 0) {
+    // Stored view preferences: grid re-renders the server page as-is, a
+    // selected category replaces it with the filtered first page.
+    const stored = readFlowReaderPrefs(safeLocalStorage());
+
+    prefsRef.current = stored;
+    filterRef.current = categoryFilterFor(stored);
+    setPrefs(stored);
+    setPrefsReady(true);
+
+    if (filterRef.current || itemsRef.current.length === 0) {
       void loadItems(true);
     }
     void checkAdmin();
@@ -226,13 +441,15 @@ export default function FlowFeedClient({
   }, [checkAdmin, loadItems]);
 
   // The exhibition scrolls one publication at a time. Only the Flow route
-  // owns this snap behaviour; every other page is untouched.
+  // owns this snap behaviour; every other page is untouched. The grid is a
+  // free-scrolling overview, so mandatory snap would trap it.
   useEffect(() => {
     const root = document.documentElement;
-    root.classList.add('flow-d-scroll');
+
+    root.classList.toggle('flow-d-scroll', prefs.view !== 'grid');
 
     return () => root.classList.remove('flow-d-scroll');
-  }, []);
+  }, [prefs.view]);
 
   // Persist a stable anchor, not just a pixel offset: images can load, the
   // Telegram viewport can resize and pagination can change the total height.
@@ -241,6 +458,10 @@ export default function FlowFeedClient({
     let lastSavedAt = 0;
 
     const persist = () => {
+      // The saved anchor belongs to the plain feed; browsing the grid or a
+      // category must not overwrite the reader's place in it.
+      if (prefsRef.current.view !== 'feed') return;
+
       const entries = Array.from(
         document.querySelectorAll<HTMLElement>('[data-flow-entry-id]')
       );
@@ -301,7 +522,14 @@ export default function FlowFeedClient({
   }, []);
 
   useEffect(() => {
-    if (loading || scrollRestoredRef.current || items.length === 0) return;
+    // Wait for the stored view: restoring a feed anchor into the grid or a
+    // filtered category would page through unrelated items looking for it.
+    if (!prefsReady || loading || scrollRestoredRef.current || items.length === 0) return;
+
+    if (prefs.view !== 'feed') {
+      scrollRestoredRef.current = true;
+      return;
+    }
 
     if (!pendingRestoreRef.current) {
       pendingRestoreRef.current = {
@@ -355,7 +583,7 @@ export default function FlowFeedClient({
         window.scrollTo({ top: position.scrollY, behavior: 'auto' })
       );
     }
-  }, [hasMore, items.length, loadItems, loading, loadingMore]);
+  }, [hasMore, items.length, loadItems, loading, loadingMore, prefs.view, prefsReady]);
 
   useEffect(() => {
     if (!hasMore || loadingMore || loading || loadError) return;
@@ -380,7 +608,7 @@ export default function FlowFeedClient({
   // The publication crossing the middle of the viewport owns the tone and the
   // active tick. A centre band works for both short and very tall posts.
   useEffect(() => {
-    if (items.length === 0) return;
+    if (items.length === 0 || prefs.view === 'grid') return;
 
     const nodes = Array.from(
       document.querySelectorAll<HTMLElement>('.flow-post[data-flow-entry-id]')
@@ -404,7 +632,7 @@ export default function FlowFeedClient({
 
     nodes.forEach((node) => observer.observe(node));
     return () => observer.disconnect();
-  }, [items.length]);
+  }, [items.length, prefs.view]);
 
   const goTo = useCallback((index: number) => {
     const nodes = Array.from(
@@ -451,6 +679,9 @@ export default function FlowFeedClient({
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      // One-publication keyboard paging belongs to the feed layouts; the
+      // grid keeps native arrow/space scrolling.
+      if (prefsRef.current.view === 'grid') return;
       if (archiveOpen || composerOpen || editingId) return;
       if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
       if (isTypingTarget(event.target)) return;
@@ -502,13 +733,16 @@ export default function FlowFeedClient({
   });
 
   const activeItem = items[activeIndex] ?? items[0] ?? null;
-  const tone = activeItem ? flowToneForItem(activeItem) : null;
+  const tone = prefs.view === 'grid' || !activeItem ? null : flowToneForItem(activeItem);
   const toneStyle = tone ? ({ '--flow-tone': tone } as CSSProperties) : undefined;
+  const activeCategoryLabel =
+    prefs.view === 'categories' ? flowCategoryLabel(prefs.category) : null;
 
   return (
     <div
       className="flow-d flow-stream"
       data-toned={tone ? 'true' : 'false'}
+      data-view={prefs.view}
       style={toneStyle}
     >
       <PointerLight />
@@ -521,6 +755,8 @@ export default function FlowFeedClient({
         }}
         showWrite={isAdmin}
       />
+
+      <FlowViewBar prefs={prefs} onChange={updateViewPrefs} />
 
       <main className="flow-stream__track" aria-label="Flow stream">
         <h1 className="sr-only">Flow</h1>
@@ -545,20 +781,36 @@ export default function FlowFeedClient({
               </button>
             }
           >
-            Nothing here yet.
+            {activeCategoryLabel
+              ? `Nothing in ${activeCategoryLabel} yet.`
+              : 'Nothing here yet.'}
           </Message>
         ) : (
           <>
-            {items.map((item, index) => (
-              <FlowPost
-                key={item.id}
-                item={item}
-                index={index}
-                admin={isAdmin}
-                onEdit={() => setEditingId(item.id)}
-                onDelete={() => void deleteItem(item)}
-              />
-            ))}
+            {prefs.view === 'grid' ? (
+              <div className="flow-grid">
+                {items.map((item) => (
+                  <FlowGridCard
+                    key={item.id}
+                    item={item}
+                    admin={isAdmin}
+                    onEdit={() => setEditingId(item.id)}
+                    onDelete={() => void deleteItem(item)}
+                  />
+                ))}
+              </div>
+            ) : (
+              items.map((item, index) => (
+                <FlowPost
+                  key={item.id}
+                  item={item}
+                  index={index}
+                  admin={isAdmin}
+                  onEdit={() => setEditingId(item.id)}
+                  onDelete={() => void deleteItem(item)}
+                />
+              ))
+            )}
 
             <section
               ref={observerRef}
@@ -599,11 +851,11 @@ export default function FlowFeedClient({
         )}
       </main>
 
-      {items.length > 1 && !archiveOpen && (
+      {prefs.view !== 'grid' && items.length > 1 && !archiveOpen && (
         <FlowRail items={items} activeIndex={activeIndex} onSelect={goTo} />
       )}
 
-      {items.length > 0 && !archiveOpen && (
+      {prefs.view !== 'grid' && items.length > 0 && !archiveOpen && (
         <FlowPager
           index={activeIndex}
           total={total}

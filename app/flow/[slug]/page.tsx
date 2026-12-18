@@ -17,9 +17,10 @@ import { flowToneForItem } from '@/lib/flow/tone';
 import { resolveFlowMetadataFromContent, type FlowSocialMetadata } from '@/lib/flow/metadata';
 import { getCachedFlowItem, getCachedFlowNeighbors } from '@/lib/flow/items-cash';
 import { readDistributionUrl } from '@/lib/flow/distribution';
-import { isInternalFlowHref, internalFlowPath } from '@/lib/flow/linkKind';
+import { isInternalFlowHref } from '@/lib/flow/linkKind';
 import PierrotContextBlock from '@/components/flow/PierrotContextBlock';
 import FlowImageComponent from '@/components/flow/FlowImage';
+import FlowLinkCard from '@/components/flow/FlowLinkCard';
 import FlowHomeScreenPrompt from '@/components/flow/FlowHomeScreenPrompt';
 import FlowReaderShell from '@/components/flow/FlowReaderShell';
 import FlowShare from '@/components/flow/FlowShare';
@@ -541,31 +542,26 @@ function VideoBlock({ videos }: { videos: FlowVideo[] }) {
   );
 }
 
-function SmartLinks({ links }: { links: FlowLink[] }) {
+function SmartLinks({
+  links,
+  itemHref,
+}: {
+  links: FlowLink[];
+  itemHref: string;
+}) {
   if (links.length === 0) return null;
 
   return (
     <div className="flow-item__links">
-      {links.map((link) => {
-        const domain = link.siteName || link.domain || link.url;
-        const internal = internalFlowPath(link.url);
-
-        return internal ? (
-          <Link key={link.url} href={internal} className="flow-item__source">
-            {domain} ↗
-          </Link>
-        ) : (
-          <a
-            key={link.url}
-            href={link.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="flow-item__source"
-          >
-            {domain} ↗
-          </a>
-        );
-      })}
+      {links.map((link) => (
+        <FlowLinkCard
+          key={link.url}
+          link={link}
+          itemHref={itemHref}
+          variant="reader"
+          hrefMode="external"
+        />
+      ))}
     </div>
   );
 }
@@ -601,7 +597,7 @@ function FlowHero({
       {!imagesFirst && <SmartGallery images={content.images} />}
       {!videosFirst && <VideoBlock videos={content.videos} />}
 
-      <SmartLinks links={links} />
+      <SmartLinks links={links} itemHref={content.slug ? `/flow/${content.slug}` : '/flow'} />
 
       {!content.body &&
         content.images.length === 0 &&
