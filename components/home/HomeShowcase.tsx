@@ -120,9 +120,6 @@ export function HomeShowcase() {
             <div className="grid md:grid-cols-2">
               <div className="flex flex-col justify-center gap-5 p-7 sm:p-10">
                 <div className="flex flex-wrap items-center gap-3">
-                  <p className="font-mono text-[10px] uppercase tracking-[0.28em] text-[#F5F2EB]/60">
-                    New work · 2026
-                  </p>
                   <span className="inline-flex items-center gap-2 border border-[#F5F2EB]/30 px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.24em]">
                     <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
                     Online
@@ -168,7 +165,7 @@ export function HomeShowcase() {
             <article className="flex h-full flex-col overflow-hidden border border-[#1D1B18]/12 bg-white/40">
               <div className="relative h-52 shrink-0 sm:h-60">
                 <Image
-                  src="https://txvkqcitalfbjytmnawq.supabase.co/storage/v1/object/public/media/home/digital-temple.jpg"
+                  src="https://txvkqcitalfbjytmnawq.supabase.co/storage/v1/object/public/media/home/digital-temple-v2.jpg"
                   alt="Digital Temple — stained-glass windows, a red heart, Pierrot"
                   fill
                   sizes="(max-width: 768px) 100vw, 50vw"
