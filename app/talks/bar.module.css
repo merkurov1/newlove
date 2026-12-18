@@ -8,10 +8,14 @@
   --bar-muted: #a39a88;
   --bar-panel: #171310;
   --bar-panel-2: #1e1913;
-  background: var(--bar-bg);
+  background:
+    radial-gradient(ellipse 72% 52% at 50% 16%, rgba(217, 165, 91, 0.1), transparent 68%),
+    radial-gradient(ellipse 90% 65% at 50% 108%, rgba(0, 0, 0, 0.42), transparent 70%),
+    var(--bar-bg);
   color: var(--bar-cream);
   font-family: var(--bar-font-sans, 'Manrope', system-ui, sans-serif);
   min-height: 100dvh;
+  overflow-x: hidden;
   /* Шапка сайта фиксированная — оставляем ей место. */
   padding: clamp(96px, 14vh, 140px) 16px 64px;
 }
@@ -22,6 +26,7 @@
   display: flex;
   flex-direction: column;
   align-items: center;
+  position: relative;
 }
 
 .monoLabel {
@@ -36,10 +41,57 @@
   width: 100%;
   display: flex;
   justify-content: space-between;
+  align-items: center;
   gap: 16px;
   flex-wrap: wrap;
   border-bottom: 1px solid var(--bar-line);
   padding-bottom: 12px;
+}
+
+.headerRight {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.languageSwitcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  border: 1px solid var(--bar-line);
+  border-radius: 999px;
+  padding: 2px;
+  background: rgba(23, 19, 16, 0.6);
+}
+
+.languageButton {
+  background: transparent;
+  border: none;
+  border-radius: 999px;
+  padding: 4px 8px;
+  color: var(--bar-muted);
+  font-family: var(--bar-font-mono, 'JetBrains Mono', ui-monospace, monospace);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+  transition:
+    color 0.2s ease,
+    background 0.2s ease;
+}
+
+.languageButton:hover {
+  color: var(--bar-cream);
+}
+
+.languageButton:focus-visible {
+  outline: 1px solid var(--bar-amber);
+  outline-offset: 2px;
+}
+
+.languageButtonActive {
+  background: rgba(217, 165, 91, 0.16);
+  color: var(--bar-amber);
 }
 
 .title {
@@ -51,6 +103,7 @@
   margin: 20px 0 8px;
   text-align: center;
   color: var(--bar-cream);
+  text-shadow: 0 0 42px rgba(217, 165, 91, 0.12);
 }
 
 .subtitle {
@@ -93,6 +146,22 @@
   flex-direction: column;
   align-items: center;
   gap: 12px;
+  position: relative;
+  isolation: isolate;
+}
+
+/* Тёплый свет лампы над стойкой — единственный источник света в зале. */
+.piero::before {
+  content: '';
+  position: absolute;
+  top: -14%;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(440px, 86vw);
+  aspect-ratio: 1;
+  background: radial-gradient(circle, rgba(217, 165, 91, 0.16), transparent 64%);
+  pointer-events: none;
+  z-index: -1;
 }
 
 .pieroPhotoWrap {
@@ -102,6 +171,9 @@
   border: 1px solid var(--bar-line);
   border-radius: 999px 999px 14px 14px;
   background: var(--bar-panel);
+  box-shadow:
+    0 24px 64px rgba(0, 0, 0, 0.45),
+    inset 0 0 0 1px rgba(239, 230, 210, 0.04);
 }
 
 .pieroPhoto {
@@ -109,7 +181,9 @@
   height: 100%;
   object-fit: cover;
   filter: sepia(0.35) saturate(0.85) contrast(1.02);
-  transition: filter 1.2s ease, opacity 1.2s ease;
+  transition:
+    filter 1.2s ease,
+    opacity 1.2s ease;
 }
 
 .pieroAsleep .pieroPhoto {
@@ -191,15 +265,33 @@
   margin-top: 16px;
 }
 
+.notice {
+  font-family: var(--bar-font-mono, 'JetBrains Mono', ui-monospace, monospace);
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--bar-amber);
+  margin: 10px 0 0;
+  text-align: center;
+}
+
 /* ------------------------------------------------------------------ места */
 
 .seats {
   width: 100%;
+  max-width: 1040px;
   display: flex;
   align-items: flex-end;
+  justify-content: center;
   margin-top: 128px; /* место под реплики над ромбами */
-  padding-top: 18px;
+  padding: 18px 8px 10px;
   border-top: 1px solid var(--bar-line);
+  border-radius: 0 0 18px 18px;
+  /* Стойка: тонкая тёплая грань и мягкая тень под ней. */
+  box-shadow:
+    0 -1px 0 rgba(239, 230, 210, 0.035),
+    0 28px 60px rgba(0, 0, 0, 0.28);
+  background: linear-gradient(180deg, rgba(217, 165, 91, 0.035), rgba(23, 19, 16, 0.28));
 }
 
 .seatCell {
@@ -208,7 +300,7 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10px;
+  gap: 9px;
   min-width: 0;
 }
 
@@ -218,17 +310,18 @@
   left: 50%;
   transform: translateX(-50%);
   width: max-content;
-  max-width: 172px;
-  background: var(--bar-panel);
+  max-width: 164px;
+  background: linear-gradient(180deg, var(--bar-panel-2), var(--bar-panel));
   border: 1px solid var(--bar-line);
   border-radius: 12px;
   padding: 8px 11px;
-  font-size: 13px;
+  font-size: 12.5px;
   line-height: 1.4;
   color: var(--bar-cream);
   pointer-events: none;
   transition: opacity 1s linear;
   overflow-wrap: anywhere;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.32);
 }
 
 /* Соседние реплики на разной высоте — меньше перекрытий. */
@@ -281,7 +374,10 @@
   transform: rotate(45deg);
   border: 1px solid var(--bar-line);
   border-radius: 6px;
-  transition: border-color 0.25s ease, background 0.25s ease, box-shadow 0.25s ease;
+  transition:
+    border-color 0.25s ease,
+    background 0.25s ease,
+    box-shadow 0.25s ease;
 }
 
 .initials {
@@ -296,19 +392,31 @@
 .seatFree .diamond {
   border-style: dashed;
   background: transparent;
+  opacity: 0.72;
 }
 
 .seatFree:hover .diamond,
 .seatFree:focus-visible .diamond {
   border-color: var(--bar-amber);
+  opacity: 1;
 }
 
 .seatTaken .diamond {
-  background: var(--bar-panel-2);
+  background: linear-gradient(145deg, #2a231b, var(--bar-panel-2));
+  border-color: #6b5d46;
+  box-shadow: inset 0 0 0 1px rgba(239, 230, 210, 0.05);
 }
 
 .seatTaken:hover .diamond {
-  border-color: var(--bar-muted);
+  border-color: var(--bar-cream);
+}
+
+.seat:focus-visible {
+  outline: none;
+}
+
+.seat:focus-visible .diamond {
+  box-shadow: 0 0 0 3px rgba(217, 165, 91, 0.28);
 }
 
 .seatMine .diamond {
@@ -348,6 +456,10 @@
   color: var(--bar-muted);
 }
 
+.seatNumberTaken {
+  color: rgba(239, 230, 210, 0.72);
+}
+
 /* --------------------------------------------------------------- действия */
 
 .primaryButton,
@@ -363,7 +475,10 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: background 0.2s ease, border-color 0.2s ease, opacity 0.2s ease;
+  transition:
+    background 0.2s ease,
+    border-color 0.2s ease,
+    opacity 0.2s ease;
 }
 
 .primaryButton {
@@ -427,6 +542,10 @@
   align-items: center;
   gap: 10px;
   margin-top: 30px;
+  padding: 8px;
+  border: 1px solid rgba(74, 65, 50, 0.55);
+  border-radius: 999px;
+  background: rgba(23, 19, 16, 0.62);
   flex-wrap: wrap;
   justify-content: center;
 }
@@ -477,7 +596,8 @@
 .cardBackdrop {
   position: fixed;
   inset: 0;
-  background: rgba(6, 5, 4, 0.66);
+  background: rgba(6, 5, 4, 0.72);
+  backdrop-filter: blur(3px);
   display: flex;
   align-items: flex-end;
   justify-content: center;
@@ -597,11 +717,18 @@
   width: 100%;
   border: 1px solid var(--bar-line);
   border-radius: 16px;
-  background: var(--bar-panel);
+  background: linear-gradient(180deg, rgba(30, 25, 19, 0.92), rgba(23, 19, 16, 0.96));
   padding: 18px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 16px;
+  box-sizing: border-box;
+}
+
+.adminSection {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 
 .adminHead {
@@ -609,6 +736,13 @@
   justify-content: space-between;
   align-items: center;
   gap: 14px;
+  flex-wrap: wrap;
+}
+
+.adminControls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   flex-wrap: wrap;
 }
 
@@ -629,6 +763,105 @@
   font-family: inherit;
 }
 
+.banReasonInput {
+  background: var(--bar-panel-2);
+  color: var(--bar-cream);
+  border: 1px solid var(--bar-line);
+  border-radius: 8px;
+  padding: 7px 10px;
+  font-family: inherit;
+  font-size: 13px;
+  min-width: 180px;
+}
+
+.banReasonInput::placeholder {
+  color: var(--bar-muted);
+}
+
+.opsGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.opsCard {
+  border: 1px solid var(--bar-line);
+  border-radius: 12px;
+  padding: 12px;
+  background: rgba(12, 10, 8, 0.35);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.opsLabel {
+  font-family: var(--bar-font-mono, 'JetBrains Mono', ui-monospace, monospace);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--bar-amber);
+}
+
+.opsValue {
+  font-family: var(--bar-font-serif, var(--font-cormorant), 'Cormorant Garamond', Georgia, serif);
+  font-style: italic;
+  font-size: 22px;
+  line-height: 1.15;
+  color: var(--bar-cream);
+}
+
+.opsMeta {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--bar-muted);
+  overflow-wrap: anywhere;
+}
+
+.opsError {
+  font-size: 12px;
+  line-height: 1.45;
+  color: #d98a6b;
+  overflow-wrap: anywhere;
+}
+
+.activityList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-top: 1px solid var(--bar-line);
+  padding-top: 10px;
+}
+
+.activityRow {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.activityBody {
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--bar-cream);
+  overflow-wrap: anywhere;
+}
+
+.adminSeatRow {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--bar-line);
+  padding-top: 10px;
+}
+
+.seatBadge {
+  font-size: 14px;
+  color: var(--bar-cream);
+}
+
 .reportRow {
   display: flex;
   justify-content: space-between;
@@ -642,13 +875,76 @@
 .reportInfo {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
   min-width: 0;
+  flex: 1 1 260px;
+}
+
+.reportReason {
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--bar-cream);
+  overflow-wrap: anywhere;
+}
+
+.reportContext {
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--bar-cream);
+  border-left: 2px solid rgba(217, 165, 91, 0.45);
+  padding-left: 10px;
+  overflow-wrap: anywhere;
 }
 
 .reportActions {
   display: flex;
   gap: 8px;
+  flex-wrap: wrap;
+}
+
+.adminResolved {
+  border-top: 1px solid var(--bar-line);
+  padding-top: 10px;
+  color: var(--bar-muted);
+  font-size: 13px;
+}
+
+.adminResolved summary {
+  cursor: pointer;
+  font-family: var(--bar-font-mono, 'JetBrains Mono', ui-monospace, monospace);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--bar-muted);
+}
+
+.mutedLeft {
+  color: var(--bar-muted);
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.statusBadge {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-family: var(--bar-font-mono, 'JetBrains Mono', ui-monospace, monospace);
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  vertical-align: middle;
+}
+
+.statusActive {
+  color: #d98a6b;
+  border: 1px solid #6e4636;
+}
+
+.statusExpired {
+  color: var(--bar-muted);
+  border: 1px solid var(--bar-line);
 }
 
 .feedMeta {
@@ -659,31 +955,19 @@
   color: var(--bar-muted);
 }
 
-/* -------------------------------------------------------------- мобильный */
+/* --------------------------------------------------- планшет и мобильный */
 
-@media (max-width: 640px) {
-  .shell {
-    padding: 88px 12px 48px;
-  }
-
+@media (max-width: 860px) {
   .seats {
     flex-wrap: wrap;
-    margin-top: 34px;
+    margin-top: 38px;
     row-gap: 18px;
+    padding-top: 20px;
   }
 
-  /* 15 ромбов в два ряда: 8 + 7 */
+  /* 15 ромбов в два симметричных ряда: 8 + 7 */
   .seatCell {
     flex: 0 0 12.5%;
-  }
-
-  .diamond {
-    width: 34px;
-    height: 34px;
-  }
-
-  .initials {
-    font-size: 11px;
   }
 
   .bubble {
@@ -693,8 +977,9 @@
   .feed {
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 12px;
     width: 100%;
+    max-width: 640px;
     margin-top: 26px;
     border-top: 1px solid var(--bar-line);
     padding-top: 18px;
@@ -710,6 +995,11 @@
   .feedBody {
     line-height: 1.45;
     overflow-wrap: anywhere;
+  }
+
+  .feedPiero {
+    border-left: 2px solid rgba(217, 165, 91, 0.45);
+    padding-left: 12px;
   }
 
   .feedPiero .feedBody {
@@ -728,10 +1018,33 @@
     padding-left: 0;
   }
 
+  .opsGrid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .shell {
+    padding: 88px 12px 48px;
+  }
+
+  .seats {
+    margin-top: 30px;
+  }
+
+  .diamond {
+    width: 34px;
+    height: 34px;
+  }
+
+  .initials {
+    font-size: 11px;
+  }
+
   .composer {
     position: sticky;
-    bottom: 10px;
-    background: rgba(12, 10, 8, 0.92);
+    bottom: max(10px, env(safe-area-inset-bottom));
+    background: rgba(12, 10, 8, 0.94);
     border: 1px solid var(--bar-line);
     border-radius: 22px;
     padding: 10px;
@@ -739,5 +1052,38 @@
 
   .counter {
     display: none;
+  }
+
+  .cardBackdrop {
+    align-items: flex-end;
+  }
+
+  .adminPanel {
+    padding: 14px;
+  }
+}
+
+@media (max-width: 380px) {
+  .seat {
+    padding: 2px;
+  }
+
+  .diamond {
+    width: 30px;
+    height: 30px;
+  }
+
+  .initials {
+    font-size: 10px;
+  }
+
+  .seatNumber {
+    font-size: 9px;
+  }
+}
+
+@media (min-width: 641px) {
+  .cardBackdrop {
+    align-items: center;
   }
 }

@@ -3,7 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 
 import { assertServerOnly } from '@/lib/serverOnly';
 import type { TempleIdentity } from '@/lib/temple/identity';
-import { findActiveIdentityLink } from '@/lib/temple/identityLinks';
+import { findActiveIdentityLink, type TempleIdentityLink } from '@/lib/temple/identityLinks';
 import { HEART_FRAGMENT_TOTAL } from './constants';
 import {
   buildFragmentCandidateOrder,
@@ -175,28 +175,42 @@ export async function resolveHeartOwner(
   supabaseAdmin: SupabaseClient,
   identity: TempleIdentity
 ): Promise<HeartOwner> {
+  return (await resolveHeartOwnerDetails(supabaseAdmin, identity)).owner;
+}
+
+export type ResolvedHeartOwner = {
+  owner: HeartOwner;
+  link: TempleIdentityLink | null;
+};
+
+/**
+ * Resolves the canonical award owner and exposes the verified link used for
+ * profile ownership checks. Keeping both results together prevents a profile
+ * page from implementing a second, subtly different linking rule.
+ */
+export async function resolveHeartOwnerDetails(
+  supabaseAdmin: SupabaseClient,
+  identity: TempleIdentity
+): Promise<ResolvedHeartOwner> {
   const link = await findActiveIdentityLink(supabaseAdmin, identity);
 
   if (link) {
     return {
-      type: 'link',
-      id: link.id,
-      supabaseUserId: link.supabaseUserId,
-    };
-  }
-
-  if (identity.source === 'supabase') {
-    return {
-      type: 'supabase',
-      id: identity.userId,
-      supabaseUserId: identity.userId,
+      link,
+      owner: {
+        type: 'link',
+        id: link.id,
+        supabaseUserId: link.supabaseUserId,
+      },
     };
   }
 
   return {
-    type: 'telegram',
-    id: identity.userId,
-    supabaseUserId: null,
+    link: null,
+    owner:
+      identity.source === 'supabase'
+        ? { type: 'supabase', id: identity.userId, supabaseUserId: identity.userId }
+        : { type: 'telegram', id: identity.userId, supabaseUserId: null },
   };
 }
 

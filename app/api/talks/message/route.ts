@@ -3,6 +3,7 @@ import { after } from 'next/server';
 import {
   checkMessageRate,
   displayNameForUser,
+  isFreshPresence,
   isPieroAddressed,
   validateGuestMessage,
 } from '@/lib/bar/logic';
@@ -21,6 +22,29 @@ import {
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
+
+function insertErrorResponse(error: unknown): Response | null {
+  const message =
+    error && typeof error === 'object' && 'message' in error
+      ? String((error as { message?: unknown }).message ?? '')
+      : String(error ?? '');
+  if (message.includes('rate_limited')) {
+    return barJson({ error: 'rate_limited' }, 429);
+  }
+  if (message.includes('banned')) {
+    return barJson({ error: 'banned' }, 403);
+  }
+  if (message.includes('not_seated')) {
+    return barJson({ error: 'not_seated' }, 403);
+  }
+  if (message.includes('message_too_long')) {
+    return barJson({ error: 'too_long' }, 400);
+  }
+  if (message.includes('empty_message')) {
+    return barJson({ error: 'empty' }, 400);
+  }
+  return null;
+}
 
 /**
  * POST /api/talks/message {body} — a replica over the caller's seat.
@@ -47,7 +71,9 @@ export async function POST(req: Request) {
     }
 
     const seat = await getMySeat(supabase, user.id);
-    if (!seat) return barJson({ error: 'not_seated' }, 403);
+    if (!seat || !isFreshPresence(seat.last_seen_at, Date.now())) {
+      return barJson({ error: 'not_seated' }, 403);
+    }
 
     const { data: recent, error: recentError } = await supabase
       .from('bar_messages')
@@ -60,13 +86,10 @@ export async function POST(req: Request) {
 
     const rate = checkMessageRate(
       (recent ?? []).map((row) => Date.parse(row.created_at as string)),
-      Date.now(),
+      Date.now()
     );
     if (!rate.allowed) {
-      return barJson(
-        { error: 'rate_limited', retryAfterMs: rate.retryAfterMs },
-        429,
-      );
+      return barJson({ error: 'rate_limited', retryAfterMs: rate.retryAfterMs }, 429);
     }
 
     const { data: inserted, error: insertError } = await supabase
@@ -80,7 +103,11 @@ export async function POST(req: Request) {
       })
       .select('id, user_id, seat_id, kind, display_name, body, created_at')
       .single();
-    if (insertError) throw insertError;
+    if (insertError) {
+      const mapped = insertErrorResponse(insertError);
+      if (mapped) return mapped;
+      throw insertError;
+    }
 
     // Speaking counts as presence.
     const { error: touchError } = await supabase.rpc('bar_touch_seat', {

@@ -3,6 +3,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
+import {
+  BAR_DATE_LOCALES,
+  BAR_LANGUAGES,
+  BAR_LANGUAGE_LABELS,
+  isBarLanguage,
+  translateBar,
+  translateBarError,
+  type BarCopyKey,
+  type BarLanguage,
+} from '@/lib/bar/i18n';
 import styles from './bar.module.css';
 
 /* ------------------------------------------------------------------ types */
@@ -17,6 +27,7 @@ type Me = {
 
 type Seat = {
   id: number;
+  occupied: boolean;
   name: string | null;
   initials: string | null;
   mine: boolean;
@@ -37,19 +48,27 @@ type BarState = {
   me: Me | null;
   seats: Seat[];
   messages: BarMessage[];
-  piero: { awake: boolean; thinking: boolean };
+  piero: { awake: boolean; thinking: boolean; limited?: boolean };
   pokes: Poke[];
   full: boolean;
 };
 
 type AdminReport = {
   id: string;
+  reporterId: string | null;
   reporterName: string | null;
-  targetName: string | null;
   targetUserId: string | null;
-  reason: string | null;
+  targetName: string | null;
+  targetSeatId: number | null;
+  messageId: string | null;
   messageBody: string | null;
+  messageAuthorName: string | null;
+  messageCreatedAt: string | null;
+  messageSeatId: number | null;
+  reason: string | null;
   createdAt: string | null;
+  resolvedAt: string | null;
+  resolution: string | null;
 };
 
 type AdminBan = {
@@ -57,6 +76,59 @@ type AdminBan = {
   name: string | null;
   until: string | null;
   reason: string | null;
+  createdAt: string | null;
+  active: boolean;
+};
+
+type AdminSeat = {
+  id: number;
+  userId: string | null;
+  name: string | null;
+  takenAt: string | null;
+  lastSeenAt: string | null;
+  fresh: boolean;
+};
+
+type AdminOps = {
+  occupancy: { occupied: number; total: number };
+  sessions: { active: number };
+  piero: {
+    state: string;
+    awake: boolean;
+    thinking: boolean;
+    limited: boolean;
+    limitedReason: string | null;
+    thinkingSince: string | null;
+    lastSilenceAt: string | null;
+    callsThisHour: number;
+    hourStartedAt: string | null;
+    spentTodayUsd: number;
+    day: string | null;
+    limits: { model: string; maxCallsPerHour: number; dailyBudgetUsd: number };
+    lastCallAt: string | null;
+    lastSuccessAt: string | null;
+    lastErrorAt: string | null;
+    lastErrorCode: string | null;
+    modelConfigured: boolean;
+  };
+  moderation: { unresolvedReports: number; activeBans: number };
+  recentActivity: {
+    messages: Array<{
+      id: string;
+      kind: string | null;
+      seatId: number | null;
+      name: string | null;
+      body: string | null;
+      createdAt: string | null;
+    }>;
+  };
+};
+
+type AdminData = {
+  reports: AdminReport[];
+  seats: AdminSeat[];
+  bans: AdminBan[];
+  ops: AdminOps | null;
 };
 
 type Toast = { id: number; text: string };
@@ -65,8 +137,21 @@ const MAX_MESSAGE_LENGTH = 240;
 const MESSAGE_LIFE_MS = 60_000;
 const POLL_MS = 2_000;
 const HEARTBEAT_MS = 30_000;
+const PRESENCE_TIMEOUT_MS = 180_000;
 
 /* ---------------------------------------------------------------- helpers */
+
+class BarApiError extends Error {
+  code: string | null;
+  status: number;
+
+  constructor(code: string | null, status: number) {
+    super(code ?? `HTTP ${status}`);
+    this.name = 'BarApiError';
+    this.code = code;
+    this.status = status;
+  }
+}
 
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
@@ -81,13 +166,24 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
     /* empty body is fine for some actions */
   }
   if (!res.ok) {
-    const message =
-      data && typeof data === 'object' && 'error' in data && typeof (data as { error: unknown }).error === 'string'
+    const code =
+      data &&
+      typeof data === 'object' &&
+      'error' in data &&
+      typeof (data as { error: unknown }).error === 'string'
         ? ((data as { error: string }).error as string)
-        : `Ошибка ${res.status}`;
-    throw new Error(message);
+        : null;
+    throw new BarApiError(code, res.status);
   }
   return data as T;
+}
+
+function describeError(language: BarLanguage, error: unknown, fallbackKey: BarCopyKey): string {
+  if (error instanceof BarApiError) {
+    const translated = translateBarError(language, error.code, error.status);
+    if (translated) return translated;
+  }
+  return translateBar(language, fallbackKey);
 }
 
 function messageOpacity(createdAt: string, now: number): number {
@@ -98,10 +194,25 @@ function messageOpacity(createdAt: string, now: number): number {
   return Math.max(0.08, 1 - ((age - 30_000) / 30_000) * 0.92);
 }
 
-function formatTime(iso: string): string {
+function formatTime(iso: string, language: BarLanguage): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
-  return d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+  return d.toLocaleTimeString(BAR_DATE_LOCALES[language], {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+function formatDateTime(iso: string | null, language: BarLanguage): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleString(BAR_DATE_LOCALES[language], {
+    day: '2-digit',
+    month: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
 }
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -117,8 +228,26 @@ function pickString(record: Record<string, unknown>, keys: string[]): string | n
   return null;
 }
 
-/** GET /api/talks/admin: форма ответа контрактом не зафиксирована — читаем защитно. */
-function parseAdmin(data: unknown): { reports: AdminReport[]; bans: AdminBan[] } {
+function pickNumber(record: Record<string, unknown>, keys: string[]): number | null {
+  for (const key of keys) {
+    const value = record[key];
+    if (typeof value === 'number' && Number.isFinite(value)) return value;
+    if (typeof value === 'string' && value.trim() && Number.isFinite(Number(value))) {
+      return Number(value);
+    }
+  }
+  return null;
+}
+
+function pickBoolean(record: Record<string, unknown>, keys: string[]): boolean | null {
+  for (const key of keys) {
+    const value = record[key];
+    if (typeof value === 'boolean') return value;
+  }
+  return null;
+}
+
+function parseAdmin(data: unknown): AdminData {
   const root = asRecord(data);
   const rawReports = Array.isArray(data)
     ? data
@@ -127,41 +256,165 @@ function parseAdmin(data: unknown): { reports: AdminReport[]; bans: AdminBan[] }
       : Array.isArray(root.complaints)
         ? root.complaints
         : [];
+  const rawSeats = Array.isArray(root.seats) ? root.seats : [];
   const rawBans = Array.isArray(root.bans) ? root.bans : [];
 
-  const reports = rawReports.map((item, index) => {
+  const reports: AdminReport[] = rawReports.map((item, index) => {
     const r = asRecord(item);
     return {
       id: pickString(r, ['id']) ?? `report-${index}`,
+      reporterId: pickString(r, ['reporterId', 'reporter_id']),
       reporterName: pickString(r, ['reporterName', 'reporter_name', 'fromName', 'reporter']),
-      targetName: pickString(r, ['targetName', 'target_name', 'target', 'userName']),
       targetUserId: pickString(r, ['targetUserId', 'target_user_id', 'userId', 'user_id']),
-      reason: pickString(r, ['reason']),
+      targetName: pickString(r, ['targetName', 'target_name', 'target', 'userName']),
+      targetSeatId: pickNumber(r, ['targetSeatId', 'target_seat_id']),
+      messageId: pickString(r, ['messageId', 'message_id']),
       messageBody: pickString(r, ['messageBody', 'message_body', 'body']),
+      messageAuthorName: pickString(r, [
+        'messageAuthorName',
+        'message_display_name',
+        'messageAuthor',
+      ]),
+      messageCreatedAt: pickString(r, ['messageCreatedAt', 'message_created_at']),
+      messageSeatId: pickNumber(r, ['messageSeatId', 'message_seat_id']),
+      reason: pickString(r, ['reason']),
       createdAt: pickString(r, ['createdAt', 'created_at']),
+      resolvedAt: pickString(r, ['resolvedAt', 'resolved_at']),
+      resolution: pickString(r, ['resolution']),
     };
   });
 
-  const bans = rawBans
+  const seats: AdminSeat[] = rawSeats
+    .map((item) => {
+      const s = asRecord(item);
+      const id = pickNumber(s, ['id', 'seatId', 'seat_id']);
+      if (id === null) return null;
+      return {
+        id,
+        userId: pickString(s, ['userId', 'user_id']),
+        name: pickString(s, ['name', 'display_name', 'displayName']),
+        takenAt: pickString(s, ['takenAt', 'taken_at']),
+        lastSeenAt: pickString(s, ['lastSeenAt', 'last_seen_at']),
+        fresh: pickBoolean(s, ['fresh']) ?? true,
+      };
+    })
+    .filter((seat): seat is AdminSeat => seat !== null);
+
+  const bans: AdminBan[] = rawBans
     .map((item) => {
       const b = asRecord(item);
       const userId = pickString(b, ['userId', 'user_id', 'id']);
       if (!userId) return null;
+      const until = pickString(b, ['until']);
+      const active =
+        pickBoolean(b, ['active']) ?? (until === null || Date.parse(until) > Date.now());
       return {
         userId,
         name: pickString(b, ['name', 'userName', 'targetName']),
-        until: pickString(b, ['until']),
+        until,
         reason: pickString(b, ['reason']),
+        createdAt: pickString(b, ['createdAt', 'created_at']),
+        active,
       };
     })
-    .filter((b): b is AdminBan => b !== null);
+    .filter((ban): ban is AdminBan => ban !== null);
 
-  return { reports, bans };
+  const opsRoot = root.ops && typeof root.ops === 'object' ? asRecord(root.ops) : null;
+  let ops: AdminOps | null = null;
+  if (opsRoot) {
+    const occupancy = asRecord(opsRoot.occupancy);
+    const sessions = asRecord(opsRoot.sessions);
+    const pieroRoot = asRecord(opsRoot.piero);
+    const limits = asRecord(pieroRoot.limits);
+    const moderation = asRecord(opsRoot.moderation);
+    const activity = asRecord(opsRoot.recentActivity);
+    const rawMessages = Array.isArray(activity.messages) ? activity.messages : [];
+    ops = {
+      occupancy: {
+        occupied: pickNumber(occupancy, ['occupied']) ?? 0,
+        total: pickNumber(occupancy, ['total']) ?? 15,
+      },
+      sessions: {
+        active: pickNumber(sessions, ['active']) ?? 0,
+      },
+      piero: {
+        state: pickString(pieroRoot, ['state']) ?? 'sleeping',
+        awake: pickBoolean(pieroRoot, ['awake']) ?? false,
+        thinking: pickBoolean(pieroRoot, ['thinking']) ?? false,
+        limited: pickBoolean(pieroRoot, ['limited']) ?? false,
+        limitedReason: pickString(pieroRoot, ['limitedReason', 'limited_reason']),
+        thinkingSince: pickString(pieroRoot, ['thinkingSince', 'thinking_since']),
+        lastSilenceAt: pickString(pieroRoot, ['lastSilenceAt', 'last_silence_at']),
+        callsThisHour: pickNumber(pieroRoot, ['callsThisHour', 'calls_this_hour']) ?? 0,
+        hourStartedAt: pickString(pieroRoot, ['hourStartedAt', 'hour_started_at']),
+        spentTodayUsd: pickNumber(pieroRoot, ['spentTodayUsd', 'spent_today_usd']) ?? 0,
+        day: pickString(pieroRoot, ['day']),
+        limits: {
+          model: pickString(limits, ['model']) ?? '',
+          maxCallsPerHour: pickNumber(limits, ['maxCallsPerHour', 'max_calls_per_hour']) ?? 0,
+          dailyBudgetUsd: pickNumber(limits, ['dailyBudgetUsd', 'daily_budget_usd']) ?? 0,
+        },
+        lastCallAt: pickString(pieroRoot, ['lastCallAt', 'last_call_at']),
+        lastSuccessAt: pickString(pieroRoot, ['lastSuccessAt', 'last_success_at']),
+        lastErrorAt: pickString(pieroRoot, ['lastErrorAt', 'last_error_at']),
+        lastErrorCode: pickString(pieroRoot, ['lastErrorCode', 'last_error_code']),
+        modelConfigured: pickBoolean(pieroRoot, ['modelConfigured', 'model_configured']) ?? false,
+      },
+      moderation: {
+        unresolvedReports: pickNumber(moderation, ['unresolvedReports', 'unresolved_reports']) ?? 0,
+        activeBans: pickNumber(moderation, ['activeBans', 'active_bans']) ?? 0,
+      },
+      recentActivity: {
+        messages: rawMessages.map((item, index) => {
+          const m = asRecord(item);
+          return {
+            id: pickString(m, ['id']) ?? `activity-${index}`,
+            kind: pickString(m, ['kind']),
+            seatId: pickNumber(m, ['seatId', 'seat_id']),
+            name: pickString(m, ['name', 'display_name']),
+            body: pickString(m, ['body']),
+            createdAt: pickString(m, ['createdAt', 'created_at']),
+          };
+        }),
+      },
+    };
+  }
+
+  return { reports, seats, bans, ops };
+}
+
+function pieroStateLabel(language: BarLanguage, state: string): string {
+  switch (state) {
+    case 'awake':
+      return translateBar(language, 'pieroStateAwake');
+    case 'thinking':
+      return translateBar(language, 'pieroStateThinking');
+    case 'limited':
+      return translateBar(language, 'pieroStateLimited');
+    case 'sleeping':
+      return translateBar(language, 'pieroStateSleeping');
+    default:
+      return translateBar(language, 'pieroStateUnknown');
+  }
+}
+
+function formatLastSeen(language: BarLanguage, iso: string | null, now: number): string {
+  if (!iso) return translateBar(language, 'adminNoSignal');
+  const seen = new Date(iso).getTime();
+  if (Number.isNaN(seen)) return translateBar(language, 'adminNoSignal');
+  const seconds = Math.max(0, Math.round((now - seen) / 1000));
+  if (seconds < 60) return translateBar(language, 'adminOnline');
+  const minutes = Math.round(seconds / 60);
+  if (seconds < PRESENCE_TIMEOUT_MS / 1000) {
+    return translateBar(language, 'adminQuiet', { minutes });
+  }
+  return translateBar(language, 'adminPresenceLost');
 }
 
 /* ------------------------------------------------------------------ client */
 
 export default function BarClient() {
+  const [language, setLanguage] = useState<BarLanguage>('ru');
   const [state, setState] = useState<BarState | null>(null);
   const [failures, setFailures] = useState(0);
   const [now, setNow] = useState(() => Date.now());
@@ -174,16 +427,42 @@ export default function BarClient() {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [pokedAt, setPokedAt] = useState<number | null>(null);
   const [kickedOut, setKickedOut] = useState(false);
+  const [seatLostNotice, setSeatLostNotice] = useState(false);
   const [adminOpen, setAdminOpen] = useState(false);
-  const [adminData, setAdminData] = useState<{ reports: AdminReport[]; bans: AdminBan[] } | null>(null);
+  const [adminData, setAdminData] = useState<AdminData | null>(null);
   const [adminError, setAdminError] = useState<string | null>(null);
   const [banTerm, setBanTerm] = useState<'forever' | 'day' | 'week'>('forever');
+  const [banReason, setBanReason] = useState('');
 
   const inFlightRef = useRef(false);
   const seenPokesRef = useRef<Set<string> | null>(null);
   const prevSeatRef = useRef<number | null>(null);
   const intentionalLeaveRef = useRef(false);
   const toastSeqRef = useRef(0);
+  const lastHeartbeatAtRef = useRef<number | null>(null);
+
+  const t = useCallback(
+    (key: BarCopyKey, vars?: Record<string, string | number>) => translateBar(language, key, vars),
+    [language]
+  );
+
+  useEffect(() => {
+    try {
+      const stored = window.localStorage.getItem('bar-language');
+      if (isBarLanguage(stored)) setLanguage(stored);
+    } catch {
+      /* private mode / storage unavailable */
+    }
+  }, []);
+
+  const changeLanguage = useCallback((next: BarLanguage) => {
+    setLanguage(next);
+    try {
+      window.localStorage.setItem('bar-language', next);
+    } catch {
+      /* private mode / storage unavailable */
+    }
+  }, []);
 
   const pushToast = useCallback((text: string) => {
     const id = ++toastSeqRef.current;
@@ -197,7 +476,18 @@ export default function BarClient() {
     if (inFlightRef.current) return;
     inFlightRef.current = true;
     try {
-      const next = await api<BarState>('/api/talks/state');
+      const raw = await api<BarState>('/api/talks/state');
+      const next: BarState = {
+        ...raw,
+        seats: raw.seats.map((seat) => ({
+          ...seat,
+          occupied:
+            typeof seat.occupied === 'boolean'
+              ? seat.occupied
+              : seat.name !== null || seat.initials !== null,
+        })),
+        piero: { ...raw.piero, limited: raw.piero.limited === true },
+      };
       setFailures(0);
 
       // Poke-тосты: на первой загрузке старые не показываем.
@@ -207,19 +497,37 @@ export default function BarClient() {
         for (const poke of next.pokes) {
           if (!seenPokesRef.current.has(poke.id)) {
             seenPokesRef.current.add(poke.id);
-            pushToast(`${poke.fromName} тронул тебя за плечо`);
+            pushToast(t('toastPokedBy', { name: poke.fromName }));
             setPokedAt(Date.now());
           }
         }
       }
 
-      // Выгнали: сидел — и вдруг не сидит, хотя сам не вставал.
+      // Seat lost: distinguish an admin kick (heartbeat was recent) from a
+      // heartbeat timeout / temporary absence (heartbeat is stale or missing).
       const prevSeat = prevSeatRef.current;
       const nextSeat = next.me?.seatId ?? null;
-      if (prevSeat !== null && nextSeat === null && next.me && !intentionalLeaveRef.current) {
-        setKickedOut(true);
+      if (next.me?.banned) {
+        setKickedOut(false);
       }
-      if (nextSeat !== null) setKickedOut(false);
+      if (prevSeat !== null && nextSeat === null && next.me && !intentionalLeaveRef.current) {
+        const lastBeat = lastHeartbeatAtRef.current;
+        const heartbeatStale =
+          lastBeat === null || Date.now() - lastBeat > PRESENCE_TIMEOUT_MS - 15_000;
+        if (heartbeatStale) {
+          setKickedOut(false);
+          setSeatLostNotice(true);
+          pushToast(t('toastSeatLost'));
+        } else {
+          setKickedOut(true);
+          setSeatLostNotice(false);
+        }
+      }
+      if (nextSeat !== null) {
+        setKickedOut(false);
+        setSeatLostNotice(false);
+        if (prevSeat !== nextSeat) lastHeartbeatAtRef.current = Date.now();
+      }
       prevSeatRef.current = nextSeat;
 
       setState(next);
@@ -228,12 +536,19 @@ export default function BarClient() {
     } finally {
       inFlightRef.current = false;
     }
-  }, [pushToast]);
+  }, [pushToast, t]);
 
   useEffect(() => {
     void fetchState();
     const id = window.setInterval(() => void fetchState(), POLL_MS);
-    return () => window.clearInterval(id);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') void fetchState();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
   }, [fetchState]);
 
   // Секундный тик для таяния реплик и подсветки poke.
@@ -248,13 +563,31 @@ export default function BarClient() {
   // Heartbeat, пока сидит (в т.ч. вторая вкладка — место одно, просто держим его).
   useEffect(() => {
     if (!seated) return;
-    const beat = () => {
-      void api('/api/talks/heartbeat', { method: 'POST' }).catch(() => undefined);
+    const beat = async () => {
+      try {
+        const result = await api<{ ok: boolean; seatId: number | null }>('/api/talks/heartbeat', {
+          method: 'POST',
+        });
+        if (typeof result.seatId === 'number') {
+          lastHeartbeatAtRef.current = Date.now();
+        } else if (lastHeartbeatAtRef.current !== null) {
+          await fetchState();
+        }
+      } catch {
+        /* state polling surfaces connectivity failures */
+      }
     };
-    beat();
-    const id = window.setInterval(beat, HEARTBEAT_MS);
-    return () => window.clearInterval(id);
-  }, [seated]);
+    void beat();
+    const id = window.setInterval(() => void beat(), HEARTBEAT_MS);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') void beat();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [seated, fetchState]);
 
   const fetchAdmin = useCallback(async () => {
     try {
@@ -262,9 +595,9 @@ export default function BarClient() {
       setAdminData(parseAdmin(data));
       setAdminError(null);
     } catch (err) {
-      setAdminError(err instanceof Error ? err.message : 'Не удалось загрузить жалобы');
+      setAdminError(describeError(language, err, 'adminLoadFailed'));
     }
-  }, []);
+  }, [language]);
 
   useEffect(() => {
     if (!adminOpen || !me?.isAdmin) return;
@@ -280,10 +613,11 @@ export default function BarClient() {
     try {
       await api('/api/talks/seat', { method: 'POST', body: JSON.stringify({ seatId }) });
       setSelectedSeat(null);
+      setSeatLostNotice(false);
       intentionalLeaveRef.current = false;
       await fetchState();
     } catch (err) {
-      pushToast(err instanceof Error ? err.message : 'Место уже занято');
+      pushToast(describeError(language, err, 'toastSeatFailed'));
       setSelectedSeat(null);
       await fetchState();
     } finally {
@@ -298,7 +632,7 @@ export default function BarClient() {
       await api('/api/talks/seat', { method: 'DELETE' });
       await fetchState();
     } catch (err) {
-      pushToast(err instanceof Error ? err.message : 'Не удалось встать');
+      pushToast(describeError(language, err, 'toastLeaveFailed'));
     } finally {
       setBusy(null);
       window.setTimeout(() => {
@@ -316,7 +650,7 @@ export default function BarClient() {
       setDraft('');
       await fetchState();
     } catch (err) {
-      pushToast(err instanceof Error ? err.message : 'Реплика не ушла');
+      pushToast(describeError(language, err, 'toastMessageFailed'));
     } finally {
       setBusy(null);
     }
@@ -326,10 +660,10 @@ export default function BarClient() {
     setBusy('poke');
     try {
       await api('/api/talks/poke', { method: 'POST', body: JSON.stringify({ seatId: seat.id }) });
-      pushToast(`Ты тронул ${seat.name ?? 'соседа'} за плечо`);
+      pushToast(t('toastYouPoked', { name: seat.name ?? t('guest') }));
       setCardSeat(null);
     } catch (err) {
-      pushToast(err instanceof Error ? err.message : 'Не получилось тронуть');
+      pushToast(describeError(language, err, 'toastPokeFailed'));
     } finally {
       setBusy(null);
     }
@@ -345,46 +679,79 @@ export default function BarClient() {
           reason: reportReason.trim() || undefined,
         }),
       });
-      pushToast('Жалоба у хозяина. Спасибо.');
+      pushToast(t('toastReportSent'));
       setCardSeat(null);
       setReporting(false);
       setReportReason('');
     } catch (err) {
-      pushToast(err instanceof Error ? err.message : 'Жалоба не ушла');
+      pushToast(describeError(language, err, 'toastReportFailed'));
     } finally {
       setBusy(null);
     }
   };
 
   const reportMessage = async (message: BarMessage) => {
+    if (busy === 'report-message') return;
+    setBusy('report-message');
     try {
       await api('/api/talks/report', {
         method: 'POST',
         body: JSON.stringify({ messageId: message.id, targetSeatId: message.seatId ?? undefined }),
       });
-      pushToast('Жалоба у хозяина. Спасибо.');
+      pushToast(t('toastReportSent'));
     } catch (err) {
-      pushToast(err instanceof Error ? err.message : 'Жалоба не ушла');
+      pushToast(describeError(language, err, 'toastReportFailed'));
+    } finally {
+      setBusy(null);
     }
   };
 
-  const adminAction = async (action: 'kick' | 'ban' | 'unban', userId: string) => {
-    setBusy(`admin-${action}-${userId}`);
+  const adminAction = async (
+    action: 'kick' | 'ban' | 'unban' | 'resolve',
+    input: { userId?: string; reportId?: string; reason?: string | null; resolution?: string }
+  ) => {
+    const key = `admin-${action}-${input.userId ?? input.reportId ?? 'x'}`;
+    setBusy(key);
     try {
       const until =
         action === 'ban' && banTerm !== 'forever'
           ? new Date(Date.now() + (banTerm === 'day' ? 86_400_000 : 7 * 86_400_000)).toISOString()
           : undefined;
+      const body =
+        action === 'resolve'
+          ? {
+              action,
+              reportId: input.reportId,
+              resolution: input.resolution ?? 'resolved',
+            }
+          : action === 'unban'
+            ? { action, userId: input.userId }
+            : action === 'kick'
+              ? { action, userId: input.userId, reportId: input.reportId }
+              : {
+                  action,
+                  userId: input.userId,
+                  until,
+                  reason: input.reason ?? (banReason.trim() || null),
+                  reportId: input.reportId,
+                };
       await api('/api/talks/admin', {
         method: 'POST',
-        body: JSON.stringify({ action, userId, until }),
+        body: JSON.stringify(body),
       });
       pushToast(
-        action === 'kick' ? 'Гость выгнан' : action === 'ban' ? 'Гость забанен' : 'Бан снят',
+        action === 'kick'
+          ? t('toastKicked')
+          : action === 'ban'
+            ? t('toastBanned')
+            : action === 'unban'
+              ? t('toastUnbanned')
+              : t('toastReportClosed')
       );
+      if (action === 'ban') setBanReason('');
       await Promise.all([fetchAdmin(), fetchState()]);
     } catch (err) {
-      pushToast(err instanceof Error ? err.message : 'Действие не удалось');
+      pushToast(describeError(language, err, 'toastActionFailed'));
     } finally {
       setBusy(null);
     }
@@ -393,40 +760,44 @@ export default function BarClient() {
   /* -------------------------------------------------------------- derived */
 
   const occupied = useMemo(
-    () => (state ? state.seats.filter((s) => s.name !== null).length : 0),
-    [state],
+    () => (state ? state.seats.filter((seat) => seat.occupied).length : 0),
+    [state]
   );
 
   const sortedMessages = useMemo(
     () =>
       state
         ? [...state.messages].sort(
-            (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(),
+            (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
           )
         : [],
-    [state],
+    [state]
+  );
+
+  const visibleMessages = useMemo(
+    () => sortedMessages.filter((message) => messageOpacity(message.createdAt, now) > 0),
+    [sortedMessages, now]
   );
 
   const latestBySeat = useMemo(() => {
     const map = new Map<number, BarMessage>();
-    for (const message of sortedMessages) {
+    for (const message of visibleMessages) {
       if (message.kind === 'guest' && message.seatId !== null) map.set(message.seatId, message);
     }
     return map;
-  }, [sortedMessages]);
+  }, [visibleMessages]);
 
   const pieroLine = useMemo(() => {
-    const lines = sortedMessages.filter((m) => m.kind === 'piero');
+    const lines = visibleMessages.filter((m) => m.kind === 'piero');
     return lines.length ? lines[lines.length - 1] : null;
-  }, [sortedMessages]);
+  }, [visibleMessages]);
 
   const systemLine = useMemo(() => {
-    const lines = sortedMessages.filter((m) => m.kind === 'system');
-    const last = lines.length ? lines[lines.length - 1] : null;
-    return last && messageOpacity(last.createdAt, now) > 0 ? last : null;
-  }, [sortedMessages, now]);
+    const lines = visibleMessages.filter((m) => m.kind === 'system');
+    return lines.length ? lines[lines.length - 1] : null;
+  }, [visibleMessages]);
 
-  const feed = useMemo(() => sortedMessages.slice(-8), [sortedMessages]);
+  const feed = useMemo(() => visibleMessages.slice(-8), [visibleMessages]);
 
   const offline = failures >= 2;
   const pokedRecently = pokedAt !== null && now - pokedAt < 5_000;
@@ -435,20 +806,22 @@ export default function BarClient() {
 
   if (!state) {
     return (
-      <div className={styles.centerScreen}>
-        <p className={styles.monoLabel}>Бар «У Пьеро»</p>
+      <div className={styles.centerScreen} lang={language}>
+        <p className={styles.monoLabel}>{t('brand')}</p>
         {offline ? (
           <>
-            <h1 className={styles.title}>Связь потеряна</h1>
-            <p className={styles.muted}>
-              Не можем достучаться до бара. Проверь соединение — мы переподключаемся сами.
-            </p>
-            <button type="button" className={styles.primaryButton} onClick={() => void fetchState()}>
-              Переподключиться
+            <h1 className={styles.title}>{t('connectionLostTitle')}</h1>
+            <p className={styles.muted}>{t('connectionLostBody')}</p>
+            <button
+              type="button"
+              className={styles.primaryButton}
+              onClick={() => void fetchState()}
+            >
+              {t('reconnect')}
             </button>
           </>
         ) : (
-          <p className={styles.muted}>Открываем дверь…</p>
+          <p className={styles.muted}>{t('loading')}</p>
         )}
       </div>
     );
@@ -462,11 +835,15 @@ export default function BarClient() {
 
   const onSeatTap = (seat: Seat) => {
     if (showDoor || showOutside || showFull) {
-      if (seat.name !== null && !seat.mine) setCardSeat(seat);
+      if (seat.occupied && !seat.mine && seat.name !== null) {
+        setCardSeat(seat);
+        setReporting(false);
+        setReportReason('');
+      }
       return;
     }
     if (seated) {
-      if (!seat.mine && seat.name !== null) {
+      if (!seat.mine && seat.occupied) {
         setCardSeat(seat);
         setReporting(false);
         setReportReason('');
@@ -474,7 +851,7 @@ export default function BarClient() {
       return;
     }
     // Выбор места
-    if (seat.name === null) {
+    if (!seat.occupied) {
       setSelectedSeat(seat.id);
     } else if (!seat.mine) {
       setCardSeat(seat);
@@ -484,48 +861,71 @@ export default function BarClient() {
   };
 
   const pieroCaption = !state.piero.awake
-    ? 'Пьеро дремлет'
-    : state.piero.thinking
-      ? 'Пьеро задумался…'
-      : 'Пьеро за стойкой';
+    ? t('pieroSleeping')
+    : state.piero.limited
+      ? t('pieroLimited')
+      : state.piero.thinking
+        ? t('pieroThinking')
+        : t('pieroAwake');
+
+  const activeReports = adminData ? adminData.reports.filter((report) => !report.resolvedAt) : [];
+  const resolvedReports = adminData ? adminData.reports.filter((report) => report.resolvedAt) : [];
 
   return (
-    <div className={styles.bar}>
+    <div className={styles.bar} lang={language}>
       {offline && (
         <div className={styles.offlineBanner} role="alert">
           <span>
-            Связь потеряна. Переподключаемся…
-            {seated ? ' Твоё место пока держится за тобой.' : ''}
+            {t('offlineBanner')}
+            {seated ? t('offlineHeld') : ''}
           </span>
           <button type="button" className={styles.ghostButton} onClick={() => void fetchState()}>
-            Переподключиться
+            {t('reconnect')}
           </button>
         </div>
       )}
 
       <header className={styles.header}>
-        <span className={styles.monoLabel}>Открыто · здесь всегда ночь</span>
-        <span className={styles.monoLabel}>В баре {occupied} / 15</span>
+        <span className={styles.monoLabel}>{t('headerOpen')}</span>
+        <div className={styles.headerRight}>
+          <span className={styles.monoLabel}>{t('occupiedCount', { occupied })}</span>
+          <div className={styles.languageSwitcher} role="group" aria-label={t('languageLabel')}>
+            {BAR_LANGUAGES.map((lang) => (
+              <button
+                key={lang}
+                type="button"
+                className={`${styles.languageButton} ${
+                  language === lang ? styles.languageButtonActive : ''
+                }`}
+                aria-pressed={language === lang}
+                onClick={() => changeLanguage(lang)}
+              >
+                {BAR_LANGUAGE_LABELS[lang]}
+              </button>
+            ))}
+          </div>
+        </div>
       </header>
 
-      <h1 className={styles.title}>У Пьеро</h1>
+      <h1 className={styles.title}>{t('title')}</h1>
 
       {showOutside ? (
         <section className={styles.centerScreen}>
-          <PieroFigure awake={false} thinking={false} caption="Пьеро молчит" />
-          <h2 className={styles.subtitle}>Ты вне бара</h2>
-          <p className={styles.muted}>
-            {banned
-              ? 'Хозяин закрыл для тебя дверь. Если это ошибка — напиши Антону.'
-              : 'Тебя вывели из зала. Дверь снова откроется, когда хозяин решит.'}
-          </p>
+          <PieroFigure
+            awake={false}
+            thinking={false}
+            caption={t('pieroSilent')}
+            alt={t('pieroName')}
+          />
+          <h2 className={styles.subtitle}>{t('outsideTitle')}</h2>
+          <p className={styles.muted}>{banned ? t('outsideBanned') : t('outsideKicked')}</p>
           {!banned && (
             <button
               type="button"
               className={styles.primaryButton}
               onClick={() => setKickedOut(false)}
             >
-              Вернуться к двери
+              {t('backToDoor')}
             </button>
           )}
         </section>
@@ -535,12 +935,14 @@ export default function BarClient() {
             awake={state.piero.awake}
             thinking={state.piero.thinking}
             caption={pieroCaption}
+            alt={t('pieroName')}
           />
 
-          {pieroLine && messageOpacity(pieroLine.createdAt, now) > 0 && (
+          {pieroLine && (
             <blockquote
               className={styles.pieroLine}
               style={{ opacity: messageOpacity(pieroLine.createdAt, now) }}
+              aria-live="polite"
             >
               «{pieroLine.body}»
             </blockquote>
@@ -550,18 +952,18 @@ export default function BarClient() {
 
           {showDoor && (
             <section className={styles.door}>
-              <h2 className={styles.subtitle}>Добро пожаловать к Пьеро</h2>
+              <h2 className={styles.subtitle}>{t('doorTitle')}</h2>
               <p className={styles.muted}>
-                Пятнадцать мест, реплики тают за минуту, история не хранится.
-                {!state.piero.awake && ' Сейчас в зале пусто — Пьеро дремлет.'}
+                {t('doorIntro')}
+                {!state.piero.awake && t('doorSleeping')}
               </p>
-              <p className={styles.muted}>Вход только для зарегистрированных.</p>
+              <p className={styles.muted}>{t('doorRegisteredOnly')}</p>
               <div className={styles.doorActions}>
                 <Link href="/login?next=/talks" className={styles.primaryButton}>
-                  Войти и сесть за стойку
+                  {t('loginCta')}
                 </Link>
                 <Link href="/login?mode=register&next=/talks" className={styles.ghostButton}>
-                  Зарегистрироваться
+                  {t('registerCta')}
                 </Link>
               </div>
             </section>
@@ -569,21 +971,20 @@ export default function BarClient() {
 
           {showFull && (
             <section className={styles.door}>
-              <h2 className={styles.subtitle}>Бар полон</h2>
-              <p className={styles.muted}>
-                Все пятнадцать мест заняты. Карта живая: как только кто-то встанет, место можно
-                будет занять.
-              </p>
+              <h2 className={styles.subtitle}>{t('fullTitle')}</h2>
+              <p className={styles.muted}>{t('fullBody')}</p>
             </section>
           )}
 
           {showChoose && (
             <section className={styles.door}>
-              <h2 className={styles.subtitle}>Добро пожаловать к Пьеро</h2>
-              <p className={styles.muted}>
-                Ты войдёшь как <span className={styles.cream}>{me.name}</span> · имя из профиля
-                сайта. Выбери свободное место.
-              </p>
+              <h2 className={styles.subtitle}>{t('doorTitle')}</h2>
+              <p className={styles.muted}>{t('chooseIntro', { name: me.name })}</p>
+              {seatLostNotice && (
+                <p className={styles.notice} role="status">
+                  {t('seatLostNotice')}
+                </p>
+              )}
             </section>
           )}
 
@@ -594,59 +995,63 @@ export default function BarClient() {
             selectedSeat={selectedSeat}
             pokedRecently={pokedRecently}
             interactive={!showOutside}
+            language={language}
             onTap={onSeatTap}
           />
 
           {showChoose && selectedSeat !== null && (
             <div className={styles.confirmBar}>
-              <span className={styles.monoLabel}>Место {selectedSeat}</span>
+              <span className={styles.monoLabel}>{t('seatLabel', { seat: selectedSeat })}</span>
               <button
                 type="button"
                 className={styles.primaryButton}
                 disabled={busy === 'seat'}
                 onClick={() => void claimSeat(selectedSeat)}
               >
-                {busy === 'seat' ? 'Садимся…' : 'Сесть за стойку'}
+                {busy === 'seat' ? t('seatChoosing') : t('seatChoose')}
               </button>
               <button
                 type="button"
                 className={styles.ghostButton}
                 onClick={() => setSelectedSeat(null)}
               >
-                Другое место
+                {t('anotherSeat')}
               </button>
             </div>
           )}
 
           {seated && (
             <>
-              <div className={styles.feed} aria-label="Последние реплики">
-                {feed.length === 0 && (
-                  <p className={styles.muted}>Тихо. Скажи что-нибудь — Пьеро проснётся.</p>
-                )}
+              <div className={styles.feed} aria-label={t('feedAria')}>
+                {feed.length === 0 && <p className={styles.muted}>{t('quietPlaceholder')}</p>}
                 {feed.map((message) => (
                   <div
                     key={message.id}
                     className={`${styles.feedItem} ${message.kind === 'piero' ? styles.feedPiero : ''} ${message.kind === 'system' ? styles.feedSystem : ''}`}
-                    style={{ opacity: Math.max(0.35, messageOpacity(message.createdAt, now)) }}
+                    style={{ opacity: Math.max(0.08, messageOpacity(message.createdAt, now)) }}
                   >
                     <span className={styles.feedMeta}>
                       {message.kind === 'piero'
-                        ? 'Пьеро'
+                        ? t('pieroName')
                         : message.kind === 'system'
-                          ? 'Бар'
-                          : `${message.name ?? 'Гость'}${message.seatId !== null ? ` · место ${message.seatId}` : ''}`}
+                          ? t('barName')
+                          : `${message.name ?? t('guest')}${
+                              message.seatId !== null
+                                ? t('seatSuffix', { seat: message.seatId })
+                                : ''
+                            }`}
                       {' · '}
-                      {formatTime(message.createdAt)}
+                      {formatTime(message.createdAt, language)}
                     </span>
                     <span className={styles.feedBody}>{message.body}</span>
                     {message.kind === 'guest' && message.seatId !== me.seatId && (
                       <button
                         type="button"
                         className={styles.reportLink}
+                        disabled={busy === 'report-message'}
                         onClick={() => void reportMessage(message)}
                       >
-                        пожаловаться
+                        {t('reportLink')}
                       </button>
                     )}
                   </div>
@@ -665,8 +1070,8 @@ export default function BarClient() {
                   value={draft}
                   maxLength={MAX_MESSAGE_LENGTH}
                   onChange={(event) => setDraft(event.target.value)}
-                  placeholder="Сказать за стойкой…"
-                  aria-label="Реплика"
+                  placeholder={t('composerPlaceholder')}
+                  aria-label={t('composerAria')}
                   autoComplete="off"
                 />
                 <span className={styles.counter}>
@@ -677,7 +1082,7 @@ export default function BarClient() {
                   className={styles.primaryButton}
                   disabled={!draft.trim() || busy === 'message'}
                 >
-                  Сказать
+                  {t('sayButton')}
                 </button>
                 <button
                   type="button"
@@ -685,12 +1090,10 @@ export default function BarClient() {
                   disabled={busy === 'leave'}
                   onClick={() => void leaveSeat()}
                 >
-                  Встать
+                  {t('leaveButton')}
                 </button>
               </form>
-              <p className={styles.hint}>
-                Реплика живёт минуту над твоим местом. Позови Пьеро по имени — он ответит.
-              </p>
+              <p className={styles.hint}>{t('hint')}</p>
             </>
           )}
 
@@ -702,90 +1105,343 @@ export default function BarClient() {
                 onClick={() => setAdminOpen((open) => !open)}
                 aria-expanded={adminOpen}
               >
-                {adminOpen ? 'Скрыть админку' : 'Админка бара'}
+                {adminOpen ? t('adminHide') : t('adminShow')}
               </button>
               {adminOpen && (
                 <div className={styles.adminPanel}>
-                  <div className={styles.adminHead}>
-                    <span className={styles.monoLabel}>
-                      Жалобы{adminData ? ` · ${adminData.reports.length}` : ''}
-                    </span>
-                    <label className={styles.banTerm}>
-                      Бан:
-                      <select
-                        value={banTerm}
-                        onChange={(event) => setBanTerm(event.target.value as typeof banTerm)}
-                      >
-                        <option value="forever">навсегда</option>
-                        <option value="day">на сутки</option>
-                        <option value="week">на неделю</option>
-                      </select>
-                    </label>
-                  </div>
                   {adminError && <p className={styles.muted}>{adminError}</p>}
-                  {!adminData && !adminError && <p className={styles.muted}>Загружаем жалобы…</p>}
-                  {adminData && adminData.reports.length === 0 && (
-                    <p className={styles.muted}>Жалоб нет. Тихая ночь.</p>
-                  )}
-                  {adminData?.reports.map((report) => (
-                    <div key={report.id} className={styles.reportRow}>
-                      <div className={styles.reportInfo}>
-                        <span className={styles.feedMeta}>
-                          {report.createdAt ? `${formatTime(report.createdAt)} · ` : ''}
-                          {report.reporterName ?? 'Кто-то'} → {report.targetName ?? 'гость'}
-                        </span>
-                        {report.reason && <span>{report.reason}</span>}
-                        {report.messageBody && (
-                          <span className={styles.muted}>«{report.messageBody}»</span>
-                        )}
-                      </div>
-                      {report.targetUserId ? (
-                        <div className={styles.reportActions}>
-                          <button
-                            type="button"
-                            className={styles.ghostButton}
-                            disabled={busy !== null}
-                            onClick={() => void adminAction('kick', report.targetUserId as string)}
-                          >
-                            Выгнать
-                          </button>
-                          <button
-                            type="button"
-                            className={styles.dangerButton}
-                            disabled={busy !== null}
-                            onClick={() => void adminAction('ban', report.targetUserId as string)}
-                          >
-                            Бан
-                          </button>
+                  {!adminData && !adminError && <p className={styles.muted}>{t('adminLoading')}</p>}
+
+                  {adminData?.ops && (
+                    <div className={styles.adminSection}>
+                      <span className={styles.monoLabel}>{t('adminStateTitle')}</span>
+                      <div className={styles.opsGrid}>
+                        <div className={styles.opsCard}>
+                          <span className={styles.opsLabel}>{t('adminHall')}</span>
+                          <span className={styles.opsValue}>
+                            {adminData.ops.occupancy.occupied} / {adminData.ops.occupancy.total}
+                          </span>
+                          <span className={styles.opsMeta}>
+                            {t('adminActiveSessions', {
+                              count: adminData.ops.sessions.active,
+                            })}
+                          </span>
                         </div>
-                      ) : (
-                        <span className={styles.muted}>нет userId</span>
+                        <div className={styles.opsCard}>
+                          <span className={styles.opsLabel}>{t('adminPiero')}</span>
+                          <span className={styles.opsValue}>
+                            {pieroStateLabel(language, adminData.ops.piero.state)}
+                          </span>
+                          <span className={styles.opsMeta}>
+                            {t('adminUsage', {
+                              calls: adminData.ops.piero.callsThisHour,
+                              max: adminData.ops.piero.limits.maxCallsPerHour,
+                              spent: adminData.ops.piero.spentTodayUsd.toFixed(4),
+                              budget: adminData.ops.piero.limits.dailyBudgetUsd,
+                            })}
+                            {adminData.ops.piero.limitedReason
+                              ? t('adminLimitReason', {
+                                  reason: adminData.ops.piero.limitedReason,
+                                })
+                              : ''}
+                          </span>
+                          <span className={styles.opsMeta}>
+                            {adminData.ops.piero.modelConfigured
+                              ? t('adminModelConfigured', {
+                                  model: adminData.ops.piero.limits.model,
+                                })
+                              : t('adminModelMissing')}
+                          </span>
+                          {adminData.ops.piero.lastErrorAt ? (
+                            <span className={styles.opsError}>
+                              {t('adminErrorLine', {
+                                code: adminData.ops.piero.lastErrorCode ?? 'AI',
+                                time: formatDateTime(adminData.ops.piero.lastErrorAt, language),
+                              })}
+                            </span>
+                          ) : (
+                            <span className={styles.opsMeta}>{t('adminNoErrors')}</span>
+                          )}
+                        </div>
+                        <div className={styles.opsCard}>
+                          <span className={styles.opsLabel}>{t('adminModeration')}</span>
+                          <span className={styles.opsValue}>
+                            {t('adminReportsCount', {
+                              count: adminData.ops.moderation.unresolvedReports,
+                            })}
+                          </span>
+                          <span className={styles.opsMeta}>
+                            {t('adminActiveBans', {
+                              count: adminData.ops.moderation.activeBans,
+                            })}
+                          </span>
+                        </div>
+                      </div>
+
+                      {adminData.ops.recentActivity.messages.length > 0 && (
+                        <div className={styles.activityList}>
+                          <span className={styles.monoLabel}>{t('adminRecentActivity')}</span>
+                          {adminData.ops.recentActivity.messages.slice(0, 5).map((item) => (
+                            <div key={item.id} className={styles.activityRow}>
+                              <span className={styles.feedMeta}>
+                                {formatDateTime(item.createdAt, language)} ·{' '}
+                                {item.kind === 'piero'
+                                  ? t('pieroName')
+                                  : item.kind === 'system'
+                                    ? t('barName')
+                                    : (item.name ?? t('guest'))}
+                                {item.seatId !== null ? t('seatSuffix', { seat: item.seatId }) : ''}
+                              </span>
+                              {item.body && (
+                                <span className={styles.activityBody}>{item.body}</span>
+                              )}
+                            </div>
+                          ))}
+                        </div>
                       )}
                     </div>
-                  ))}
+                  )}
+
+                  {adminData && (
+                    <div className={styles.adminSection}>
+                      <div className={styles.adminHead}>
+                        <span className={styles.monoLabel}>
+                          {t('adminAtBar', { count: adminData.seats.length })}
+                        </span>
+                      </div>
+                      {adminData.seats.length === 0 && (
+                        <p className={styles.muted}>{t('adminEmptyHall')}</p>
+                      )}
+                      {adminData.seats.map((seat) => (
+                        <div key={seat.id} className={styles.adminSeatRow}>
+                          <div className={styles.reportInfo}>
+                            <span className={styles.seatBadge}>
+                              {t('adminSeatBadge', {
+                                seat: seat.id,
+                                name: seat.name ?? t('guest'),
+                              })}
+                            </span>
+                            <span className={styles.mutedLeft}>
+                              {seat.fresh
+                                ? formatLastSeen(language, seat.lastSeenAt, now)
+                                : t('adminStaleSeat')}
+                            </span>
+                          </div>
+                          {seat.userId && (
+                            <div className={styles.reportActions}>
+                              <button
+                                type="button"
+                                className={styles.ghostButton}
+                                disabled={busy !== null || seat.userId === me.id}
+                                onClick={() =>
+                                  void adminAction('kick', { userId: seat.userId ?? undefined })
+                                }
+                              >
+                                {seat.userId === me.id ? t('adminYou') : t('adminKick')}
+                              </button>
+                              <button
+                                type="button"
+                                className={styles.dangerButton}
+                                disabled={busy !== null || seat.userId === me.id}
+                                onClick={() =>
+                                  void adminAction('ban', { userId: seat.userId ?? undefined })
+                                }
+                              >
+                                {t('adminBan')}
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {adminData && (
+                    <div className={styles.adminSection}>
+                      <div className={styles.adminHead}>
+                        <span className={styles.monoLabel}>
+                          {t('adminReports', { count: activeReports.length })}
+                        </span>
+                        <div className={styles.adminControls}>
+                          <label className={styles.banTerm}>
+                            {t('adminBanTerm')}
+                            <select
+                              value={banTerm}
+                              onChange={(event) => setBanTerm(event.target.value as typeof banTerm)}
+                            >
+                              <option value="forever">{t('adminBanForever')}</option>
+                              <option value="day">{t('adminBanDay')}</option>
+                              <option value="week">{t('adminBanWeek')}</option>
+                            </select>
+                          </label>
+                          <input
+                            className={styles.banReasonInput}
+                            value={banReason}
+                            maxLength={240}
+                            onChange={(event) => setBanReason(event.target.value)}
+                            placeholder={t('adminBanReasonPlaceholder')}
+                            aria-label={t('adminBanReasonAria')}
+                          />
+                        </div>
+                      </div>
+                      {activeReports.length === 0 && (
+                        <p className={styles.muted}>{t('adminNoReports')}</p>
+                      )}
+                      {activeReports.map((report) => (
+                        <div key={report.id} className={styles.reportRow}>
+                          <div className={styles.reportInfo}>
+                            <span className={styles.feedMeta}>
+                              {formatDateTime(report.createdAt, language)}
+                              {report.createdAt ? ' · ' : ''}
+                              {t('reporterArrow', {
+                                reporter: report.reporterName ?? t('guest'),
+                                target: report.targetName ?? t('guest'),
+                              })}
+                              {report.targetSeatId !== null
+                                ? t('seatSuffix', { seat: report.targetSeatId })
+                                : ''}
+                            </span>
+                            {report.reason ? (
+                              <span className={styles.reportReason}>{report.reason}</span>
+                            ) : (
+                              <span className={styles.mutedLeft}>{t('adminNoReason')}</span>
+                            )}
+                            {report.messageBody ? (
+                              <span className={styles.reportContext}>
+                                «{report.messageBody}»
+                                <span className={styles.feedMeta}>
+                                  {' '}
+                                  — {report.messageAuthorName ?? report.targetName ?? t('guest')}
+                                  {report.messageCreatedAt
+                                    ? `, ${formatDateTime(report.messageCreatedAt, language)}`
+                                    : ''}
+                                </span>
+                              </span>
+                            ) : report.messageId ? (
+                              <span className={styles.mutedLeft}>{t('adminMessageGone')}</span>
+                            ) : null}
+                          </div>
+                          <div className={styles.reportActions}>
+                            {report.targetUserId && (
+                              <>
+                                <button
+                                  type="button"
+                                  className={styles.ghostButton}
+                                  disabled={busy !== null}
+                                  onClick={() =>
+                                    void adminAction('kick', {
+                                      userId: report.targetUserId ?? undefined,
+                                      reportId: report.id,
+                                    })
+                                  }
+                                >
+                                  {t('adminKick')}
+                                </button>
+                                <button
+                                  type="button"
+                                  className={styles.dangerButton}
+                                  disabled={busy !== null}
+                                  onClick={() =>
+                                    void adminAction('ban', {
+                                      userId: report.targetUserId ?? undefined,
+                                      reportId: report.id,
+                                      reason: report.reason,
+                                    })
+                                  }
+                                >
+                                  {t('adminBan')}
+                                </button>
+                              </>
+                            )}
+                            <button
+                              type="button"
+                              className={styles.ghostButton}
+                              disabled={busy !== null}
+                              onClick={() => void adminAction('resolve', { reportId: report.id })}
+                            >
+                              {t('adminCloseReport')}
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+
+                      {resolvedReports.length > 0 && (
+                        <details className={styles.adminResolved}>
+                          <summary>
+                            {t('adminResolvedSummary', {
+                              count: resolvedReports.length,
+                            })}
+                          </summary>
+                          {resolvedReports.slice(0, 10).map((report) => (
+                            <div key={report.id} className={styles.reportRow}>
+                              <div className={styles.reportInfo}>
+                                <span className={styles.feedMeta}>
+                                  {formatDateTime(report.createdAt, language)} ·{' '}
+                                  {t('reporterArrow', {
+                                    reporter: report.reporterName ?? t('guest'),
+                                    target: report.targetName ?? t('guest'),
+                                  })}{' '}
+                                  ·{' '}
+                                  {t('adminClosedAt', {
+                                    time: formatDateTime(report.resolvedAt, language),
+                                  })}
+                                  {report.resolution ? ` (${report.resolution})` : ''}
+                                </span>
+                                {report.reason && (
+                                  <span className={styles.mutedLeft}>{report.reason}</span>
+                                )}
+                                {report.messageBody && (
+                                  <span className={styles.mutedLeft}>«{report.messageBody}»</span>
+                                )}
+                              </div>
+                            </div>
+                          ))}
+                        </details>
+                      )}
+                    </div>
+                  )}
+
                   {adminData && adminData.bans.length > 0 && (
-                    <>
-                      <p className={styles.monoLabel}>Забанены</p>
+                    <div className={styles.adminSection}>
+                      <span className={styles.monoLabel}>{t('adminBannedTitle')}</span>
                       {adminData.bans.map((ban) => (
                         <div key={ban.userId} className={styles.reportRow}>
                           <div className={styles.reportInfo}>
-                            <span>{ban.name ?? ban.userId}</span>
-                            <span className={styles.muted}>
-                              {ban.until ? `до ${new Date(ban.until).toLocaleString('ru-RU')}` : 'навсегда'}
+                            <span>
+                              {ban.name ?? t('guest')}
+                              <span
+                                className={`${styles.statusBadge} ${
+                                  ban.active ? styles.statusActive : styles.statusExpired
+                                }`}
+                              >
+                                {ban.active ? t('adminBanActive') : t('adminBanExpired')}
+                              </span>
+                            </span>
+                            <span className={styles.mutedLeft}>
+                              {ban.until
+                                ? t('adminBanUntil', {
+                                    time: formatDateTime(ban.until, language),
+                                  })
+                                : t('adminBanForeverLabel')}
                               {ban.reason ? ` · ${ban.reason}` : ''}
+                              {ban.createdAt
+                                ? t('adminBanSince', {
+                                    time: formatDateTime(ban.createdAt, language),
+                                  })
+                                : ''}
                             </span>
                           </div>
                           <button
                             type="button"
                             className={styles.ghostButton}
                             disabled={busy !== null}
-                            onClick={() => void adminAction('unban', ban.userId)}
+                            onClick={() => void adminAction('unban', { userId: ban.userId })}
                           >
-                            Разбанить
+                            {t('adminUnban')}
                           </button>
                         </div>
                       ))}
-                    </>
+                    </div>
                   )}
                 </div>
               )}
@@ -799,11 +1455,11 @@ export default function BarClient() {
           <div
             className={styles.card}
             role="dialog"
-            aria-label={`Место ${cardSeat.id}`}
+            aria-label={t('cardSeatLabel', { seat: cardSeat.id })}
             onClick={(event) => event.stopPropagation()}
           >
-            <p className={styles.monoLabel}>Место {cardSeat.id}</p>
-            <h3 className={styles.cardName}>{cardSeat.name ?? 'Гость'}</h3>
+            <p className={styles.monoLabel}>{t('cardSeatLabel', { seat: cardSeat.id })}</p>
+            <h3 className={styles.cardName}>{cardSeat.name ?? t('guest')}</h3>
             {seated && !reporting && (
               <div className={styles.cardActions}>
                 <button
@@ -812,14 +1468,14 @@ export default function BarClient() {
                   disabled={busy === 'poke'}
                   onClick={() => void pokeSeat(cardSeat)}
                 >
-                  Тронуть за плечо
+                  {t('pokeButton')}
                 </button>
                 <button
                   type="button"
                   className={styles.ghostButton}
                   onClick={() => setReporting(true)}
                 >
-                  Пожаловаться
+                  {t('reportButton')}
                 </button>
               </div>
             )}
@@ -830,8 +1486,8 @@ export default function BarClient() {
                   value={reportReason}
                   maxLength={240}
                   onChange={(event) => setReportReason(event.target.value)}
-                  placeholder="Причина (необязательно)"
-                  aria-label="Причина жалобы"
+                  placeholder={t('reportReasonPlaceholder')}
+                  aria-label={t('reportReasonAria')}
                 />
                 <button
                   type="button"
@@ -839,20 +1495,20 @@ export default function BarClient() {
                   disabled={busy === 'report'}
                   onClick={() => void reportSeat(cardSeat)}
                 >
-                  Отправить жалобу
+                  {t('sendReport')}
                 </button>
                 <button
                   type="button"
                   className={styles.ghostButton}
                   onClick={() => setReporting(false)}
                 >
-                  Назад
+                  {t('back')}
                 </button>
               </div>
             )}
-            {!seated && <p className={styles.muted}>Сядь за стойку — тогда можно тронуть соседа.</p>}
+            {!seated && <p className={styles.muted}>{t('notSeatedPoke')}</p>}
             <button type="button" className={styles.reportLink} onClick={() => setCardSeat(null)}>
-              закрыть
+              {t('close')}
             </button>
           </div>
         </div>
@@ -875,17 +1531,19 @@ function PieroFigure({
   awake,
   thinking,
   caption,
+  alt,
 }: {
   awake: boolean;
   thinking: boolean;
   caption: string;
+  alt: string;
 }) {
   return (
     <figure className={styles.piero}>
       <div className={`${styles.pieroPhotoWrap} ${awake ? '' : styles.pieroAsleep}`}>
         <Image
           src="/pierrot/pierrot-avatar-512.jpg"
-          alt="Пьеро, хозяин бара"
+          alt={alt}
           width={512}
           height={512}
           className={styles.pieroPhoto}
@@ -893,7 +1551,10 @@ function PieroFigure({
         />
       </div>
       <figcaption className={styles.pieroCaption}>
-        <span className={`${styles.dot} ${thinking ? styles.dotThinking : ''}`} aria-hidden="true" />
+        <span
+          className={`${styles.dot} ${thinking ? styles.dotThinking : ''}`}
+          aria-hidden="true"
+        />
         {caption}
       </figcaption>
     </figure>
@@ -907,6 +1568,7 @@ function SeatMap({
   selectedSeat,
   pokedRecently,
   interactive,
+  language,
   onTap,
 }: {
   seats: Seat[];
@@ -915,14 +1577,23 @@ function SeatMap({
   selectedSeat: number | null;
   pokedRecently: boolean;
   interactive: boolean;
+  language: BarLanguage;
   onTap: (seat: Seat) => void;
 }) {
+  const seatLabel = (key: BarCopyKey, vars?: Record<string, string | number>) =>
+    translateBar(language, key, vars);
   return (
-    <div className={styles.seats} role="group" aria-label="Места за стойкой">
+    <div className={styles.seats} role="group" aria-label={seatLabel('seatsGroup')}>
       {seats.map((seat) => {
         const line = latestBySeat.get(seat.id);
         const opacity = line ? messageOpacity(line.createdAt, now) : 0;
-        const occupiedSeat = seat.name !== null;
+        const occupiedSeat = seat.occupied;
+        const ariaLabel = occupiedSeat
+          ? seat.name
+            ? seatLabel('seatAriaTaken', { seat: seat.id, name: seat.name }) +
+              (seat.mine ? seatLabel('seatAriaYouSuffix') : '')
+            : seatLabel('seatAriaOccupied', { seat: seat.id })
+          : seatLabel('seatAriaFree', { seat: seat.id });
         return (
           <div key={seat.id} className={styles.seatCell}>
             {line && opacity > 0 && (
@@ -930,7 +1601,9 @@ function SeatMap({
                 className={`${styles.bubble} ${seat.mine ? styles.bubbleMine : ''}`}
                 style={{ opacity, zIndex: Math.round(opacity * 10) }}
               >
-                <span className={styles.bubbleName}>{line.name ?? seat.name ?? 'Гость'}</span>
+                <span className={styles.bubbleName}>
+                  {line.name ?? seat.name ?? seatLabel('guest')}
+                </span>
                 {line.body}
               </div>
             )}
@@ -938,11 +1611,8 @@ function SeatMap({
               type="button"
               disabled={!interactive}
               onClick={() => onTap(seat)}
-              aria-label={
-                occupiedSeat
-                  ? `Место ${seat.id}: ${seat.name}${seat.mine ? ' (ты)' : ''}`
-                  : `Место ${seat.id}: свободно`
-              }
+              title={occupiedSeat ? (seat.name ?? seatLabel('seatTaken')) : seatLabel('seatFree')}
+              aria-label={ariaLabel}
               className={[
                 styles.seat,
                 occupiedSeat ? styles.seatTaken : styles.seatFree,
@@ -954,10 +1624,14 @@ function SeatMap({
                 .join(' ')}
             >
               <span className={styles.diamond}>
-                <span className={styles.initials}>{occupiedSeat ? (seat.initials ?? '·') : ''}</span>
+                <span className={styles.initials}>
+                  {occupiedSeat ? (seat.initials ?? '·') : ''}
+                </span>
               </span>
             </button>
-            <span className={styles.seatNumber}>{seat.id}</span>
+            <span className={`${styles.seatNumber} ${occupiedSeat ? styles.seatNumberTaken : ''}`}>
+              {seat.id}
+            </span>
           </div>
         );
       })}

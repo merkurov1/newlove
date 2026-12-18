@@ -1,7 +1,12 @@
 import { after } from 'next/server';
 
 import {
+  BAR_SEAT_COUNT,
   MESSAGE_RETENTION_MS,
+  PIERO_THINKING_TIMEOUT_MS,
+  POKE_VISIBLE_MS,
+  isFreshPresence,
+  isMessageVisible,
   pieroConfigFromEnv,
   pieroLimitStatus,
   shouldTriggerSilence,
@@ -50,45 +55,62 @@ export async function GET(req: Request) {
     if (seatsResult.error) throw seatsResult.error;
     if (pieroResult.error) throw pieroResult.error;
 
+    const nowMs = Date.now();
     const seats = (seatsResult.data ?? []) as BarSeatRow[];
+    // Never expose a seat whose heartbeat already expired, even if the cleanup
+    // RPC has not run yet. Treat stale rows as free for this snapshot.
+    const effectiveSeats = seats.map((seat) =>
+      seat.user_id !== null && !isFreshPresence(seat.last_seen_at, nowMs)
+        ? {
+            ...seat,
+            user_id: null,
+            display_name: null,
+            taken_at: null,
+            last_seen_at: null,
+          }
+        : seat
+    );
     const pieroState = (pieroResult.data ?? null) as BarPieroStateRow | null;
-    const occupied = seats.filter((seat) => seat.user_id !== null);
+    const occupied = effectiveSeats.filter((seat) => seat.user_id !== null);
     const banned = ban !== null;
     const revealNames = user !== null && !banned;
-    const mySeat = user
-      ? (seats.find((seat) => seat.user_id === user.id) ?? null)
-      : null;
+    const mySeat = user ? (effectiveSeats.find((seat) => seat.user_id === user.id) ?? null) : null;
 
     let messages: ReturnType<typeof formatMessage>[] = [];
     let lastMessageAtMs: number | null = null;
+    const retentionSinceIso = new Date(nowMs - MESSAGE_RETENTION_MS).toISOString();
     if (revealNames) {
-      const sinceIso = new Date(Date.now() - MESSAGE_RETENTION_MS).toISOString();
       const { data, error } = await supabase
         .from('bar_messages')
         .select('id, user_id, seat_id, kind, display_name, body, created_at')
-        .gte('created_at', sinceIso)
+        .gte('created_at', retentionSinceIso)
         .order('created_at', { ascending: false })
         .limit(60);
       if (error) throw error;
       const rows = ((data ?? []) as BarMessageRow[]).reverse();
-      messages = rows.map(formatMessage);
       const last = rows[rows.length - 1];
-      lastMessageAtMs = last ? Date.parse(last.created_at) : null;
+      const parsedLast = last ? Date.parse(last.created_at) : NaN;
+      lastMessageAtMs = Number.isFinite(parsedLast) ? parsedLast : null;
+      // Public replicas live for one minute. Older rows stay in the database
+      // only as moderation context and must not leak back into the room.
+      messages = rows.filter((row) => isMessageVisible(row.created_at, nowMs)).map(formatMessage);
     } else if (occupied.length > 0) {
       // Silence detection still needs the last replica time even when the
       // caller may not see replicas; fetch only the timestamp.
       const { data } = await supabase
         .from('bar_messages')
         .select('created_at')
+        .gte('created_at', retentionSinceIso)
         .order('created_at', { ascending: false })
         .limit(1)
         .maybeSingle();
-      lastMessageAtMs = data ? Date.parse(data.created_at) : null;
+      const parsedLast = data ? Date.parse(data.created_at) : NaN;
+      lastMessageAtMs = Number.isFinite(parsedLast) ? parsedLast : null;
     }
 
     let pokes: Array<{ id: string; fromName: string; createdAt: string }> = [];
     if (user && !banned && mySeat) {
-      const sinceIso = new Date(Date.now() - 90_000).toISOString();
+      const sinceIso = new Date(nowMs - POKE_VISIBLE_MS).toISOString();
       const { data, error } = await supabase
         .from('bar_pokes')
         .select('id, from_name, created_at')
@@ -104,7 +126,6 @@ export async function GET(req: Request) {
       }));
     }
 
-    const nowMs = Date.now();
     const config = pieroConfigFromEnv(process.env);
     const limited = pieroState
       ? pieroLimitStatus(
@@ -117,18 +138,22 @@ export async function GET(req: Request) {
             day: pieroState.day,
           },
           config,
-          nowMs,
+          nowMs
         ).limited
       : false;
+    const thinkingSinceMs = pieroState?.thinking_since
+      ? Date.parse(pieroState.thinking_since)
+      : NaN;
     const generating =
       pieroState?.thinking === true &&
-      pieroState.thinking_since !== null &&
-      nowMs - Date.parse(pieroState.thinking_since) < 120_000;
+      Number.isFinite(thinkingSinceMs) &&
+      nowMs - thinkingSinceMs < PIERO_THINKING_TIMEOUT_MS;
 
     // Silence replica check (throttled inside; runs after the response).
     const hallSinceMs = occupied.reduce<number | null>((earliest, seat) => {
       if (!seat.taken_at) return earliest;
       const taken = Date.parse(seat.taken_at);
+      if (!Number.isFinite(taken)) return earliest;
       return earliest === null || taken < earliest ? taken : earliest;
     }, null);
     const lastSilenceAtMs = pieroState?.last_silence_at
@@ -154,6 +179,7 @@ export async function GET(req: Request) {
       });
     }
 
+    const awake = occupied.length > 0;
     return barJson({
       me: user
         ? {
@@ -164,14 +190,15 @@ export async function GET(req: Request) {
             banned,
           }
         : null,
-      seats: seats.map((seat) => formatSeat(seat, user?.id ?? null, revealNames)),
+      seats: effectiveSeats.map((seat) => formatSeat(seat, user?.id ?? null, revealNames)),
       messages,
       piero: {
-        awake: occupied.length > 0,
-        thinking: occupied.length > 0 && (limited || generating),
+        awake,
+        thinking: awake && !limited && generating,
+        limited: awake && limited,
       },
       pokes,
-      full: occupied.length >= seats.length && seats.length > 0,
+      full: seats.length > 0 ? occupied.length >= seats.length : occupied.length >= BAR_SEAT_COUNT,
     });
   } catch (error) {
     logBarError('state', error);

@@ -1,4 +1,13 @@
+export const BAR_SEAT_COUNT = 15;
+/** Replicas are visible for one minute, then fade out. */
+export const MESSAGE_VISIBLE_MS = 60_000;
+/** The database keeps replicas for moderation context only. */
 export const MESSAGE_RETENTION_MS = 3 * 60 * 60 * 1000;
+/** A seat with no heartbeat for this long is stale and may be released. */
+export const PRESENCE_TIMEOUT_MS = 3 * 60 * 1000;
+/** A stuck `thinking` flag older than this is treated as expired. */
+export const PIERO_THINKING_TIMEOUT_MS = 120_000;
+export const POKE_VISIBLE_MS = 90_000;
 
 export type RateResult = { allowed: boolean; retryAfterMs?: number };
 
@@ -14,14 +23,23 @@ export function displayNameForUser(user: any): string {
 }
 
 export function initialsForName(value: string | null | undefined): string | null {
-  const words = (value ?? '').trim().split(/[\s._-]+/).filter((word) => /[\p{L}\p{N}]/u.test(word));
+  const words = (value ?? '')
+    .trim()
+    .split(/[\s._-]+/)
+    .filter((word) => /[\p{L}\p{N}]/u.test(word));
   if (words.length === 0) return null;
-  return words.slice(0, 2).map((word) => word.match(/[\p{L}\p{N}]/u)?.[0] ?? '').join('').toUpperCase() || null;
+  return (
+    words
+      .slice(0, 2)
+      .map((word) => word.match(/[\p{L}\p{N}]/u)?.[0] ?? '')
+      .join('')
+      .toUpperCase() || null
+  );
 }
 
-export function validateGuestMessage(value: unknown):
-  | { ok: true; body: string }
-  | { ok: false; error: 'invalid' | 'empty' | 'too_long' } {
+export function validateGuestMessage(
+  value: unknown
+): { ok: true; body: string } | { ok: false; error: 'invalid' | 'empty' | 'too_long' } {
   if (typeof value !== 'string') return { ok: false, error: 'invalid' };
   const body = value.trim();
   if (!body) return { ok: false, error: 'empty' };
@@ -49,6 +67,44 @@ export function isBanActive(until: string | null, nowMs: number): boolean {
   return until === null || Date.parse(until) > nowMs;
 }
 
+export function isFreshPresence(
+  lastSeenAt: string | null | undefined,
+  nowMs: number,
+  timeoutMs = PRESENCE_TIMEOUT_MS
+): boolean {
+  if (!lastSeenAt) return false;
+  const seenAt = Date.parse(lastSeenAt);
+  if (!Number.isFinite(seenAt)) return false;
+  return nowMs - seenAt <= timeoutMs;
+}
+
+export function isMessageVisible(createdAt: string, nowMs: number): boolean {
+  const created = Date.parse(createdAt);
+  if (!Number.isFinite(created)) return false;
+  return nowMs - created < MESSAGE_VISIBLE_MS;
+}
+
+export function effectivePieroUsage(
+  state: {
+    callsThisHour: number;
+    hourStartedAtMs: number | null;
+    spentTodayUsd: number;
+    day: string | null;
+  },
+  nowMs: number
+): { callsThisHour: number; spentTodayUsd: number; day: string } {
+  const day = new Date(nowMs).toISOString().slice(0, 10);
+  const callsThisHour =
+    state.hourStartedAtMs !== null && nowMs - state.hourStartedAtMs < 3_600_000
+      ? Math.max(0, Math.trunc(state.callsThisHour) || 0)
+      : 0;
+  const spentTodayUsd =
+    state.day === day && Number.isFinite(state.spentTodayUsd)
+      ? Math.max(0, state.spentTodayUsd)
+      : 0;
+  return { callsThisHour, spentTodayUsd, day };
+}
+
 export type PieroConfig = { model: string; maxCallsPerHour: number; dailyBudgetUsd: number };
 export function pieroConfigFromEnv(env: Record<string, string | undefined>): PieroConfig {
   const positiveNumber = (key: string, fallback: number) => {
@@ -62,15 +118,39 @@ export function pieroConfigFromEnv(env: Record<string, string | undefined>): Pie
   };
 }
 
-export type PieroLimitState = { callsThisHour: number; hourStartedAtMs: number | null; spentTodayUsd: number; day: string | null };
-export function pieroLimitStatus(state: PieroLimitState, config: PieroConfig, nowMs: number, estimateUsd = 0) {
-  const calls = state.hourStartedAtMs !== null && nowMs - state.hourStartedAtMs < 3_600_000 ? state.callsThisHour : 0;
+export type PieroLimitState = {
+  callsThisHour: number;
+  hourStartedAtMs: number | null;
+  spentTodayUsd: number;
+  day: string | null;
+};
+export function pieroLimitStatus(
+  state: PieroLimitState,
+  config: PieroConfig,
+  nowMs: number,
+  estimateUsd = 0
+) {
+  const calls =
+    state.hourStartedAtMs !== null && nowMs - state.hourStartedAtMs < 3_600_000
+      ? state.callsThisHour
+      : 0;
   const spent = state.day === new Date(nowMs).toISOString().slice(0, 10) ? state.spentTodayUsd : 0;
-  const reason = calls >= config.maxCallsPerHour ? 'calls' : spent + estimateUsd > config.dailyBudgetUsd ? 'budget' : null;
+  const reason =
+    calls >= config.maxCallsPerHour
+      ? 'calls'
+      : spent + estimateUsd > config.dailyBudgetUsd
+        ? 'budget'
+        : null;
   return { limited: reason !== null, reason };
 }
 
-export function shouldTriggerSilence(input: { occupiedCount: number; lastMessageAtMs: number | null; hallSinceMs: number | null; lastSilenceAtMs: number | null; nowMs: number }): boolean {
+export function shouldTriggerSilence(input: {
+  occupiedCount: number;
+  lastMessageAtMs: number | null;
+  hallSinceMs: number | null;
+  lastSilenceAtMs: number | null;
+  nowMs: number;
+}): boolean {
   if (input.occupiedCount === 0) return false;
   const lastActivity = input.lastMessageAtMs ?? input.hallSinceMs;
   if (lastActivity === null || input.nowMs - lastActivity < 90_000) return false;
@@ -80,15 +160,40 @@ export function shouldTriggerSilence(input: { occupiedCount: number; lastMessage
 export function estimateCostUsd(inputTokens: number, outputTokens: number): number {
   return (inputTokens / 1_000_000) * 1 + (outputTokens / 1_000_000) * 3;
 }
-export function estimateCallCostUsd(outputTokens: number): number { return estimateCostUsd(0, outputTokens); }
+export function estimateCallCostUsd(outputTokens: number): number {
+  return estimateCostUsd(0, outputTokens);
+}
 
 export function truncatePieroReply(value: string): string {
-  const cleaned = value.replace(/<think>[\s\S]*?<\/think>/gi, '').replace(/^\s*(?:Пьеро|Piero)\s*:\s*/i, '').trim().replace(/^[«"']|[»"']$/g, '').trim();
-  const sentences = cleaned.match(/[^.!?]+[.!?]+/g)?.slice(0, 2).join(' ').replace(/\s+/g, ' ').trim() || cleaned;
+  const cleaned = value
+    .replace(/<think>[\s\S]*?<\/think>/gi, '')
+    .replace(/^\s*(?:Пьеро|Piero)\s*:\s*/i, '')
+    .trim()
+    .replace(/^[«"']|[»"']$/g, '')
+    .trim();
+  const sentences =
+    cleaned
+      .match(/[^.!?]+[.!?]+/g)
+      ?.slice(0, 2)
+      .join(' ')
+      .replace(/\s+/g, ' ')
+      .trim() || cleaned;
   if (Array.from(sentences).length <= 280) return sentences;
   return `${Array.from(sentences).slice(0, 279).join('').trimEnd()}…`;
 }
 
-export function parseAdminUserIds(value: string | undefined): string[] { return (value ?? '').split(',').map((x) => x.trim()).filter(Boolean); }
-export function isValidSeatId(value: unknown): value is number { return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 15; }
-export function isUuid(value: unknown): value is string { return typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value); }
+export function parseAdminUserIds(value: string | undefined): string[] {
+  return (value ?? '')
+    .split(',')
+    .map((x) => x.trim())
+    .filter(Boolean);
+}
+export function isValidSeatId(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 15;
+}
+export function isUuid(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)
+  );
+}

@@ -1,6 +1,7 @@
 import { headers } from 'next/headers';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
+import { cache } from 'react';
 
 import HeartProfile from '@/components/profile/HeartProfile';
 import { certificateFromRecord } from '@/lib/absolution/certificate';
@@ -14,10 +15,14 @@ import { getServerSupabaseClient } from '@/lib/serverAuth';
 import { normalizeTempleEventType } from '@/lib/temple/feed';
 import { redactPublicTempleTrace } from '@/lib/temple/publicTrace';
 import { readTelegramBrowserProfile } from '@/lib/tg/browserEntry.server';
-import { resolveTempleIdentity } from '@/lib/temple/identity';
+import { resolveTempleIdentity, type TempleIdentity } from '@/lib/temple/identity';
 import { createClient } from '@/lib/supabase/server';
-import { deriveHeartSeed, ensureHeart } from '@/lib/heart/fragments.server';
-import { loadHeartArtwork, loadHeartLimits } from '@/lib/heart/limits.server';
+import {
+  deriveHeartSeed,
+  ensureHeart,
+  resolveHeartOwnerDetails,
+} from '@/lib/heart/fragments.server';
+import { loadHeartProfileData } from '@/lib/heart/limits.server';
 import { generateHeartLayout } from '@/lib/heart/layout';
 import { heartFragmentFillOrder, renderHeartSvg } from '@/lib/heart/svg';
 import { heartCopy, resolveHeartLanguage } from '@/lib/i18n/heart';
@@ -40,6 +45,8 @@ type Profile = {
   telegramId?: string;
 };
 
+type ProfileOwnerResolution = Awaited<ReturnType<typeof resolveHeartOwnerDetails>>;
+
 type FlowItem = {
   id: string;
   title: string | null;
@@ -53,12 +60,6 @@ type TempleEvent = {
   event_type: string | null;
   message: string | null;
   created_at: string | null;
-};
-
-type HeartOwner = {
-  type: 'supabase' | 'telegram';
-  id: string;
-  supabaseUserId: string | null;
 };
 
 type Viewer = {
@@ -76,6 +77,8 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3
  */
 const LAYOUT_CACHE_LIMIT = 24;
 const layoutCache = new Map<string, ReturnType<typeof generateHeartLayout>>();
+const SVG_CACHE_LIMIT = 12;
+const svgCache = new Map<string, string>();
 
 function getCachedLayout(seed: string) {
   const cached = layoutCache.get(seed);
@@ -95,6 +98,21 @@ function getCachedLayout(seed: string) {
   return layout;
 }
 
+function getCachedHeartSvg(key: string, render: () => string): string {
+  const cached = svgCache.get(key);
+  if (cached) return cached;
+
+  const svg = render();
+
+  if (svgCache.size >= SVG_CACHE_LIMIT) {
+    const oldest = svgCache.keys().next().value;
+    if (typeof oldest === 'string') svgCache.delete(oldest);
+  }
+
+  svgCache.set(key, svg);
+  return svg;
+}
+
 function normalizeWebsite(value: string | null) {
   if (!value) return null;
 
@@ -105,7 +123,7 @@ function normalizeWebsite(value: string | null) {
   }
 }
 
-async function findProfile(identifier: string): Promise<Profile | null> {
+const findProfile = cache(async (identifier: string): Promise<Profile | null> => {
   const supabase = getServerSupabaseClient({ useServiceRole: true });
 
   // `tg-<telegram_id>` is the reserved Telegram browser-profile namespace.
@@ -139,64 +157,54 @@ async function findProfile(identifier: string): Promise<Profile | null> {
   }
 
   return data ? ({ ...(data as Omit<Profile, 'source'>), source: 'supabase' } as Profile) : null;
-}
+});
 
-async function getAuthAvatar(userId: string) {
+async function getProfileAvatar(
+  userId: string,
+  supabaseAdmin: ReturnType<typeof getServerSupabaseClient>
+) {
   try {
-    const supabase = getServerSupabaseClient({ useServiceRole: true });
+    const { data, error } = await supabaseAdmin
+      .from('profiles')
+      .select('avatar_url')
+      .eq('id', userId)
+      .maybeSingle();
 
-    const {
-      data: { user },
-      error,
-    } = await supabase.auth.admin.getUserById(userId);
+    if (error) return null;
 
-    if (error || !user) return null;
-
-    const metadata = user.user_metadata ?? {};
-    const image =
-      metadata.avatar_url || metadata.picture || metadata.image || metadata.avatar || null;
-
-    return typeof image === 'string' ? image : null;
+    const image = (data as { avatar_url?: unknown } | null)?.avatar_url;
+    return typeof image === 'string' && image.trim() ? image.trim() : null;
   } catch (error) {
     console.error('[public-profile] avatar lookup failed:', error);
     return null;
   }
 }
 
-async function getFlowItems(userId: string): Promise<FlowItem[]> {
-  const supabase = getServerSupabaseClient({ useServiceRole: true });
-
-  const { data, error } = await supabase
+async function getFlowItems(
+  userId: string,
+  supabaseAdmin: ReturnType<typeof getServerSupabaseClient>
+): Promise<FlowItem[]> {
+  const { data, error } = await supabaseAdmin
     .from('items')
     .select('id,title,slug,published_at,metadata')
     .eq('status', 'published')
     .eq('visibility', 'public')
+    .eq('metadata->flow->>author_id', userId)
     .order('published_at', { ascending: false })
-    .limit(50);
+    .limit(5);
 
   if (error) {
     console.error('[public-profile] Flow lookup failed:', error);
     return [];
   }
 
-  return ((data ?? []) as FlowItem[])
-    .filter((item) => {
-      const metadata = item.metadata;
-
-      if (!metadata || typeof metadata !== 'object') return false;
-
-      const flow = (metadata as Record<string, unknown>).flow;
-
-      if (!flow || typeof flow !== 'object') return false;
-
-      return (flow as Record<string, unknown>).author_id === userId;
-    })
-    .slice(0, 5);
+  return (data ?? []) as FlowItem[];
 }
 
-async function getTempleEvents(userId: string): Promise<TempleEvent[]> {
-  const supabase = getServerSupabaseClient({ useServiceRole: true });
-
+async function getTempleEvents(
+  userId: string,
+  supabaseAdmin: ReturnType<typeof getServerSupabaseClient>
+): Promise<TempleEvent[]> {
   const eventTypes = [
     'VIGIL',
     'vigil',
@@ -219,7 +227,7 @@ async function getTempleEvents(userId: string): Promise<TempleEvent[]> {
     'whisper',
   ];
 
-  const { data, error } = await supabase
+  const { data, error } = await supabaseAdmin
     .from('temple_log')
     .select('id,event_type,message,created_at')
     .eq('user_id', userId)
@@ -294,22 +302,47 @@ async function resolveViewer(): Promise<Viewer | null> {
   return null;
 }
 
-function ownerForProfile(profile: Profile): HeartOwner {
-  if (profile.source === 'telegram' && profile.telegramId) {
-    return { type: 'telegram', id: profile.telegramId, supabaseUserId: null };
-  }
-
-  return { type: 'supabase', id: profile.id, supabaseUserId: profile.id };
+function identityForProfile(profile: Profile): TempleIdentity {
+  return {
+    key: `${profile.source === 'telegram' ? 'tg' : 'sb'}:${profile.source === 'telegram' ? profile.telegramId : profile.id}`,
+    userId: profile.source === 'telegram' ? profile.telegramId || profile.id : profile.id,
+    displayName: profile.name || profile.username || '',
+    source: profile.source,
+    email: null,
+  };
 }
 
-function viewerOwnsProfile(viewer: Viewer | null, profile: Profile): boolean {
+async function resolveProfileOwner(
+  supabaseAdmin: ReturnType<typeof getServerSupabaseClient>,
+  profile: Profile
+): Promise<ProfileOwnerResolution> {
+  return resolveHeartOwnerDetails(supabaseAdmin, identityForProfile(profile));
+}
+
+function viewerOwnsProfile(
+  viewer: Viewer | null,
+  profile: Profile,
+  link: ProfileOwnerResolution['link']
+): boolean {
   if (!viewer) return false;
 
-  if (viewer.source === 'supabase') {
-    return profile.source === 'supabase' && viewer.id === profile.id;
+  if (viewer.source === 'supabase' && profile.source === 'supabase' && viewer.id === profile.id) {
+    return true;
   }
 
-  return profile.source === 'telegram' && viewer.id === profile.telegramId;
+  if (
+    viewer.source === 'telegram' &&
+    profile.source === 'telegram' &&
+    viewer.id === profile.telegramId
+  ) {
+    return true;
+  }
+
+  return Boolean(
+    link &&
+      ((viewer.source === 'supabase' && viewer.id === link.supabaseUserId) ||
+        (viewer.source === 'telegram' && viewer.id === link.telegramUserId))
+  );
 }
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
@@ -363,10 +396,12 @@ export default async function UserProfilePage({ params, searchParams }: PageProp
 
   if (!profile) notFound();
 
-  const [viewer, requestHeaders, resolvedSearchParams] = await Promise.all([
+  const supabaseAdmin = getServerSupabaseClient({ useServiceRole: true });
+  const [viewer, requestHeaders, resolvedSearchParams, profileOwner] = await Promise.all([
     resolveViewer(),
     headers(),
     (searchParams ?? Promise.resolve({})) as Promise<Record<string, string | string[] | undefined>>,
+    resolveProfileOwner(supabaseAdmin, profile),
   ]);
 
   const requestedLanguage = Array.isArray(resolvedSearchParams?.lang)
@@ -375,38 +410,32 @@ export default async function UserProfilePage({ params, searchParams }: PageProp
   const language = resolveHeartLanguage(requestedLanguage, requestHeaders.get('accept-language'));
   const copy = heartCopy(language);
   const isTelegramProfile = profile.source === 'telegram';
-  const isOwner = viewerOwnsProfile(viewer, profile);
+  const isOwner = viewerOwnsProfile(viewer, profile, profileOwner.link);
   const isAdmin = viewer?.role?.trim().toUpperCase() === 'ADMIN';
+  const owner = profileOwner.owner;
   let avatarUrl: string | null = null;
   let flowItems: FlowItem[] = [];
   let templeEvents: TempleEvent[] = [];
 
+  const absolutionViewerPromise = viewer
+    ? resolveAbsolutionViewerFromCookies(supabaseAdmin).catch(() => null)
+    : Promise.resolve(null);
+
   if (!isTelegramProfile) {
     [avatarUrl, flowItems, templeEvents] = await Promise.all([
-      getAuthAvatar(profile.id),
-      getFlowItems(profile.id),
-      getTempleEvents(profile.id),
+      getProfileAvatar(profile.id, supabaseAdmin),
+      getFlowItems(profile.id, supabaseAdmin),
+      getTempleEvents(profile.id, supabaseAdmin),
     ]);
   }
 
-  const owner = ownerForProfile(profile);
-  const supabaseAdmin = getServerSupabaseClient({ useServiceRole: true });
-
-  const absolutionViewer = await resolveAbsolutionViewerFromCookies(
-    supabaseAdmin
-  ).catch(() => null);
-  const showIndulgences = absolutionViewerOwnsProfile(
-    absolutionViewer,
-    profile.id
-  );
+  const absolutionViewer = await absolutionViewerPromise;
+  const showIndulgences = absolutionViewerOwnsProfile(absolutionViewer, profile.id);
   const indulgences =
     showIndulgences && absolutionViewer
-      ? (
-          await listAbsolutionRecordsForViewer(
-            supabaseAdmin,
-            absolutionViewer
-          ).catch(() => [])
-        ).map(certificateFromRecord)
+      ? (await listAbsolutionRecordsForViewer(supabaseAdmin, absolutionViewer).catch(() => [])).map(
+          certificateFromRecord
+        )
       : [];
 
   // Lazy creation happens only for the authenticated owner's first visit. A
@@ -416,10 +445,11 @@ export default async function UserProfilePage({ params, searchParams }: PageProp
     await ensureHeart(supabaseAdmin, owner);
   }
 
-  const [artwork, limitsResult] = await Promise.all([
-    loadHeartArtwork(supabaseAdmin, owner),
-    isOwner ? loadHeartLimits(supabaseAdmin, owner) : Promise.resolve(null),
-  ]);
+  const { artwork, limits: limitsResult } = await loadHeartProfileData(
+    supabaseAdmin,
+    profileOwner.owner,
+    isOwner
+  );
 
   let heartSvg: string | null = null;
 
@@ -434,14 +464,23 @@ export default async function UserProfilePage({ params, searchParams }: PageProp
           ? (heartFragmentFillOrder(layout)[summary.fragments - 1] ?? null)
           : null);
 
-      heartSvg = renderHeartSvg(layout, {
-        fragments: summary.fragments,
-        filledIndices: artwork.filledIndices,
-        latestFragmentIndex,
-        ariaLabel: copy.heartAria(summary.fragments, summary.total),
-        includePatterns: true,
-        includeContour: true,
-      });
+      const svgCacheKey = [
+        seed,
+        language,
+        summary.fragments,
+        latestFragmentIndex ?? 'none',
+        artwork.filledIndices.join(','),
+      ].join(':');
+      heartSvg = getCachedHeartSvg(svgCacheKey, () =>
+        renderHeartSvg(layout, {
+          fragments: summary.fragments,
+          filledIndices: artwork.filledIndices,
+          latestFragmentIndex,
+          ariaLabel: copy.heartAria(summary.fragments, summary.total),
+          includePatterns: true,
+          includeContour: true,
+        })
+      );
     } catch (error) {
       console.error(
         '[public-profile] heart artwork generation failed:',
