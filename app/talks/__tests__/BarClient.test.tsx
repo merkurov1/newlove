@@ -227,6 +227,12 @@ describe('BarClient', () => {
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Админка бара' })).toBeInTheDocument();
     });
+    expect(screen.queryByPlaceholderText(/Ссылка YouTube/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Настройки телевизора' }));
+    expect(screen.getByPlaceholderText(/Ссылка YouTube/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Управление плеером/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Скрыть настройки' }));
+    expect(screen.queryByPlaceholderText(/Ссылка YouTube/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Админка бара' }));
 
     await waitFor(() => {
@@ -401,7 +407,9 @@ describe('BarClient', () => {
     // Pierrot speaks in the scene, once — never duplicated into the chat.
     expect(screen.getAllByText(/Доброй ночи, садись/)).toHaveLength(1);
     expect(screen.queryByText(/место 2/)).not.toBeInTheDocument();
-    expect(screen.getByText('Ищу попутчика в аэропорт')).toBeInTheDocument();
+    expect(screen.queryByText('Ищу попутчика в аэропорт')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Новости и доска' }));
+    expect(screen.getByText('Ищу попутчика в аэропорт')).toBeVisible();
     expect(screen.getByText(/DAWN \/\/ ETA ∞/)).toBeInTheDocument();
     const frame = document.querySelector('iframe');
     expect(frame?.getAttribute('src')).toContain('controls=0');

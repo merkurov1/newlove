@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Maximize2, Minimize2 } from 'lucide-react';
+import { Maximize2, Minimize2, Settings } from 'lucide-react';
 import {
   BAR_DATE_LOCALES,
   BAR_LANGUAGES,
@@ -312,7 +312,7 @@ function formatNightTime(date: Date, zone: string, language: BarLanguage): strin
   }).format(date);
 }
 
-function NightTerminalLine({ now, language }: { now: number; language: BarLanguage }) {
+function NightLine({ now, language }: { now: number; language: BarLanguage }) {
   const date = new Date(now);
   const locations = NIGHT_STOPS.map((stop) => ({
     ...stop,
@@ -328,37 +328,24 @@ function NightTerminalLine({ now, language }: { now: number; language: BarLangua
 
   return (
     <div
-      className={styles.nightTerminal}
+      className={styles.nightLine}
       aria-label={`${translateBar(language, 'nightNow')}: ${active.map((location) => location.city).join(', ')}`}
     >
-      <span className={styles.terminalPrompt}>night@pierrot:~$</span>
-      <span className={styles.terminalCommand}>whereis-night</span>
-      <span className={styles.terminalDivider} aria-hidden="true">
-        ·
+      <span className={styles.nightLabel}>{translateBar(language, 'nightNow')}</span>
+      <span className={styles.nightCities}>
+        {active.length > 0 ? (
+          active.map((location) => (
+            <strong key={location.city} className={styles.nightCity}>
+              {location.city} <span>{location.time}</span>
+            </strong>
+          ))
+        ) : (
+          <strong className={styles.nightCity}>{translateBar(language, 'nightNone')}</strong>
+        )}
       </span>
-      <span className={styles.terminalStatus}>
-        {translateBar(language, 'nightNow')} {active.length > 0 ? active.map((location) => (
-          <strong key={location.city} className={styles.nightCity}>
-            {location.city} {location.time}
-          </strong>
-        )) : <strong>{translateBar(language, 'nightNone')}</strong>}
-      </span>
-      <span className={styles.terminalDivider} aria-hidden="true">
-        →
-      </span>
-      <span className={styles.terminalStatus}>
-        {translateBar(language, 'nightNext')} <strong>{next?.stop.city ?? '—'}</strong>{' '}
-        {next && <span className={styles.terminalEta}>+{Math.max(1, Math.round(next.minutes / 60))}h</span>}
-      </span>
-      <span className={styles.worldTimes} aria-label="World local times">
-        {locations.map((location) => (
-          <span key={location.city} className={location.night ? styles.worldTimeActive : styles.worldTime}>
-            <span>{location.city}</span> <strong>{location.time}</strong>
-          </span>
-        ))}
-      </span>
-      <span className={styles.terminalCursor} aria-hidden="true">
-        _
+      <span className={styles.nightNext}>
+        {translateBar(language, 'nightNext')} {next?.stop.city ?? '—'}
+        {next ? ` +${Math.max(1, Math.round(next.minutes / 60))}h` : ''}
       </span>
     </div>
   );
@@ -590,6 +577,9 @@ export default function BarClient() {
   const [tvExpanded, setTvExpanded] = useState(false);
   const [tvLink, setTvLink] = useState('');
   const [boardTab, setBoardTab] = useState<'news' | 'notice'>('notice');
+  const [boardOpen, setBoardOpen] = useState(false);
+  const [composerFocused, setComposerFocused] = useState(false);
+  const [tvSettingsOpen, setTvSettingsOpen] = useState(false);
   const [boardDraft, setBoardDraft] = useState('');
   const [poseState, setPoseState] = useState<PoseGovernorState>(() =>
     initialPoseState(Date.now(), false)
@@ -611,6 +601,7 @@ export default function BarClient() {
   const toastSeqRef = useRef(0);
   const lastHeartbeatAtRef = useRef<number | null>(null);
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
+  const barRef = useRef<HTMLDivElement | null>(null);
   const chatNearBottomRef = useRef(true);
   const prevOccupiedRef = useRef<number | null>(null);
   const prevAwakeRef = useRef<boolean | null>(null);
@@ -631,6 +622,32 @@ export default function BarClient() {
     return () => {
       window.clearInterval(id);
       document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, []);
+
+  // iPad keyboard: track the visual viewport so the chat shrinks with the
+  // keyboard instead of the page jumping or the composer hiding under it.
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    if (!viewport) return;
+    const sync = () => {
+      barRef.current?.style.setProperty('--bar-vvh', `${Math.round(viewport.height)}px`);
+      barRef.current?.style.setProperty('--bar-vvtop', `${Math.round(viewport.offsetTop)}px`);
+      // Keyboard shrinking the feed must not strand the last message
+      // below the fold when the reader was already at the bottom.
+      if (chatNearBottomRef.current) {
+        window.requestAnimationFrame(() => {
+          const feed = chatScrollRef.current;
+          if (feed && chatNearBottomRef.current) feed.scrollTop = feed.scrollHeight;
+        });
+      }
+    };
+    sync();
+    viewport.addEventListener('resize', sync);
+    viewport.addEventListener('scroll', sync);
+    return () => {
+      viewport.removeEventListener('resize', sync);
+      viewport.removeEventListener('scroll', sync);
     };
   }, []);
 
@@ -997,13 +1014,16 @@ export default function BarClient() {
   }, [adminOpen, me?.isAdmin, fetchAdmin]);
 
   useEffect(() => {
-    if (!adminOpen) return;
+    if (!adminOpen && !boardOpen && !tvExpanded) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setAdminOpen(false);
+      if (event.key !== 'Escape') return;
+      setAdminOpen(false);
+      setBoardOpen(false);
+      setTvExpanded(false);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [adminOpen]);
+  }, [adminOpen, boardOpen, tvExpanded]);
 
   /* -------------------------------------------------------------- actions */
 
@@ -1314,7 +1334,7 @@ export default function BarClient() {
   const resolvedReports = adminData ? adminData.reports.filter((report) => report.resolvedAt) : [];
 
   return (
-    <div className={styles.bar} lang={language} data-bar-shell="true">
+    <div ref={barRef} className={styles.bar} lang={language} data-bar-shell="true">
       {offline && (
         <div className={styles.offlineBanner} role="alert">
           <span>
@@ -1328,9 +1348,25 @@ export default function BarClient() {
       )}
 
       <header className={styles.header}>
-        <span className={styles.monoLabel}>{t('headerOpen')}</span>
+        <div className={styles.brandBlock}>
+          <span className={styles.brandDiamond} aria-hidden="true" />
+          <div>
+            <h1 className={styles.brandTitle}>{t('title')}</h1>
+            <span className={styles.brandSub}>{t('headerOpen')}</span>
+          </div>
+        </div>
         <div className={styles.headerRight}>
-          <span className={styles.monoLabel}>{t('occupiedCount', { occupied })}</span>
+          <span className={styles.occupiedLabel}>{t('occupiedCount', { occupied })}</span>
+          {me && !banned && (
+            <button
+              type="button"
+              className={styles.headerButton}
+              aria-expanded={boardOpen}
+              onClick={() => setBoardOpen((open) => !open)}
+            >
+              {t('boardTitle')}
+            </button>
+          )}
           <button
             type="button"
             className={`${styles.musicButton} ${musicPlaying ? styles.musicButtonActive : ''}`}
@@ -1386,9 +1422,7 @@ export default function BarClient() {
       />
       {musicError && <p className={styles.musicError}>{t('musicError')}</p>}
 
-      <NightTerminalLine now={clockNow} language={language} />
-
-      <h1 className={styles.title}>{t('title')}</h1>
+      <NightLine now={clockNow} language={language} />
 
       {showOutside ? (
         <section className={styles.centerScreen}>
@@ -1445,6 +1479,18 @@ export default function BarClient() {
                 </div>
               )}
               {me?.isAdmin && (
+                <button
+                  type="button"
+                  className={`${styles.tvSettingsButton} ${tvSettingsOpen ? styles.tvSettingsButtonActive : ''}`}
+                  aria-expanded={tvSettingsOpen}
+                  aria-label={tvSettingsOpen ? t('tvSettingsHide') : t('tvSettingsShow')}
+                  title={tvSettingsOpen ? t('tvSettingsHide') : t('tvSettingsShow')}
+                  onClick={() => setTvSettingsOpen((open) => !open)}
+                >
+                  <Settings size={17} strokeWidth={1.8} aria-hidden="true" />
+                </button>
+              )}
+              {me?.isAdmin && tvSettingsOpen && (
                 <div className={styles.tvAdmin}>
                   <label className={styles.tvToggle}>
                     <input
@@ -1613,7 +1659,7 @@ export default function BarClient() {
           {(seated || (me && !banned)) && (
             <div className={styles.chatBoard}>
               {seated && (
-                <section className={styles.chatPanel} aria-label={t('feedAria')}>
+                <section className={`${styles.chatPanel} ${composerFocused ? styles.chatPanelFocused : ''}`} aria-label={t('feedAria')}>
                   <div
                     className={styles.feed}
                     ref={chatScrollRef}
@@ -1665,6 +1711,17 @@ export default function BarClient() {
                       value={draft}
                       maxLength={MAX_MESSAGE_LENGTH}
                       onChange={(event) => setDraft(event.target.value)}
+                      onFocus={() => {
+                        setComposerFocused(true);
+                        const feed = chatScrollRef.current;
+                        if (feed && chatNearBottomRef.current) {
+                          window.setTimeout(() => {
+                            feed.scrollTop = feed.scrollHeight;
+                          }, 60);
+                        }
+                      }}
+                      onBlur={() => setComposerFocused(false)}
+                      enterKeyHint="send"
                       placeholder={t('composerPlaceholder')}
                       aria-label={t('composerAria')}
                       autoComplete="off"
@@ -1692,8 +1749,15 @@ export default function BarClient() {
                 </section>
               )}
 
-              {me && !banned && (
-                <section className={styles.boardPanel} aria-label={t('boardTitle')}>
+              {me && !banned && boardOpen && (
+                <div
+                  className={styles.boardBackdrop}
+                  role="presentation"
+                  onClick={() => setBoardOpen(false)}
+                />
+              )}
+              {me && !banned && boardOpen && (
+                <section className={styles.boardPanel} aria-label={t('boardTitle')} role="dialog" aria-modal="true">
                   <div className={styles.boardHead}>
                     <span className={styles.monoLabel}>{t('boardTitle')}</span>
                     <div className={styles.boardTabs} role="group" aria-label={t('boardTitle')}>
@@ -1714,6 +1778,14 @@ export default function BarClient() {
                         {t('boardNews')}
                       </button>
                     </div>
+                    <button
+                      type="button"
+                      className={styles.boardClose}
+                      onClick={() => setBoardOpen(false)}
+                      aria-label={t('close')}
+                    >
+                      ×
+                    </button>
                   </div>
                   <div className={styles.boardList}>
                     {state.board.filter((post) => post.kind === boardTab).length === 0 && (
