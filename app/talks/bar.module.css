@@ -1338,3 +1338,358 @@
     align-items: center;
   }
 }
+
+/* ------------------------------------------------- сцена: телевизор + Пьеро
+   Основное окно делят телевизор и Пьеро: оба обязательны и всегда видны.
+   Новости/доска — опциональный блок ниже, с основным окном не спорит. */
+
+.stage {
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: 28px;
+  align-items: start;
+  margin-top: 18px;
+}
+
+.tvWall {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.tvFrame {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border: 1px solid var(--bar-line);
+  border-radius: 18px;
+  overflow: hidden;
+  background: #000;
+  padding: 0;
+  cursor: pointer;
+  box-shadow: 0 28px 70px rgba(0, 0, 0, 0.45);
+}
+
+.tvEmbed {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  pointer-events: none; /* стена: тап разворачивает, контролов нет ни у кого */
+}
+
+.tvBadge {
+  position: absolute;
+  left: 14px;
+  bottom: 12px;
+  font-family: var(--bar-font-mono, 'JetBrains Mono', ui-monospace, monospace);
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--bar-cream);
+  background: rgba(12, 10, 8, 0.66);
+  border: 1px solid rgba(239, 230, 210, 0.18);
+  border-radius: 999px;
+  padding: 5px 10px;
+  pointer-events: none;
+}
+
+.tvDark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: default;
+  background:
+    radial-gradient(ellipse 70% 60% at 50% 40%, rgba(217, 165, 91, 0.08), transparent 70%),
+    var(--bar-panel);
+}
+
+.tvEmpty {
+  color: var(--bar-muted);
+  font-family: var(--bar-font-serif, Georgia, serif);
+  font-style: italic;
+  font-size: clamp(17px, 2.4vw, 21px);
+  text-align: center;
+  padding: 24px;
+}
+
+.tvAdmin {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.tvAdmin .input {
+  flex: 1 1 240px;
+}
+
+.tvToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--bar-font-mono, 'JetBrains Mono', ui-monospace, monospace);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--bar-muted);
+  cursor: pointer;
+  min-height: 44px;
+}
+
+.tvModalBackdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 75;
+  background: rgba(6, 5, 4, 0.86);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.tvModal {
+  width: min(1080px, 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+.tvModalEmbed {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border: 1px solid var(--bar-line);
+  border-radius: 18px;
+  background: #000;
+}
+
+.pieroSide {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+}
+
+.pieroCircle {
+  width: clamp(168px, 24vw, 216px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 1px solid var(--bar-line);
+  background: radial-gradient(circle at 50% 38%, #241c14, var(--bar-panel) 72%);
+  box-shadow:
+    0 24px 64px rgba(0, 0, 0, 0.45),
+    inset 0 0 0 1px rgba(239, 230, 210, 0.04);
+}
+
+.pieroCircle .pieroPhoto {
+  object-fit: cover;
+  object-position: 50% 18%;
+  transition: opacity 0.38s ease;
+}
+
+.pieroPhotoFading {
+  opacity: 0;
+}
+
+.dawnLine {
+  font-family: var(--bar-font-mono, 'JetBrains Mono', ui-monospace, monospace);
+  font-size: 10px;
+  letter-spacing: 0.18em;
+  color: rgba(217, 165, 91, 0.72);
+  white-space: nowrap;
+}
+
+.seatsLine {
+  width: 100%;
+  max-width: 1040px;
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 16px;
+  margin-top: 30px;
+  font-family: var(--bar-font-mono, 'JetBrains Mono', ui-monospace, monospace);
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--bar-muted);
+}
+
+/* Места — одна тонкая линия ромбов; реплик над ними больше нет. */
+.seats {
+  margin-top: 10px;
+  padding: 14px 8px;
+  align-items: center;
+}
+
+.seat {
+  flex: 1 1 0;
+}
+
+/* ------------------------------------------------------ чат + новости/доска */
+
+.chatBoard {
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  gap: 24px;
+  align-items: start;
+  margin-top: 30px;
+}
+
+.chatBoard:has(> :only-child) {
+  grid-template-columns: minmax(0, 720px);
+  justify-content: center;
+}
+
+.chatPanel,
+.boardPanel {
+  border: 1px solid rgba(74, 65, 50, 0.55);
+  border-radius: 18px;
+  background: rgba(23, 19, 16, 0.5);
+  padding: 16px;
+  min-width: 0;
+}
+
+.feed {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: 420px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 4px;
+}
+
+.feedItem {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  align-items: flex-start;
+}
+
+.feedMeta {
+  font-family: var(--bar-font-mono, 'JetBrains Mono', ui-monospace, monospace);
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--bar-muted);
+}
+
+.feedBody {
+  font-size: 16px;
+  line-height: 1.45;
+  color: var(--bar-cream);
+  overflow-wrap: anywhere;
+}
+
+.feedSystem .feedBody {
+  color: var(--bar-amber);
+  font-style: italic;
+}
+
+.chatPanel .composer {
+  margin-top: 16px;
+  max-width: none;
+}
+
+.boardHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.boardTabs {
+  display: inline-flex;
+  border: 1px solid var(--bar-line);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.boardTab {
+  background: transparent;
+  border: 0;
+  color: var(--bar-muted);
+  font-family: var(--bar-font-mono, 'JetBrains Mono', ui-monospace, monospace);
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  padding: 8px 14px;
+  min-height: 36px;
+  cursor: pointer;
+}
+
+.boardTabActive {
+  background: rgba(217, 165, 91, 0.14);
+  color: var(--bar-amber);
+}
+
+.boardList {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-height: 420px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.boardPost {
+  border-bottom: 1px solid rgba(74, 65, 50, 0.4);
+  padding-bottom: 10px;
+}
+
+.boardBody {
+  margin: 0 0 4px;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--bar-cream);
+  overflow-wrap: anywhere;
+}
+
+.boardForm {
+  display: flex;
+  gap: 10px;
+  margin-top: 14px;
+  flex-wrap: wrap;
+}
+
+.boardForm .input {
+  flex: 1 1 180px;
+}
+
+@media (max-width: 860px) {
+  .stage {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
+  }
+
+  .pieroCircle {
+    width: clamp(148px, 44vw, 188px);
+  }
+
+  .chatBoard {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .feed,
+  .boardList {
+    max-height: 340px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pieroCircle .pieroPhoto,
+  .dotThinking,
+  .seatPoked .diamond {
+    transition: none;
+    animation: none;
+  }
+}

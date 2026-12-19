@@ -1,7 +1,6 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import Image from 'next/image';
 import Link from 'next/link';
 import { Maximize2, Minimize2 } from 'lucide-react';
 import {
@@ -14,6 +13,16 @@ import {
   type BarCopyKey,
   type BarLanguage,
 } from '@/lib/bar/i18n';
+import {
+  desiredPose,
+  initialPoseState,
+  poseWaitMs,
+  requestPose,
+  tickPose,
+  type BarPose,
+  type PoseGovernorState,
+} from '@/lib/bar/poses';
+import { youTubeEmbedUrl, type BarTvKind } from '@/lib/bar/youtube';
 import styles from './bar.module.css';
 
 /* ------------------------------------------------------------------ types */
@@ -45,13 +54,47 @@ type BarMessage = {
 
 type Poke = { id: string; fromName: string; createdAt: string };
 
+type BarTv = {
+  kind: BarTvKind;
+  videoId: string | null;
+  playlistId: string | null;
+  updatedAt: string | null;
+};
+
+type BoardPost = {
+  id: string;
+  kind: 'news' | 'notice';
+  body: string;
+  name: string | null;
+  mine: boolean;
+  createdAt: string;
+  expiresAt: string;
+};
+
 type BarState = {
   me: Me | null;
   seats: Seat[];
   messages: BarMessage[];
   piero: { awake: boolean; thinking: boolean; limited?: boolean };
   pokes: Poke[];
+  tv: BarTv | null;
+  board: BoardPost[];
   full: boolean;
+};
+
+const POSE_FILES: Record<BarPose, string> = {
+  sleeping: 'https://txvkqcitalfbjytmnawq.supabase.co/storage/v1/object/public/media/talks/poses/01-sleeping.png',
+  waking: 'https://txvkqcitalfbjytmnawq.supabase.co/storage/v1/object/public/media/talks/poses/02-waking.png',
+  waving: 'https://txvkqcitalfbjytmnawq.supabase.co/storage/v1/object/public/media/talks/poses/03-waving.png',
+  listening: 'https://txvkqcitalfbjytmnawq.supabase.co/storage/v1/object/public/media/talks/poses/04-listening.png',
+  thinking: 'https://txvkqcitalfbjytmnawq.supabase.co/storage/v1/object/public/media/talks/poses/05-thinking.png',
+  laughing: 'https://txvkqcitalfbjytmnawq.supabase.co/storage/v1/object/public/media/talks/poses/06-laughing.png',
+  sad: 'https://txvkqcitalfbjytmnawq.supabase.co/storage/v1/object/public/media/talks/poses/07-sad.png',
+  pouring: 'https://txvkqcitalfbjytmnawq.supabase.co/storage/v1/object/public/media/talks/poses/08-pouring.png',
+  polishing: 'https://txvkqcitalfbjytmnawq.supabase.co/storage/v1/object/public/media/talks/poses/09-polishing.png',
+  'watching-tv': 'https://txvkqcitalfbjytmnawq.supabase.co/storage/v1/object/public/media/talks/poses/10-watching-tv.png',
+  'watching-dawn': 'https://txvkqcitalfbjytmnawq.supabase.co/storage/v1/object/public/media/talks/poses/11-watching-dawn.png',
+  warning: 'https://txvkqcitalfbjytmnawq.supabase.co/storage/v1/object/public/media/talks/poses/12-warning.png',
 };
 
 type AdminReport = {
@@ -143,10 +186,17 @@ const TRUSTFM_AMBIENT_STREAM = 'https://radio1.trustfm.net/';
 
 const NIGHT_STOPS = [
   { city: 'Reykjavík', zone: 'Atlantic/Reykjavik' },
-  { city: 'New York', zone: 'America/New_York' },
-  { city: 'Mexico City', zone: 'America/Mexico_City' },
+  { city: 'London', zone: 'Europe/London' },
+  { city: 'Berlin', zone: 'Europe/Berlin' },
+  { city: 'Tbilisi', zone: 'Asia/Tbilisi' },
+  { city: 'Almaty', zone: 'Asia/Almaty' },
+  { city: 'Bangkok', zone: 'Asia/Bangkok' },
   { city: 'Tokyo', zone: 'Asia/Tokyo' },
   { city: 'Sydney', zone: 'Australia/Sydney' },
+  { city: 'Auckland', zone: 'Pacific/Auckland' },
+  { city: 'Los Angeles', zone: 'America/Los_Angeles' },
+  { city: 'Mexico City', zone: 'America/Mexico_City' },
+  { city: 'New York', zone: 'America/New_York' },
 ] as const;
 
 /* ---------------------------------------------------------------- helpers */
@@ -536,6 +586,19 @@ export default function BarClient() {
   const [musicPlaying, setMusicPlaying] = useState(false);
   const [musicError, setMusicError] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [tvControls, setTvControls] = useState(false);
+  const [tvExpanded, setTvExpanded] = useState(false);
+  const [tvLink, setTvLink] = useState('');
+  const [boardTab, setBoardTab] = useState<'news' | 'notice'>('notice');
+  const [boardDraft, setBoardDraft] = useState('');
+  const [poseState, setPoseState] = useState<PoseGovernorState>(() =>
+    initialPoseState(Date.now(), false)
+  );
+  const [displayedPose, setDisplayedPose] = useState<BarPose>('sleeping');
+  const [poseFading, setPoseFading] = useState(false);
+  const [idleStep, setIdleStep] = useState(0);
+  const [greetedAt, setGreetedAt] = useState<number | null>(null);
+  const [warnedAt, setWarnedAt] = useState<number | null>(null);
 
   const inFlightRef = useRef(false);
   const stateFailureStreakRef = useRef(0);
@@ -547,6 +610,10 @@ export default function BarClient() {
   const intentionalLeaveRef = useRef(false);
   const toastSeqRef = useRef(0);
   const lastHeartbeatAtRef = useRef<number | null>(null);
+  const chatScrollRef = useRef<HTMLDivElement | null>(null);
+  const chatNearBottomRef = useRef(true);
+  const prevOccupiedRef = useRef<number | null>(null);
+  const prevAwakeRef = useRef<boolean | null>(null);
 
   const t = useCallback(
     (key: BarCopyKey, vars?: Record<string, string | number>) => translateBar(language, key, vars),
@@ -657,6 +724,8 @@ export default function BarClient() {
               : seat.name !== null || seat.initials !== null,
         })),
         piero: { ...raw.piero, limited: raw.piero.limited === true },
+        tv: raw.tv ?? null,
+        board: Array.isArray(raw.board) ? raw.board : [],
       };
       setFailures(0);
       stateFailureStreakRef.current = 0;
@@ -759,6 +828,115 @@ export default function BarClient() {
 
   const me = state?.me ?? null;
   const seated = me?.seatId != null;
+
+  // Owner's player-controls preference: off means he watches as a guest.
+  useEffect(() => {
+    try {
+      setTvControls(window.localStorage.getItem('bar-tv-controls') === '1');
+    } catch {
+      /* storage unavailable */
+    }
+  }, []);
+
+  const changeTvControls = useCallback((next: boolean) => {
+    setTvControls(next);
+    try {
+      window.localStorage.setItem('bar-tv-controls', next ? '1' : '0');
+    } catch {
+      /* storage unavailable */
+    }
+  }, []);
+
+  // Preload every pose once so a change never flashes an empty circle.
+  useEffect(() => {
+    for (const src of Object.values(POSE_FILES)) {
+      const img = new window.Image();
+      img.src = src;
+    }
+  }, []);
+
+  // Traditional chat window, ephemeral lines: guest/system replicas live
+  // their minute in the list; Pierrot never enters the chat — his line
+  // lives in the scene, by him.
+  const chatLines = useMemo(
+    () =>
+      (state?.messages ?? []).filter(
+        (message) => message.kind !== 'piero' && messageOpacity(message.createdAt, now) > 0
+      ),
+    [state, now]
+  );
+
+  useEffect(() => {
+    const el = chatScrollRef.current;
+    if (el && chatNearBottomRef.current) el.scrollTop = el.scrollHeight;
+  }, [chatLines.length]);
+
+  // Idle choreography: when nothing happens, Pierrot quietly gets on with
+  // the bar — polishing, pouring, watching the TV, watching for dawn.
+  useEffect(() => {
+    if (!state?.piero.awake) return;
+    const id = window.setInterval(() => setIdleStep((step) => step + 1), 18_000);
+    return () => window.clearInterval(id);
+  }, [state?.piero.awake]);
+
+  // Someone arrived: greet. Empty room wakes him.
+  useEffect(() => {
+    if (!state) return;
+    const occupiedNow = state.seats.filter((seat) => seat.occupied).length;
+    if (prevOccupiedRef.current !== null && occupiedNow > prevOccupiedRef.current) {
+      setGreetedAt(Date.now());
+    }
+    prevOccupiedRef.current = occupiedNow;
+    if (prevAwakeRef.current === false && state.piero.awake) {
+      setPoseState((prev) => requestPose(prev, 'waking', Date.now()));
+      setGreetedAt(Date.now());
+    }
+    prevAwakeRef.current = state.piero.awake;
+  }, [state]);
+
+  const freshPieroLine = useMemo(() => {
+    if (!state) return null;
+    const lines = state.messages.filter((message) => message.kind === 'piero');
+    return lines.length ? lines[lines.length - 1] : null;
+  }, [state]);
+
+  // Pierrot decides his own pose; the governor enforces the calm rhythm.
+  useEffect(() => {
+    if (!state) return;
+    const nowMs = Date.now();
+    const wanted = desiredPose({
+      awake: state.piero.awake,
+      thinking: state.piero.thinking,
+      limited: state.piero.limited === true,
+      pieroLine: freshPieroLine?.body ?? null,
+      greeted: greetedAt !== null && nowMs - greetedAt < 8_000,
+      warned: warnedAt !== null && nowMs - warnedAt < 8_000,
+      idleStep,
+    });
+    setPoseState((prev) => requestPose(prev, wanted, nowMs));
+  }, [state, freshPieroLine, greetedAt, warnedAt, idleStep]);
+
+  useEffect(() => {
+    const wait = poseWaitMs(poseState, Date.now());
+    if (wait === null) return;
+    const id = window.setTimeout(
+      () => setPoseState((prev) => tickPose(prev, Date.now())),
+      Math.max(50, wait)
+    );
+    return () => window.clearTimeout(id);
+  }, [poseState]);
+
+  // One pose at a time: fade the circle to dark, swap, fade back. No overlap,
+  // no background flicker.
+  useEffect(() => {
+    if (poseState.current === displayedPose) return;
+    setPoseFading(true);
+    const id = window.setTimeout(() => {
+      setDisplayedPose(poseState.current);
+      setPoseFading(false);
+    }, 380);
+    return () => window.clearTimeout(id);
+  }, [poseState, displayedPose]);
 
   // Heartbeat, пока сидит (в т.ч. вторая вкладка — место одно, просто держим его).
   useEffect(() => {
@@ -901,6 +1079,7 @@ export default function BarClient() {
         }),
       });
       pushToast(t('toastReportSent'));
+      setWarnedAt(Date.now());
       setCardSeat(null);
       setReporting(false);
       setReportReason('');
@@ -920,8 +1099,60 @@ export default function BarClient() {
         body: JSON.stringify({ messageId: message.id, targetSeatId: message.seatId ?? undefined }),
       });
       pushToast(t('toastReportSent'));
+      setWarnedAt(Date.now());
     } catch (err) {
       pushToast(describeError(language, err, 'toastReportFailed'));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const saveTvLink = async (clear: boolean) => {
+    setBusy('tv');
+    try {
+      await api('/api/talks/tv', {
+        method: 'POST',
+        body: JSON.stringify(clear ? { clear: true } : { url: tvLink.trim() }),
+      });
+      pushToast(t('tvLinkSaved'));
+      setTvLink('');
+      await fetchState(true);
+    } catch (err) {
+      pushToast(describeError(language, err, 'tvLinkFailed'));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const postBoard = async () => {
+    const body = boardDraft.trim();
+    if (!body || busy === 'board') return;
+    setBusy('board');
+    try {
+      await api('/api/talks/board', {
+        method: 'POST',
+        body: JSON.stringify({ kind: boardTab, body }),
+      });
+      pushToast(t('boardPosted'));
+      setBoardDraft('');
+      await fetchState(true);
+    } catch (err) {
+      pushToast(describeError(language, err, 'boardPostFailed'));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const deleteBoard = async (post: BoardPost) => {
+    setBusy(`board-${post.id}`);
+    try {
+      await api('/api/talks/board', {
+        method: 'DELETE',
+        body: JSON.stringify({ id: post.id }),
+      });
+      await fetchState(true);
+    } catch (err) {
+      pushToast(describeError(language, err, 'boardPostFailed'));
     } finally {
       setBusy(null);
     }
@@ -1000,14 +1231,6 @@ export default function BarClient() {
     [sortedMessages, now]
   );
 
-  const latestBySeat = useMemo(() => {
-    const map = new Map<number, BarMessage>();
-    for (const message of visibleMessages) {
-      if (message.kind === 'guest' && message.seatId !== null) map.set(message.seatId, message);
-    }
-    return map;
-  }, [visibleMessages]);
-
   const pieroLine = useMemo(() => {
     const lines = visibleMessages.filter((m) => m.kind === 'piero');
     return lines.length ? lines[lines.length - 1] : null;
@@ -1017,8 +1240,6 @@ export default function BarClient() {
     const lines = visibleMessages.filter((m) => m.kind === 'system');
     return lines.length ? lines[lines.length - 1] : null;
   }, [visibleMessages]);
-
-  const feed = useMemo(() => visibleMessages.slice(-8), [visibleMessages]);
 
   const offline = failures >= 2;
   const pokedRecently = pokedAt !== null && now - pokedAt < 5_000;
@@ -1172,6 +1393,8 @@ export default function BarClient() {
       {showOutside ? (
         <section className={styles.centerScreen}>
           <PieroFigure
+            pose="sleeping"
+            fading={false}
             awake={false}
             thinking={false}
             caption={t('pieroSilent')}
@@ -1191,24 +1414,124 @@ export default function BarClient() {
         </section>
       ) : (
         <>
-          <PieroFigure
-            awake={state.piero.awake}
-            thinking={state.piero.thinking}
-            caption={pieroCaption}
-            alt={t('pieroName')}
-          />
+          <section className={styles.stage} aria-label={t('tvTitle')}>
+            <div className={styles.tvWall}>
+              {state.tv ? (
+                <button
+                  type="button"
+                  className={styles.tvFrame}
+                  onClick={() => setTvExpanded(true)}
+                  aria-label={t('tvExpand')}
+                >
+                  <iframe
+                    className={styles.tvEmbed}
+                    src={youTubeEmbedUrl(state.tv, { controls: false }) ?? undefined}
+                    title={t('tvTitle')}
+                    allow="autoplay; encrypted-media; picture-in-picture"
+                    tabIndex={-1}
+                  />
+                  <span className={styles.tvBadge}>
+                    {t('tvTitle')} ·{' '}
+                    {state.tv.kind === 'live'
+                      ? t('tvKindLive')
+                      : state.tv.kind === 'playlist'
+                        ? t('tvKindPlaylist')
+                        : t('tvKindVideo')}
+                  </span>
+                </button>
+              ) : (
+                <div className={`${styles.tvFrame} ${styles.tvDark}`}>
+                  <span className={styles.tvEmpty}>{t('tvEmpty')}</span>
+                </div>
+              )}
+              {me?.isAdmin && (
+                <div className={styles.tvAdmin}>
+                  <label className={styles.tvToggle}>
+                    <input
+                      type="checkbox"
+                      checked={tvControls}
+                      onChange={(event) => changeTvControls(event.target.checked)}
+                    />
+                    {t('tvControls')}
+                  </label>
+                  <input
+                    className={styles.input}
+                    value={tvLink}
+                    onChange={(event) => setTvLink(event.target.value)}
+                    placeholder={t('tvLinkPlaceholder')}
+                    aria-label={t('tvLinkPlaceholder')}
+                    autoComplete="off"
+                  />
+                  <button
+                    type="button"
+                    className={styles.primaryButton}
+                    disabled={!tvLink.trim() || busy === 'tv'}
+                    onClick={() => void saveTvLink(false)}
+                  >
+                    {t('tvLinkSave')}
+                  </button>
+                  {state.tv && (
+                    <button
+                      type="button"
+                      className={styles.ghostButton}
+                      disabled={busy === 'tv'}
+                      onClick={() => void saveTvLink(true)}
+                    >
+                      {t('tvLinkClear')}
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
 
-          {pieroLine && (
-            <blockquote
-              className={styles.pieroLine}
-              style={{ opacity: messageOpacity(pieroLine.createdAt, now) }}
-              aria-live="polite"
-            >
-              «{pieroLine.body}»
-            </blockquote>
+            <div className={styles.pieroSide}>
+              <PieroFigure
+                pose={displayedPose}
+                fading={poseFading}
+                awake={state.piero.awake}
+                thinking={state.piero.thinking}
+                caption={pieroCaption}
+                alt={t('pieroName')}
+              />
+              {pieroLine && (
+                <blockquote className={styles.pieroLine} aria-live="polite">
+                  «{pieroLine.body}»
+                </blockquote>
+              )}
+              {systemLine && <p className={styles.systemLine}>{systemLine.body}</p>}
+            </div>
+          </section>
+
+          {tvExpanded && state.tv && (
+            <div className={styles.tvModalBackdrop} onClick={() => setTvExpanded(false)}>
+              <div
+                className={styles.tvModal}
+                role="dialog"
+                aria-modal="true"
+                aria-label={t('tvTitle')}
+                onClick={(event) => event.stopPropagation()}
+              >
+                <iframe
+                  className={styles.tvModalEmbed}
+                  src={
+                    youTubeEmbedUrl(state.tv, {
+                      controls: me?.isAdmin === true && tvControls,
+                    }) ?? undefined
+                  }
+                  title={t('tvTitle')}
+                  allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+                  allowFullScreen
+                />
+                <button
+                  type="button"
+                  className={styles.ghostButton}
+                  onClick={() => setTvExpanded(false)}
+                >
+                  {t('tvClose')}
+                </button>
+              </div>
+            </div>
           )}
-
-          {systemLine && <p className={styles.systemLine}>{systemLine.body}</p>}
 
           {showDoor && (
             <section className={styles.door}>
@@ -1248,10 +1571,17 @@ export default function BarClient() {
             </section>
           )}
 
+          <div className={styles.seatsLine}>
+            <span>
+              {t('seatsLine', { occupied, free: Math.max(0, state.seats.length - occupied) })}
+            </span>
+            <span className={styles.dawnLine} aria-hidden="true">
+              {t('dawnLine')}
+            </span>
+          </div>
+
           <SeatMap
             seats={state.seats}
-            latestBySeat={latestBySeat}
-            now={now}
             selectedSeat={selectedSeat}
             pokedRecently={pokedRecently}
             interactive={!showOutside}
@@ -1280,81 +1610,178 @@ export default function BarClient() {
             </div>
           )}
 
-          {seated && (
-            <>
-              <div className={styles.feed} aria-label={t('feedAria')}>
-                {feed.length === 0 && <p className={styles.muted}>{t('quietPlaceholder')}</p>}
-                {feed.map((message) => (
+          {(seated || (me && !banned)) && (
+            <div className={styles.chatBoard}>
+              {seated && (
+                <section className={styles.chatPanel} aria-label={t('feedAria')}>
                   <div
-                    key={message.id}
-                    className={`${styles.feedItem} ${message.kind === 'piero' ? styles.feedPiero : ''} ${message.kind === 'system' ? styles.feedSystem : ''}`}
-                    style={{ opacity: Math.max(0.08, messageOpacity(message.createdAt, now)) }}
+                    className={styles.feed}
+                    ref={chatScrollRef}
+                    onScroll={(event) => {
+                      const el = event.currentTarget;
+                      chatNearBottomRef.current =
+                        el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+                    }}
                   >
-                    <span className={styles.feedMeta}>
-                      {message.kind === 'piero'
-                        ? t('pieroName')
-                        : message.kind === 'system'
-                          ? t('barName')
-                          : `${message.name ?? t('guest')}${
-                              message.seatId !== null
-                                ? t('seatSuffix', { seat: message.seatId })
-                                : ''
-                            }`}
-                      {' · '}
-                      {formatTime(message.createdAt, language)}
+                    {chatLines.length === 0 && (
+                      <p className={styles.muted}>{t('quietPlaceholder')}</p>
+                    )}
+                    {chatLines.map((message) => (
+                      <div
+                        key={message.id}
+                        className={`${styles.feedItem} ${message.kind === 'system' ? styles.feedSystem : ''}`}
+                      >
+                        <span className={styles.feedMeta}>
+                          {message.kind === 'system'
+                            ? t('barName')
+                            : (message.name ?? t('guest'))}
+                          {' · '}
+                          {formatTime(message.createdAt, language)}
+                        </span>
+                        <span className={styles.feedBody}>{message.body}</span>
+                        {message.kind === 'guest' && message.seatId !== me.seatId && (
+                          <button
+                            type="button"
+                            className={styles.reportLink}
+                            disabled={busy === 'report-message'}
+                            onClick={() => void reportMessage(message)}
+                          >
+                            {t('reportLink')}
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+
+                  <form
+                    className={styles.composer}
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      void sendMessage();
+                    }}
+                  >
+                    <input
+                      className={styles.input}
+                      value={draft}
+                      maxLength={MAX_MESSAGE_LENGTH}
+                      onChange={(event) => setDraft(event.target.value)}
+                      placeholder={t('composerPlaceholder')}
+                      aria-label={t('composerAria')}
+                      autoComplete="off"
+                    />
+                    <span className={styles.counter}>
+                      {draft.length}/{MAX_MESSAGE_LENGTH}
                     </span>
-                    <span className={styles.feedBody}>{message.body}</span>
-                    {message.kind === 'guest' && message.seatId !== me.seatId && (
+                    <button
+                      type="submit"
+                      className={styles.primaryButton}
+                      disabled={!draft.trim() || busy === 'message'}
+                    >
+                      {t('sayButton')}
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.ghostButton}
+                      disabled={busy === 'leave'}
+                      onClick={() => void leaveSeat()}
+                    >
+                      {t('leaveButton')}
+                    </button>
+                  </form>
+                  <p className={styles.hint}>{t('hint')}</p>
+                </section>
+              )}
+
+              {me && !banned && (
+                <section className={styles.boardPanel} aria-label={t('boardTitle')}>
+                  <div className={styles.boardHead}>
+                    <span className={styles.monoLabel}>{t('boardTitle')}</span>
+                    <div className={styles.boardTabs} role="group" aria-label={t('boardTitle')}>
                       <button
                         type="button"
-                        className={styles.reportLink}
-                        disabled={busy === 'report-message'}
-                        onClick={() => void reportMessage(message)}
+                        className={`${styles.boardTab} ${boardTab === 'notice' ? styles.boardTabActive : ''}`}
+                        aria-pressed={boardTab === 'notice'}
+                        onClick={() => setBoardTab('notice')}
                       >
-                        {t('reportLink')}
+                        {t('boardNotices')}
                       </button>
-                    )}
+                      <button
+                        type="button"
+                        className={`${styles.boardTab} ${boardTab === 'news' ? styles.boardTabActive : ''}`}
+                        aria-pressed={boardTab === 'news'}
+                        onClick={() => setBoardTab('news')}
+                      >
+                        {t('boardNews')}
+                      </button>
+                    </div>
                   </div>
-                ))}
-              </div>
-
-              <form
-                className={styles.composer}
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  void sendMessage();
-                }}
-              >
-                <input
-                  className={styles.input}
-                  value={draft}
-                  maxLength={MAX_MESSAGE_LENGTH}
-                  onChange={(event) => setDraft(event.target.value)}
-                  placeholder={t('composerPlaceholder')}
-                  aria-label={t('composerAria')}
-                  autoComplete="off"
-                />
-                <span className={styles.counter}>
-                  {draft.length}/{MAX_MESSAGE_LENGTH}
-                </span>
-                <button
-                  type="submit"
-                  className={styles.primaryButton}
-                  disabled={!draft.trim() || busy === 'message'}
-                >
-                  {t('sayButton')}
-                </button>
-                <button
-                  type="button"
-                  className={styles.ghostButton}
-                  disabled={busy === 'leave'}
-                  onClick={() => void leaveSeat()}
-                >
-                  {t('leaveButton')}
-                </button>
-              </form>
-              <p className={styles.hint}>{t('hint')}</p>
-            </>
+                  <div className={styles.boardList}>
+                    {state.board.filter((post) => post.kind === boardTab).length === 0 && (
+                      <p className={styles.muted}>{t('boardEmpty')}</p>
+                    )}
+                    {state.board
+                      .filter((post) => post.kind === boardTab)
+                      .map((post) => (
+                        <article key={post.id} className={styles.boardPost}>
+                          <p className={styles.boardBody}>{post.body}</p>
+                          <p className={styles.feedMeta}>
+                            {post.name ?? t('guest')} ·{' '}
+                            {t('boardHangsUntil', {
+                              time: formatDateTime(post.expiresAt, language),
+                            })}
+                            {(post.mine || me.isAdmin) && (
+                              <button
+                                type="button"
+                                className={styles.reportLink}
+                                disabled={busy === `board-${post.id}`}
+                                onClick={() => void deleteBoard(post)}
+                              >
+                                {t('boardDelete')}
+                              </button>
+                            )}
+                          </p>
+                        </article>
+                      ))}
+                  </div>
+                  {(boardTab === 'notice' ? seated || me.isAdmin : me.isAdmin) ? (
+                    <form
+                      className={styles.boardForm}
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        void postBoard();
+                      }}
+                    >
+                      <input
+                        className={styles.input}
+                        value={boardDraft}
+                        maxLength={500}
+                        onChange={(event) => setBoardDraft(event.target.value)}
+                        placeholder={
+                          boardTab === 'news'
+                            ? t('boardNewsPlaceholder')
+                            : t('boardNoticePlaceholder')
+                        }
+                        aria-label={
+                          boardTab === 'news'
+                            ? t('boardNewsPlaceholder')
+                            : t('boardNoticePlaceholder')
+                        }
+                        autoComplete="off"
+                      />
+                      <button
+                        type="submit"
+                        className={styles.primaryButton}
+                        disabled={!boardDraft.trim() || busy === 'board'}
+                      >
+                        {t('boardPost')}
+                      </button>
+                    </form>
+                  ) : (
+                    boardTab === 'notice' && <p className={styles.hint}>{t('boardSeatFirst')}</p>
+                  )}
+                </section>
+              )}
+            </div>
           )}
 
           {me?.isAdmin && (
@@ -1840,11 +2267,15 @@ export default function BarClient() {
 /* --------------------------------------------------------------- subviews */
 
 function PieroFigure({
+  pose,
+  fading,
   awake,
   thinking,
   caption,
   alt,
 }: {
+  pose: BarPose;
+  fading: boolean;
   awake: boolean;
   thinking: boolean;
   caption: string;
@@ -1852,14 +2283,15 @@ function PieroFigure({
 }) {
   return (
     <figure className={styles.piero}>
-      <div className={`${styles.pieroPhotoWrap} ${awake ? '' : styles.pieroAsleep}`}>
-        <Image
-          src="https://txvkqcitalfbjytmnawq.supabase.co/storage/v1/object/public/artifacts/IMG_2119.png"
+      <div className={`${styles.pieroCircle} ${awake ? '' : styles.pieroAsleep}`}>
+        {/* eslint-disable-next-line @next/next/no-img-element -- local pose sheet, swapped by the governor */}
+        <img
+          src={POSE_FILES[pose]}
           alt={alt}
           width={512}
           height={512}
-          className={styles.pieroPhoto}
-          priority
+          className={`${styles.pieroPhoto} ${fading ? styles.pieroPhotoFading : ''}`}
+          draggable={false}
         />
       </div>
       <figcaption className={styles.pieroCaption}>
@@ -1875,8 +2307,6 @@ function PieroFigure({
 
 function SeatMap({
   seats,
-  latestBySeat,
-  now,
   selectedSeat,
   pokedRecently,
   interactive,
@@ -1884,8 +2314,6 @@ function SeatMap({
   onTap,
 }: {
   seats: Seat[];
-  latestBySeat: Map<number, BarMessage>;
-  now: number;
   selectedSeat: number | null;
   pokedRecently: boolean;
   interactive: boolean;
@@ -1897,8 +2325,6 @@ function SeatMap({
   return (
     <div className={styles.seats} role="group" aria-label={seatLabel('seatsGroup')}>
       {seats.map((seat) => {
-        const line = latestBySeat.get(seat.id);
-        const opacity = line ? messageOpacity(line.createdAt, now) : 0;
         const occupiedSeat = seat.occupied;
         const ariaLabel = occupiedSeat
           ? seat.name
@@ -1907,44 +2333,27 @@ function SeatMap({
             : seatLabel('seatAriaOccupied', { seat: seat.id })
           : seatLabel('seatAriaFree', { seat: seat.id });
         return (
-          <div key={seat.id} className={styles.seatCell}>
-            {line && opacity > 0 && (
-              <div
-                className={`${styles.bubble} ${seat.mine ? styles.bubbleMine : ''}`}
-                style={{ opacity, zIndex: Math.round(opacity * 10) }}
-              >
-                <span className={styles.bubbleName}>
-                  {line.name ?? seat.name ?? seatLabel('guest')}
-                </span>
-                {line.body}
-              </div>
-            )}
-            <button
-              type="button"
-              disabled={!interactive}
-              onClick={() => onTap(seat)}
-              title={occupiedSeat ? (seat.name ?? seatLabel('seatTaken')) : seatLabel('seatFree')}
-              aria-label={ariaLabel}
-              className={[
-                styles.seat,
-                occupiedSeat ? styles.seatTaken : styles.seatFree,
-                seat.mine ? styles.seatMine : '',
-                selectedSeat === seat.id ? styles.seatSelected : '',
-                seat.mine && pokedRecently ? styles.seatPoked : '',
-              ]
-                .filter(Boolean)
-                .join(' ')}
-            >
-              <span className={styles.diamond}>
-                <span className={styles.initials}>
-                  {occupiedSeat ? (seat.initials ?? '·') : ''}
-                </span>
-              </span>
-            </button>
-            <span className={`${styles.seatNumber} ${occupiedSeat ? styles.seatNumberTaken : ''}`}>
-              {seat.id}
+          <button
+            key={seat.id}
+            type="button"
+            disabled={!interactive}
+            onClick={() => onTap(seat)}
+            title={occupiedSeat ? (seat.name ?? seatLabel('seatTaken')) : seatLabel('seatFree')}
+            aria-label={ariaLabel}
+            className={[
+              styles.seat,
+              occupiedSeat ? styles.seatTaken : styles.seatFree,
+              seat.mine ? styles.seatMine : '',
+              selectedSeat === seat.id ? styles.seatSelected : '',
+              seat.mine && pokedRecently ? styles.seatPoked : '',
+            ]
+              .filter(Boolean)
+              .join(' ')}
+          >
+            <span className={styles.diamond}>
+              <span className={styles.initials}>{occupiedSeat ? (seat.initials ?? '·') : ''}</span>
             </span>
-          </div>
+          </button>
         );
       })}
     </div>

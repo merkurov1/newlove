@@ -16,16 +16,20 @@ import {
   barJson,
   barServiceClient,
   displayNameForUser,
+  formatBoardPost,
   formatMessage,
   formatSeat,
+  formatTv,
   getActiveBan,
   getBarUser,
   isAdminUser,
   logBarError,
   opportunisticCleanup,
+  type BarBoardRow,
   type BarMessageRow,
   type BarPieroStateRow,
   type BarSeatRow,
+  type BarTvRow,
 } from '@/lib/bar/server';
 
 export const runtime = 'nodejs';
@@ -179,6 +183,39 @@ export async function GET(req: Request) {
       });
     }
 
+    // TV wall + news/notice board. Tolerant by design: if the migration has
+    // not been applied yet, the bar keeps working with an empty wall/board
+    // instead of failing the whole state poll.
+    let tv: ReturnType<typeof formatTv> = null;
+    let board: ReturnType<typeof formatBoardPost>[] = [];
+    try {
+      const { data: tvRow, error: tvError } = await supabase
+        .from('bar_tv_state')
+        .select('id, kind, video_id, playlist_id, source_url, updated_at')
+        .eq('id', 1)
+        .maybeSingle();
+      if (tvError) throw tvError;
+      tv = formatTv((tvRow ?? null) as BarTvRow | null);
+    } catch (error) {
+      logBarError('state-tv', error);
+    }
+    if (revealNames) {
+      try {
+        const { data: boardRows, error: boardError } = await supabase
+          .from('bar_board_posts')
+          .select('id, user_id, display_name, kind, body, created_at, expires_at')
+          .gte('expires_at', new Date(nowMs).toISOString())
+          .order('created_at', { ascending: false })
+          .limit(30);
+        if (boardError) throw boardError;
+        board = ((boardRows ?? []) as BarBoardRow[]).map((row) =>
+          formatBoardPost(row, user?.id ?? null)
+        );
+      } catch (error) {
+        logBarError('state-board', error);
+      }
+    }
+
     const awake = occupied.length > 0;
     return barJson({
       me: user
@@ -198,6 +235,8 @@ export async function GET(req: Request) {
         limited: awake && limited,
       },
       pokes,
+      tv,
+      board,
       full: seats.length > 0 ? occupied.length >= seats.length : occupied.length >= BAR_SEAT_COUNT,
     });
   } catch (error) {

@@ -351,4 +351,60 @@ describe('BarClient', () => {
     });
     expect(screen.queryByText('старая реплика')).not.toBeInTheDocument();
   });
+
+  it('shows the TV wall, board and chat without seat numbers or Pierrot in chat', async () => {
+    const now = Date.now();
+    installFetch({
+      state: statePayload({
+        me: { id: 'user-1', name: 'Анна', seatId: 1, isAdmin: false, banned: false },
+        seats: [
+          { id: 1, occupied: true, name: 'Анна', initials: 'А', mine: true },
+          { id: 2, occupied: true, name: 'Ольга', initials: 'О', mine: false },
+        ],
+        messages: [
+          {
+            id: 'g1',
+            seatId: 2,
+            kind: 'guest',
+            body: 'привет залу',
+            name: 'Ольга',
+            createdAt: new Date(now - 5_000).toISOString(),
+          },
+          {
+            id: 'p1',
+            seatId: null,
+            kind: 'piero',
+            body: 'Доброй ночи, садись',
+            name: 'Пьеро',
+            createdAt: new Date(now - 4_000).toISOString(),
+          },
+        ],
+        tv: { kind: 'live', videoId: 'abcDEF123_-', playlistId: null, updatedAt: null },
+        board: [
+          {
+            id: 'b1',
+            kind: 'notice',
+            body: 'Ищу попутчика в аэропорт',
+            name: 'Ольга',
+            mine: false,
+            createdAt: new Date(now - 60_000).toISOString(),
+            expiresAt: new Date(now + 3 * 86_400_000).toISOString(),
+          },
+        ],
+      }),
+    });
+    render(<BarClient />);
+
+    await waitFor(() => {
+      expect(screen.getByText('привет залу')).toBeInTheDocument();
+    });
+    // Pierrot speaks in the scene, once — never duplicated into the chat.
+    expect(screen.getAllByText(/Доброй ночи, садись/)).toHaveLength(1);
+    expect(screen.queryByText(/место 2/)).not.toBeInTheDocument();
+    expect(screen.getByText('Ищу попутчика в аэропорт')).toBeInTheDocument();
+    expect(screen.getByText(/DAWN \/\/ ETA ∞/)).toBeInTheDocument();
+    const frame = document.querySelector('iframe');
+    expect(frame?.getAttribute('src')).toContain('controls=0');
+    expect(frame?.getAttribute('src')).toContain('mute=1');
+  });
 });

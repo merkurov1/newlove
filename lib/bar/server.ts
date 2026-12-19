@@ -37,6 +37,47 @@ export type BarPieroStateRow = {
   last_error_code?: string | null;
 };
 
+export type BarTvRow = {
+  id: number;
+  kind: 'video' | 'live' | 'playlist' | null;
+  video_id: string | null;
+  playlist_id: string | null;
+  source_url: string | null;
+  updated_at: string | null;
+};
+
+export type BarBoardRow = {
+  id: string;
+  user_id: string | null;
+  display_name: string | null;
+  kind: 'news' | 'notice';
+  body: string;
+  created_at: string;
+  expires_at: string;
+};
+
+export function formatTv(row: BarTvRow | null) {
+  if (!row || !row.kind || (!row.video_id && !row.playlist_id)) return null;
+  return {
+    kind: row.kind,
+    videoId: row.video_id,
+    playlistId: row.playlist_id,
+    updatedAt: row.updated_at,
+  };
+}
+
+export function formatBoardPost(row: BarBoardRow, myUserId: string | null) {
+  return {
+    id: row.id,
+    kind: row.kind,
+    body: row.body,
+    name: row.display_name,
+    mine: row.user_id !== null && row.user_id === myUserId,
+    createdAt: row.created_at,
+    expiresAt: row.expires_at,
+  };
+}
+
 export type BarUser = {
   id: string;
   email?: string;
