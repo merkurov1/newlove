@@ -414,5 +414,12 @@ describe('BarClient', () => {
     const frame = document.querySelector('iframe');
     expect(frame?.getAttribute('src')).toContain('controls=0');
     expect(frame?.getAttribute('src')).toContain('mute=1');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Смотреть крупно' }));
+    expect(document.querySelectorAll('iframe')).toHaveLength(1);
+    expect(document.querySelector('iframe')).toBe(frame);
+    fireEvent.click(screen.getByRole('button', { name: 'Свернуть' }));
+    expect(document.querySelectorAll('iframe')).toHaveLength(1);
+    expect(document.querySelector('iframe')).toBe(frame);
   });
 });

@@ -118,7 +118,7 @@ describe('Temple reference effect contract', () => {
     expectCss(main, 'clip-path: circle(150% at var(--x) var(--y));');
     expectCss(main, 'visibility: hidden;');
     expectCss(main, 'visibility: visible;');
-    expectCss(main, 'transition: clip-path .75s cubic-bezier(.7, 0, .2, 1), visibility 0s .75s;');
+    expectCss(main, 'transition: clip-path 0.75s cubic-bezier(0.7, 0, 0.2, 1), visibility 0s 0.75s;');
     expectCss(main, 'transition-delay: 0s;');
     expectCss(main, '.temple-modal { transition: none; }');
   });

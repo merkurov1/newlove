@@ -1,4 +1,4 @@
-import { isUuid, isValidSeatId } from '@/lib/bar/logic';
+import { checkReportRate, isUuid, isValidSeatId } from '@/lib/bar/logic';
 import { barJson, barServiceClient, getActiveBan, getBarUser, logBarError } from '@/lib/bar/server';
 
 export const runtime = 'nodejs';
@@ -54,6 +54,23 @@ export async function POST(req: Request) {
 
     if (await getActiveBan(supabase, user.id)) {
       return barJson({ error: 'banned' }, 403);
+    }
+
+    const { data: recentReports, error: recentError } = await supabase
+      .from('bar_reports')
+      .select('created_at')
+      .eq('reporter_id', user.id)
+      .order('created_at', { ascending: false })
+      .limit(20);
+    if (recentError) throw recentError;
+    const rate = checkReportRate(
+      ((recentReports ?? []) as Array<{ created_at?: string }>).map((row) =>
+        Date.parse(String(row.created_at ?? ''))
+      ),
+      Date.now()
+    );
+    if (!rate.allowed) {
+      return barJson({ error: 'rate_limited', retryAfterMs: rate.retryAfterMs }, 429);
     }
 
     let targetUserId: string | null = null;
@@ -140,7 +157,12 @@ export async function POST(req: Request) {
       report = retry.data;
       insertError = retry.error;
     }
-    if (insertError) throw insertError;
+    if (insertError) {
+      if (String((insertError as { message?: unknown }).message ?? '').includes('rate_limited')) {
+        return barJson({ error: 'rate_limited' }, 429);
+      }
+      throw insertError;
+    }
     if (!report) throw new Error('report_insert_empty');
 
     const webhookUrl = (process.env.REPORT_WEBHOOK_URL || '').trim();

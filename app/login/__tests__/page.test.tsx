@@ -160,7 +160,7 @@ describe('Login page', () => {
       expect(mockSupabase.auth.signInWithOtp).toHaveBeenCalledWith({
         email: 'reader@example.com',
         options: {
-          emailRedirectTo: `${window.location.origin}/login?next=${encodeURIComponent(
+          emailRedirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(
             '/journal?from=login'
           )}`,
           shouldCreateUser: true,

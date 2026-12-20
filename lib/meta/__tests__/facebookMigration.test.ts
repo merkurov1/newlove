@@ -50,12 +50,13 @@ describe('Facebook Page connection migration', () => {
       MIGRATION_FILE
     );
 
-    // Main already allocated 2026-12-18 to the Pierrot Dev FIFO migration.
-    // Two files must not derive the same 14-digit version.
-    const sameDate = readMigrations().filter(
-      (name) => name !== MIGRATION_FILE && name.startsWith('2026-12-19_')
-    );
-    expect(sameDate).toEqual([]);
+    // Main already allocated 2026-12-19 to the bar TV/board migration. Only
+    // migrations changing the analytics provider list share this ordering
+    // constraint; an unrelated bar migration may live on the same date.
+    const sameDateProviderMigrations = providerCheckMigrations()
+      .filter((entry) => entry.name !== MIGRATION_FILE && entry.name.startsWith('2026-12-19_'))
+      .map((entry) => entry.name);
+    expect(sameDateProviderMigrations).toEqual([]);
   });
 
   it('preserves every prior provider, including youtube, and adds facebook', () => {

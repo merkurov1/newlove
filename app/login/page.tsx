@@ -49,7 +49,7 @@ function LoginClient() {
   const otpInputRef = useRef<HTMLInputElement | null>(null);
 
   const isRegister = searchParams?.get('mode') === 'register';
-  const requestedReturnTo = searchParams?.get('next') ?? null;
+  const requestedReturnTo = searchParams?.get('next') ?? searchParams?.get('returnTo') ?? null;
 
   // Resolve the return path only on the client. The initial render stays
   // identical on the server and in the browser, avoiding a hydration mismatch.
@@ -90,6 +90,38 @@ function LoginClient() {
     callbackErrorHandledRef.current = true;
     setErrorMsg(CALLBACK_ERROR_MESSAGE);
   }, [searchParams]);
+
+  // Magic-link / OAuth callbacks should be completed by the server route so
+  // the session cookie is written and the original return path survives.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (searchParams?.get('error')) return;
+
+    const code = searchParams?.get('code');
+    const tokenHash = searchParams?.get('token_hash');
+    const type = searchParams?.get('type');
+    if (!code && !tokenHash) return;
+
+    let stored: string | null = null;
+    try {
+      stored = window.localStorage.getItem('login_redirect_path');
+    } catch {
+      // Storage can be unavailable in private browsing.
+    }
+
+    const callback = new URLSearchParams();
+    if (code) callback.set('code', code);
+    if (tokenHash) callback.set('token_hash', tokenHash);
+    if (type) callback.set('type', type);
+
+    const next =
+      safeLoginReturnPath(requestedReturnTo) ??
+      safeLoginReturnPath(stored) ??
+      safeLoginReturnPath(returnTo);
+    if (next) callback.set('next', next);
+
+    window.location.replace(`/auth/callback?${callback.toString()}`);
+  }, [requestedReturnTo, returnTo, searchParams]);
 
   useEffect(() => {
     if (!isLoading && user && returnPathReady) {
@@ -222,7 +254,7 @@ function LoginClient() {
       const { error } = await supabase.auth.signInWithOtp({
         email: normalizedEmail,
         options: {
-          emailRedirectTo: `${window.location.origin}/login?next=${encodeURIComponent(returnTo)}`,
+          emailRedirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(returnTo)}`,
           shouldCreateUser: true,
         },
       });

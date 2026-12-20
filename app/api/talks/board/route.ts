@@ -1,4 +1,9 @@
-import { displayNameForUser, isFreshPresence, isUuid } from '@/lib/bar/logic';
+import {
+  checkBoardPostRate,
+  displayNameForUser,
+  isFreshPresence,
+  isUuid,
+} from '@/lib/bar/logic';
 import {
   barJson,
   barServiceClient,
@@ -56,6 +61,24 @@ export async function POST(req: Request) {
     }
 
     const now = Date.now();
+    const { data: recentPosts, error: recentError } = await supabase
+      .from('bar_board_posts')
+      .select('created_at')
+      .eq('user_id', user.id)
+      .order('created_at', { ascending: false })
+      .limit(20);
+    if (recentError) throw recentError;
+
+    const rate = checkBoardPostRate(
+      ((recentPosts ?? []) as Array<{ created_at?: string }>).map((row) =>
+        Date.parse(String(row.created_at ?? ''))
+      ),
+      now
+    );
+    if (!rate.allowed) {
+      return barJson({ error: 'rate_limited', retryAfterMs: rate.retryAfterMs }, 429);
+    }
+
     const { data, error } = await supabase
       .from('bar_board_posts')
       .insert({
@@ -67,7 +90,12 @@ export async function POST(req: Request) {
       })
       .select('id, user_id, display_name, kind, body, created_at, expires_at')
       .single();
-    if (error) throw error;
+    if (error) {
+      if (String((error as { message?: unknown }).message ?? '').includes('rate_limited')) {
+        return barJson({ error: 'rate_limited' }, 429);
+      }
+      throw error;
+    }
 
     return barJson({ ok: true, post: formatBoardPost(data as BarBoardRow, user.id) });
   } catch (error) {

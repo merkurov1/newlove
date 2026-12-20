@@ -271,9 +271,45 @@
   border: 0;
   pointer-events: none;
 }
+.tvFrame.tvFrameExpanded {
+  position: fixed;
+  z-index: 91;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  flex: none;
+  width: min(1120px, calc(100vw - 40px), calc((var(--bar-vvh, 100dvh) - 110px) * 16 / 9));
+  height: auto;
+  min-height: 0;
+  max-height: calc(var(--bar-vvh, 100dvh) - 80px);
+  aspect-ratio: 16 / 9;
+  border: 1px solid var(--line-cyan);
+  border-radius: 0;
+  box-shadow: 0 30px 90px rgba(0, 0, 0, 0.62);
+}
+.tvFrame.tvFrameExpanded .tvEmbed {
+  pointer-events: auto;
+}
+.tvExpandHit {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.tvModalClose {
+  position: absolute;
+  z-index: 4;
+  right: 12px;
+  bottom: 12px;
+  background: rgba(3, 6, 8, 0.82);
+}
 
 .tvBadge {
   position: absolute;
+  z-index: 3;
+  pointer-events: none;
   left: 12px;
   bottom: 12px;
   padding: 6px 9px;

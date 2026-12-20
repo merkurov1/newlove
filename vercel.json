@@ -17,6 +17,10 @@
     {
       "path": "/api/cron/vigil-outbox",
       "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/api/cron/bar-cleanup",
+      "schedule": "*/10 * * * *"
     }
   ]
 }

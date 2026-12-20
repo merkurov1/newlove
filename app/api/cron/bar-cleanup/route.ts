@@ -16,9 +16,11 @@ export const maxDuration = 60;
  *
  * Auth follows the existing cron pattern: Authorization: Bearer <CRON_SECRET>
  * (Vercel Cron sends it automatically when CRON_SECRET is configured).
- * Suggested schedule: every 10 minutes. Opportunistic cleanup in
- * GET /api/talks/state covers the gaps between cron runs.
+ * Scheduled every 10 minutes by vercel.json. The last_cleanup_at guard avoids
+ * repeated runs if the endpoint is triggered too frequently.
  */
+const MIN_CLEANUP_INTERVAL_MS = 5 * 60_000;
+
 async function handle(request: Request) {
   if (!isCronAuthorized(request)) {
     return barJson({ error: 'Unauthorized' }, 401);
@@ -26,6 +28,21 @@ async function handle(request: Request) {
 
   try {
     const supabase = barServiceClient();
+    const { data: stateRow, error: stateError } = await supabase
+      .from('bar_piero_state')
+      .select('last_cleanup_at')
+      .eq('id', 1)
+      .maybeSingle();
+    if (stateError) logBarError('cron-cleanup-guard', stateError);
+
+    const lastCleanupAt =
+      stateRow && typeof stateRow.last_cleanup_at === 'string'
+        ? Date.parse(stateRow.last_cleanup_at)
+        : NaN;
+    if (Number.isFinite(lastCleanupAt) && Date.now() - lastCleanupAt < MIN_CLEANUP_INTERVAL_MS) {
+      return barJson({ ok: true, skipped: true, reason: 'recent_cleanup' });
+    }
+
     const { data, error } = await supabase.rpc('bar_cleanup');
     if (error) throw error;
     return barJson({ ok: true, result: data });

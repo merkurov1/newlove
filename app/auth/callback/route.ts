@@ -6,9 +6,21 @@ import { safeLoginReturnPath } from '@/lib/auth/returnPath';
 export async function GET(request: Request) {
   const { searchParams, origin } = new URL(request.url);
   const code = searchParams.get('code');
-  const next = safeLoginReturnPath(searchParams.get('next')) ?? '/profile';
+  const next =
+    safeLoginReturnPath(searchParams.get('next') ?? searchParams.get('returnTo')) ?? '/profile';
 
-  if (code && !searchParams.get('error')) {
+  const tokenHash = searchParams.get('token_hash');
+  const otpType = searchParams.get('type');
+  const emailOtpTypes = new Set([
+    'signup',
+    'invite',
+    'magiclink',
+    'recovery',
+    'email_change',
+    'email',
+  ]);
+
+  if (!searchParams.get('error') && (code || (tokenHash && otpType && emailOtpTypes.has(otpType)))) {
     const cookieStore = await cookies();
     const supabase = createServerClient(
       process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -27,7 +39,12 @@ export async function GET(request: Request) {
       }
     );
 
-    const { error } = await supabase.auth.exchangeCodeForSession(code);
+    const { error } = code
+      ? await supabase.auth.exchangeCodeForSession(code)
+      : await supabase.auth.verifyOtp({
+          token_hash: tokenHash as string,
+          type: otpType as 'magiclink' | 'signup' | 'invite' | 'recovery' | 'email_change' | 'email',
+        });
     if (!error) {
       return NextResponse.redirect(new URL(next, origin));
     }

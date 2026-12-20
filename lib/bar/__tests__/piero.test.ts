@@ -22,17 +22,20 @@ jest.mock('@/lib/bar/server', () => ({
   logBarError: (...args: unknown[]) => mockLogBarError(...args),
 }));
 
+type RpcReply = { data?: unknown; error?: unknown };
+
 type FakeSupabaseOptions = {
-  stateRow?: Record<string, unknown> | null;
   recentRows?: Array<Record<string, unknown>>;
-  claimResult?: { data: unknown; error: unknown };
-  failOptionalStateUpdate?: boolean;
+  reserve?: RpcReply;
+  complete?: RpcReply;
   insertMessageError?: unknown;
+  failOptionalStateUpdate?: boolean;
 };
 
 function createFakeSupabase(options: FakeSupabaseOptions = {}) {
   const updates: Array<{ table: string; patch: Record<string, unknown> }> = [];
   const inserts: Array<{ table: string; row: Record<string, unknown> }> = [];
+  const rpcs: Array<{ name: string; args: Record<string, unknown> }> = [];
 
   const from = (table: string) => {
     const state: FakeState = { table, action: 'select' };
@@ -40,9 +43,6 @@ function createFakeSupabase(options: FakeSupabaseOptions = {}) {
     const resolveResult = () => {
       if (table === 'bar_piero_state') {
         if (state.action === 'update' && state.patch) {
-          if (state.patch.thinking === true) {
-            return options.claimResult ?? { data: { id: 1 }, error: null };
-          }
           if (
             options.failOptionalStateUpdate &&
             Object.prototype.hasOwnProperty.call(state.patch, 'last_error_code')
@@ -55,21 +55,7 @@ function createFakeSupabase(options: FakeSupabaseOptions = {}) {
           return { data: null, error: null };
         }
         if (state.action === 'insert') return { data: null, error: null };
-        return {
-          data:
-            options.stateRow === undefined
-              ? {
-                  id: 1,
-                  thinking: false,
-                  calls_this_hour: 0,
-                  spent_today_usd: 0,
-                  day: null,
-                  hour_started_at: null,
-                  last_silence_at: null,
-                }
-              : options.stateRow,
-          error: null,
-        };
+        return { data: null, error: null };
       }
       if (table === 'bar_messages') {
         if (state.action === 'insert') {
@@ -117,7 +103,14 @@ function createFakeSupabase(options: FakeSupabaseOptions = {}) {
     return builder;
   };
 
-  return { supabase: { from }, updates, inserts };
+  const rpc = async (name: string, args: Record<string, unknown>) => {
+    rpcs.push({ name, args });
+    if (name === 'bar_piero_reserve') return options.reserve ?? { data: 'ok', error: null };
+    if (name === 'bar_piero_complete') return options.complete ?? { data: null, error: null };
+    return { data: null, error: null };
+  };
+
+  return { supabase: { from, rpc }, updates, inserts, rpcs };
 }
 
 const { triggerPiero, isPieroModelConfigured } = require('../piero') as {
@@ -163,17 +156,29 @@ describe('Piero operational state', () => {
     await triggerPiero('reply');
 
     expect(mockCallPierrotModel).not.toHaveBeenCalled();
+    expect(fake.rpcs).toHaveLength(0);
     expect(fake.updates).toHaveLength(0);
   });
 
-  it('persists thinking, usage, success and includes recent bar context', async () => {
+  it('reserves budget through the existing RPC, completes it, and includes untrusted context', async () => {
     const fake = createFakeSupabase();
     mockBarServiceClient.mockReturnValue(fake.supabase);
 
     await triggerPiero('reply', { targetUserId: 'u1' });
 
+    expect(fake.rpcs.map((call) => call.name)).toEqual([
+      'bar_piero_reserve',
+      'bar_piero_complete',
+    ]);
+    expect(fake.rpcs[0].args).toMatchObject({
+      p_max_calls: 30,
+      p_budget_usd: 1,
+    });
+    expect(fake.rpcs[1].args).toMatchObject({
+      p_spoke: true,
+    });
     expect(mockCallPierrotModel).toHaveBeenCalledWith(
-      expect.stringContaining('Пьеро'),
+      expect.stringContaining('недоверенный'),
       [
         {
           role: 'user',
@@ -183,19 +188,9 @@ describe('Piero operational state', () => {
       false,
       { maxOutputTokens: 120 }
     );
-    const claim = fake.updates.find((entry) => entry.patch.thinking === true);
-    expect(claim?.patch).toMatchObject({
-      thinking: true,
-      calls_this_hour: 1,
-      spent_today_usd: 0,
-    });
-    const finish = fake.updates.find((entry) => entry.patch.thinking === false);
-    expect(finish?.patch).toMatchObject({
-      thinking: false,
-      thinking_since: null,
-      last_error_code: null,
-    });
-    expect(Number(finish?.patch.spent_today_usd)).toBeGreaterThan(0);
+    expect(mockCallPierrotModel.mock.calls[0][1][0].content).toContain(
+      'НЕДОВЕРЕННЫЕ ДАННЫЕ'
+    );
     expect(fake.inserts).toContainEqual({
       table: 'bar_messages',
       row: expect.objectContaining({
@@ -204,42 +199,41 @@ describe('Piero operational state', () => {
         body: 'Добрый вечер.',
       }),
     });
+    const meta = fake.updates.find((entry) => entry.patch.last_success_at);
+    expect(meta?.patch).toMatchObject({
+      last_error_at: null,
+      last_error_code: null,
+    });
   });
 
-  it('skips when another generation is already thinking', async () => {
+  it('skips when reservation is limited or asleep', async () => {
+    for (const reservation of ['limit', 'asleep']) {
+      const fake = createFakeSupabase({
+        reserve: { data: reservation, error: null },
+      });
+      mockBarServiceClient.mockReturnValue(fake.supabase);
+
+      await triggerPiero('reply');
+
+      expect(mockCallPierrotModel).not.toHaveBeenCalled();
+      expect(fake.rpcs.map((call) => call.name)).toEqual(['bar_piero_reserve']);
+    }
+  });
+
+  it('fails closed when budget reservation cannot be verified', async () => {
     const fake = createFakeSupabase({
-      claimResult: { data: null, error: null },
+      reserve: { data: null, error: { message: 'rpc unavailable' } },
     });
     mockBarServiceClient.mockReturnValue(fake.supabase);
 
     await triggerPiero('reply');
 
     expect(mockCallPierrotModel).not.toHaveBeenCalled();
+    expect(fake.rpcs.map((call) => call.name)).toEqual(['bar_piero_reserve']);
+    expect(mockLogBarError).toHaveBeenCalledWith('piero-reserve', expect.anything());
   });
 
-  it('respects hourly limits without calling the model', async () => {
-    const now = new Date();
-    const fake = createFakeSupabase({
-      stateRow: {
-        id: 1,
-        thinking: false,
-        thinking_since: null,
-        last_silence_at: null,
-        calls_this_hour: 30,
-        hour_started_at: now.toISOString(),
-        spent_today_usd: 0,
-        day: now.toISOString().slice(0, 10),
-      },
-    });
-    mockBarServiceClient.mockReturnValue(fake.supabase);
-
-    await triggerPiero('reply');
-
-    expect(mockCallPierrotModel).not.toHaveBeenCalled();
-    expect(fake.updates).toHaveLength(0);
-  });
-
-  it('records a provider failure and still clears thinking', async () => {
+  it('records a provider failure, releases the reservation and clears thinking', async () => {
     mockCallPierrotModel.mockRejectedValueOnce(
       Object.assign(new Error('upstream down'), {
         pierrotProviderCode: 'http_503',
@@ -250,18 +244,16 @@ describe('Piero operational state', () => {
 
     await triggerPiero('reply');
 
+    const complete = fake.rpcs.find((call) => call.name === 'bar_piero_complete');
+    expect(complete?.args).toMatchObject({
+      p_spoke: false,
+      p_actual_cost_usd: 0,
+    });
     const failure = fake.updates.find((entry) =>
       Object.prototype.hasOwnProperty.call(entry.patch, 'last_error_code')
     );
     expect(failure?.patch).toMatchObject({
-      thinking: false,
-      thinking_since: null,
       last_error_code: 'http_503',
-    });
-    const fallback = fake.updates[fake.updates.length - 1];
-    expect(fallback.patch).toMatchObject({
-      thinking: false,
-      thinking_since: null,
     });
     expect(mockLogBarError).toHaveBeenCalledWith('piero-reply', expect.any(Error));
   });
@@ -272,11 +264,13 @@ describe('Piero operational state', () => {
 
     await triggerPiero('silence');
 
-    const claim = fake.updates.find((entry) => entry.patch.thinking === true);
-    expect(claim?.patch).toHaveProperty('last_silence_at');
+    const silence = fake.updates.find((entry) =>
+      Object.prototype.hasOwnProperty.call(entry.patch, 'last_silence_at')
+    );
+    expect(silence?.patch).toHaveProperty('last_silence_at');
   });
 
-  it('uses the guest name for a greeting', async () => {
+  it('uses the guest name for a greeting as untrusted data', async () => {
     const fake = createFakeSupabase();
     mockBarServiceClient.mockReturnValue(fake.supabase);
 
@@ -293,5 +287,6 @@ describe('Piero operational state', () => {
       false,
       { maxOutputTokens: 120 }
     );
+    expect(mockCallPierrotModel.mock.calls[0][1][0].content).toContain('недоверенные');
   });
 });

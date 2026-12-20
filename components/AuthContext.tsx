@@ -285,7 +285,7 @@ export function AuthProvider(props: React.PropsWithChildren) {
         const current = new URL(window.location.href);
         // The login page's explicit `next` survives private browsing and
         // external OAuth redirects; storage is only a convenience fallback.
-        requestedPath = current.searchParams.get('next');
+        requestedPath = current.searchParams.get('next') ?? current.searchParams.get('returnTo');
         if (!requestedPath) {
           try {
             requestedPath = window.localStorage.getItem('login_redirect_path');
@@ -303,7 +303,7 @@ export function AuthProvider(props: React.PropsWithChildren) {
       const { error } = await supabase.auth.signInWithOAuth({
         provider: 'google',
         options: {
-          redirectTo: `${window.location.origin}/login?next=${encodeURIComponent(safePath)}`,
+          redirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(safePath)}`,
         },
       });
 

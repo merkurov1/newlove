@@ -179,7 +179,7 @@ type Toast = { id: number; text: string };
 
 const MAX_MESSAGE_LENGTH = 240;
 const MESSAGE_LIFE_MS = 60_000;
-const POLL_MS = 4_000;
+const POLL_MS = 8_000;
 const HEARTBEAT_MS = 30_000;
 const PRESENCE_TIMEOUT_MS = 180_000;
 const TRUSTFM_AMBIENT_STREAM = 'https://radio1.trustfm.net/';
@@ -1332,6 +1332,9 @@ export default function BarClient() {
 
   const activeReports = adminData ? adminData.reports.filter((report) => !report.resolvedAt) : [];
   const resolvedReports = adminData ? adminData.reports.filter((report) => report.resolvedAt) : [];
+  const tvEmbedUrl = state.tv
+    ? youTubeEmbedUrl(state.tv, { controls: me?.isAdmin === true && tvControls })
+    : null;
 
   return (
     <div ref={barRef} className={styles.bar} lang={language} data-bar-shell="true">
@@ -1451,28 +1454,48 @@ export default function BarClient() {
           <section className={styles.stage} aria-label={t('tvTitle')}>
             <div className={styles.tvWall}>
               {state.tv ? (
-                <button
-                  type="button"
-                  className={styles.tvFrame}
-                  onClick={() => setTvExpanded(true)}
-                  aria-label={t('tvExpand')}
+                <div
+                  className={`${styles.tvFrame} ${tvExpanded ? styles.tvFrameExpanded : ''}`}
+                  role={tvExpanded ? 'dialog' : undefined}
+                  aria-modal={tvExpanded ? true : undefined}
+                  aria-label={tvExpanded ? t('tvTitle') : undefined}
                 >
                   <iframe
                     className={styles.tvEmbed}
-                    src={youTubeEmbedUrl(state.tv, { controls: false }) ?? undefined}
+                    src={tvEmbedUrl ?? undefined}
                     title={t('tvTitle')}
-                    allow="autoplay; encrypted-media; picture-in-picture"
-                    tabIndex={-1}
+                    allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+                    allowFullScreen
+                    tabIndex={tvExpanded ? 0 : -1}
                   />
-                  <span className={styles.tvBadge}>
-                    {t('tvTitle')} ·{' '}
-                    {state.tv.kind === 'live'
-                      ? t('tvKindLive')
-                      : state.tv.kind === 'playlist'
-                        ? t('tvKindPlaylist')
-                        : t('tvKindVideo')}
-                  </span>
-                </button>
+                  {!tvExpanded && (
+                    <button
+                      type="button"
+                      className={styles.tvExpandHit}
+                      onClick={() => setTvExpanded(true)}
+                      aria-label={t('tvExpand')}
+                    />
+                  )}
+                  {!tvExpanded && (
+                    <span className={styles.tvBadge}>
+                      {t('tvTitle')} ·{' '}
+                      {state.tv.kind === 'live'
+                        ? t('tvKindLive')
+                        : state.tv.kind === 'playlist'
+                          ? t('tvKindPlaylist')
+                          : t('tvKindVideo')}
+                    </span>
+                  )}
+                  {tvExpanded && (
+                    <button
+                      type="button"
+                      className={`${styles.ghostButton} ${styles.tvModalClose}`}
+                      onClick={() => setTvExpanded(false)}
+                    >
+                      {t('tvClose')}
+                    </button>
+                  )}
+                </div>
               ) : (
                 <div className={`${styles.tvFrame} ${styles.tvDark}`}>
                   <span className={styles.tvEmpty}>{t('tvEmpty')}</span>
@@ -1549,34 +1572,7 @@ export default function BarClient() {
           </section>
 
           {tvExpanded && state.tv && (
-            <div className={styles.tvModalBackdrop} onClick={() => setTvExpanded(false)}>
-              <div
-                className={styles.tvModal}
-                role="dialog"
-                aria-modal="true"
-                aria-label={t('tvTitle')}
-                onClick={(event) => event.stopPropagation()}
-              >
-                <iframe
-                  className={styles.tvModalEmbed}
-                  src={
-                    youTubeEmbedUrl(state.tv, {
-                      controls: me?.isAdmin === true && tvControls,
-                    }) ?? undefined
-                  }
-                  title={t('tvTitle')}
-                  allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
-                  allowFullScreen
-                />
-                <button
-                  type="button"
-                  className={styles.ghostButton}
-                  onClick={() => setTvExpanded(false)}
-                >
-                  {t('tvClose')}
-                </button>
-              </div>
-            </div>
+            <div className={styles.tvModalBackdrop} onClick={() => setTvExpanded(false)} />
           )}
 
           {showDoor && (

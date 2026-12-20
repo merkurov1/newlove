@@ -24,7 +24,6 @@ import {
   getBarUser,
   isAdminUser,
   logBarError,
-  opportunisticCleanup,
   type BarBoardRow,
   type BarMessageRow,
   type BarPieroStateRow,
@@ -46,7 +45,6 @@ export async function GET(req: Request) {
     const supabase = barServiceClient();
     const user = await getBarUser(req);
 
-    await opportunisticCleanup(supabase);
 
     const [seatsResult, pieroResult, ban] = await Promise.all([
       supabase

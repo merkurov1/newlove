@@ -59,6 +59,33 @@ export function checkPokeRate(lastAtMs: number | null, nowMs: number): RateResul
   return { allowed: false, retryAfterMs: Math.max(1, 30_000 - (nowMs - lastAtMs)) };
 }
 
+const BOARD_RATE_WINDOW_MS = 10 * 60_000;
+const BOARD_RATE_MAX = 5;
+const REPORT_RATE_WINDOW_MS = 10 * 60_000;
+const REPORT_RATE_MAX = 5;
+
+function checkWindowRate(
+  timestamps: number[],
+  nowMs: number,
+  windowMs: number,
+  max: number
+): RateResult {
+  const recent = timestamps
+    .filter((stamp) => Number.isFinite(stamp) && nowMs - stamp < windowMs)
+    .sort((a, b) => a - b);
+  if (recent.length < max) return { allowed: true };
+  const retryAfterMs = windowMs - (nowMs - recent[0]);
+  return retryAfterMs <= 0 ? { allowed: true } : { allowed: false, retryAfterMs };
+}
+
+export function checkBoardPostRate(timestamps: number[], nowMs: number): RateResult {
+  return checkWindowRate(timestamps, nowMs, BOARD_RATE_WINDOW_MS, BOARD_RATE_MAX);
+}
+
+export function checkReportRate(timestamps: number[], nowMs: number): RateResult {
+  return checkWindowRate(timestamps, nowMs, REPORT_RATE_WINDOW_MS, REPORT_RATE_MAX);
+}
+
 export function isPieroAddressed(value: string): boolean {
   return /(?:^|[^\p{L}])@?пьеро(?:$|[^\p{L}])/iu.test(value);
 }
