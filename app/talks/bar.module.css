@@ -25,7 +25,11 @@
 .bar {
   width: min(1440px, 100%);
   margin: 0 auto;
-  padding: 18px 22px 28px;
+  padding:
+    calc(18px + env(safe-area-inset-top, 0px))
+    calc(22px + env(safe-area-inset-right, 0px))
+    calc(28px + env(safe-area-inset-bottom, 0px))
+    calc(22px + env(safe-area-inset-left, 0px));
   display: grid;
   grid-template-columns: minmax(0, 1fr) 380px;
   grid-template-areas:
@@ -571,7 +575,7 @@
   display: flex;
   flex-direction: column;
   height: min(680px, calc(var(--bar-vvh, 100dvh) - 168px));
-  min-height: 500px;
+  min-height: 0;
   overflow: hidden;
 }
 .feed {
@@ -955,26 +959,21 @@
   .doorActions a { flex: 1 1 220px; }
   .chatPanel {
     height: min(560px, calc(var(--bar-vvh, 100dvh) * 0.58));
-    min-height: 420px;
   }
   .seat { height: 52px; }
   .opsGrid { grid-template-columns: 1fr; }
 }
 
-/* Keyboard open on iPad/phone: the chat fits the visual viewport and the
-   composer stays above the keyboard; the room itself does not jump. */
-@media (max-width: 1180px) {
-  .chatPanelFocused {
-    height: min(680px, calc(var(--bar-vvh, 100dvh) - 120px));
-    min-height: 320px;
-  }
-  .composer { position: sticky; bottom: 0; }
-}
-
 /* -------------------------------------------------------------------- phone */
 
 @media (max-width: 640px) {
-  .bar { padding: 12px 12px 22px; }
+  .bar {
+    padding:
+      calc(12px + env(safe-area-inset-top, 0px))
+      calc(12px + env(safe-area-inset-right, 0px))
+      calc(22px + env(safe-area-inset-bottom, 0px))
+      calc(12px + env(safe-area-inset-left, 0px));
+  }
   .header { flex-direction: column; gap: 12px; }
   .headerRight { max-width: none; justify-content: flex-start; }
   .nightLine { gap: 10px; font-size: 10px; }
@@ -1001,7 +1000,7 @@
     padding-inline: 4px;
   }
   .seat { width: auto; height: 48px; }
-  .chatPanel { height: calc(var(--bar-vvh, 100dvh) * 0.62); min-height: 400px; }
+  .chatPanel { height: calc(var(--bar-vvh, 100dvh) * 0.62); }
   .feed { padding: 16px; }
   .composer { grid-template-columns: minmax(0, 1fr) auto; }
   .composer .input { grid-column: 1 / -1; }
@@ -1031,7 +1030,11 @@
     position: relative;
     height: var(--bar-vvh, 100dvh);
     min-height: 0;
-    padding: 14px 18px;
+    padding:
+      calc(14px + env(safe-area-inset-top, 0px))
+      calc(18px + env(safe-area-inset-right, 0px))
+      calc(14px + env(safe-area-inset-bottom, 0px))
+      calc(18px + env(safe-area-inset-left, 0px));
     row-gap: 10px;
     grid-template-rows: 68px 34px minmax(0, 1fr) 18px 58px minmax(0, 0.35fr) 40px;
     align-items: stretch;
@@ -1063,7 +1066,6 @@
   .seats { height: 58px; padding-block: 4px; }
   .seat { height: 50px; }
   .door, .chatPanel { height: 100%; min-height: 0; }
-  .chatPanelFocused { height: 100%; min-height: 0; }
   .feed { padding: 14px 16px; gap: 12px; }
   .feedMeta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .composer {
@@ -1137,7 +1139,11 @@
       "confirm"
       "admin";
     grid-template-rows: 104px 34px minmax(300px, 37dvh) minmax(0, 1fr) 18px 62px 0 40px;
-    padding: 12px 16px;
+    padding:
+      calc(12px + env(safe-area-inset-top, 0px))
+      calc(16px + env(safe-area-inset-right, 0px))
+      calc(12px + env(safe-area-inset-bottom, 0px))
+      calc(16px + env(safe-area-inset-left, 0px));
   }
   .header { height: 104px; }
   .confirmBar { width: min(520px, calc(100% - 36px)); bottom: 142px; }
@@ -1145,22 +1151,6 @@
   .seat { height: 54px; }
 }
 
-
-/* Keyboard open: stage and seats yield, composer never leaves the screen. */
-@media (min-width: 641px) and (max-width: 1180px) and (orientation: portrait) {
-  .bar:has(.composer:focus-within, .tvAdmin:focus-within) {
-    grid-template-rows: 104px 34px minmax(150px, 20dvh) minmax(0, 1fr) 0 0 0 0;
-  }
-  .bar:has(.composer:focus-within, .tvAdmin:focus-within) .seatsLine,
-  .bar:has(.composer:focus-within, .tvAdmin:focus-within) .seats,
-  .bar:has(.composer:focus-within, .tvAdmin:focus-within) .admin {
-    visibility: hidden;
-    overflow: hidden;
-  }
-  .chatPanelFocused .hint { display: none; }
-  .bar:has(.composer:focus-within, .tvAdmin:focus-within) .pieroCircle { width: 112px; height: 112px; }
-  .bar:has(.composer:focus-within, .tvAdmin:focus-within) .pieroLine { height: 54px; min-height: 54px; font-size: 17px; }
-}
 
 /* Narrow chat column: composer in two fixed rows, input gets the full width. */
 @media (min-width: 641px) and (max-width: 1180px) and (orientation: landscape) {
@@ -1173,6 +1163,145 @@
   .counter { grid-area: counter; }
   .composer .primaryButton { grid-area: say; }
   .composer .ghostButton { grid-area: leave; }
+}
+
+/* ------------------------------------------------------------ writing mode
+   Only applied by BarClient when a real on-screen keyboard substantially
+   shrinks the visual viewport. Hardware-keyboard focus and the small input
+   accessory bar keep the normal room layout untouched. */
+
+@media (min-width: 641px) {
+  .barWriting {
+    grid-template-columns: minmax(0, 1fr) 380px;
+    grid-template-areas:
+      "header header"
+      "night night"
+      "stage side";
+    grid-template-rows: auto auto minmax(0, 1fr);
+    row-gap: 8px;
+  }
+  .barWriting .seatsLine,
+  .barWriting .seats,
+  .barWriting .confirmBar,
+  .barWriting .admin,
+  .barWriting .hint {
+    display: none;
+  }
+  .barWriting .stage { min-height: 0; }
+  .barWriting .chatPanel {
+    height: 100%;
+    min-height: 0;
+  }
+  .barWriting .feed {
+    padding: 10px 14px;
+    gap: 10px;
+  }
+  .barWriting .pieroSide { gap: 8px; }
+  .barWriting .pieroCircle {
+    width: min(112px, calc(var(--bar-vvh, 100dvh) * 0.16));
+    height: min(112px, calc(var(--bar-vvh, 100dvh) * 0.16));
+  }
+  .barWriting .pieroLine {
+    max-height: 54px;
+    min-height: 0;
+    overflow: hidden;
+    font-size: 17px;
+    line-height: 1.2;
+  }
+  .barWriting .composer {
+    height: auto;
+    min-height: 0;
+    padding: 8px 10px;
+    gap: 6px;
+  }
+  .barWriting .composer .input {
+    min-height: 40px;
+    padding: 8px 14px;
+  }
+  .barWriting .composer .primaryButton,
+  .barWriting .composer .ghostButton {
+    min-height: 40px;
+    padding-block: 6px;
+  }
+}
+
+@media (min-width: 641px) and (max-width: 1180px) and (orientation: landscape) {
+  .barWriting {
+    grid-template-columns: minmax(0, 1fr) 340px;
+  }
+}
+
+@media (min-width: 641px) and (max-width: 1180px) and (orientation: portrait) {
+  .barWriting {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "header"
+      "night"
+      "stage"
+      "side";
+    grid-template-rows:
+      auto
+      auto
+      minmax(0, clamp(112px, calc(var(--bar-vvh, 100dvh) * 0.2), 190px))
+      minmax(0, 1fr);
+  }
+  .barWriting .stage {
+    grid-template-columns: minmax(0, 1fr) minmax(88px, 24%);
+    padding: 10px;
+  }
+  .barWriting .pieroCircle {
+    width: clamp(56px, calc(var(--bar-vvh, 100dvh) * 0.12), 88px);
+    height: clamp(56px, calc(var(--bar-vvh, 100dvh) * 0.12), 88px);
+  }
+  .barWriting .pieroCaption,
+  .barWriting .systemLine { display: none; }
+  .barWriting .pieroLine {
+    max-height: 38px;
+    font-size: 15px;
+  }
+}
+
+@media (max-width: 640px) {
+  .barWriting {
+    height: var(--bar-vvh, 100dvh);
+    min-height: 0;
+    overflow: hidden;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "header"
+      "side";
+    grid-template-rows: auto minmax(0, 1fr);
+    row-gap: 8px;
+  }
+  .barWriting .nightLine,
+  .barWriting .stage,
+  .barWriting .seatsLine,
+  .barWriting .seats,
+  .barWriting .confirmBar,
+  .barWriting .admin,
+  .barWriting .hint {
+    display: none;
+  }
+  .barWriting .chatPanel {
+    height: 100%;
+    min-height: 0;
+  }
+  .barWriting .feed {
+    padding: 12px;
+    gap: 10px;
+  }
+  .barWriting .composer {
+    height: auto;
+    min-height: 0;
+    padding: 8px;
+    gap: 6px;
+  }
+  .barWriting .composer .input { min-height: 40px; }
+  .barWriting .composer .primaryButton,
+  .barWriting .composer .ghostButton {
+    min-height: 40px;
+    padding-block: 6px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

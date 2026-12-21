@@ -184,6 +184,17 @@ const HEARTBEAT_MS = 30_000;
 const PRESENCE_TIMEOUT_MS = 180_000;
 const TRUSTFM_AMBIENT_STREAM = 'https://radio1.trustfm.net/';
 
+// Writing Mode is driven by viewport geometry, never by focus alone. The iPad
+// hardware-keyboard accessory bar and Safari browser chrome are both much
+// smaller than these thresholds; a real on-screen keyboard is a substantial
+// fraction of the closed-keyboard visual viewport.
+const WRITING_MODE_ENTER_RATIO = 0.16;
+const WRITING_MODE_EXIT_RATIO = 0.1;
+const WRITING_MODE_MIN_ENTER_PX = 120;
+const WRITING_MODE_MIN_EXIT_PX = 80;
+const WRITING_MODE_BLUR_SETTLE_MS = 400;
+const MAX_LAYOUT_SCALE = 1.05;
+
 const NIGHT_STOPS = [
   { city: 'Reykjavík', zone: 'Atlantic/Reykjavik' },
   { city: 'London', zone: 'Europe/London' },
@@ -547,6 +558,32 @@ function formatLastSeen(language: BarLanguage, iso: string | null, now: number):
   return translateBar(language, 'adminPresenceLost');
 }
 
+const NON_TEXT_INPUT_TYPES = new Set([
+  'button',
+  'checkbox',
+  'color',
+  'file',
+  'hidden',
+  'image',
+  'radio',
+  'range',
+  'reset',
+  'submit',
+]);
+
+function isTextEntryElement(target: EventTarget | null): target is HTMLElement {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  if (target instanceof HTMLTextAreaElement) {
+    return !target.readOnly && !target.disabled;
+  }
+  if (target instanceof HTMLInputElement) {
+    if (target.readOnly || target.disabled) return false;
+    return !NON_TEXT_INPUT_TYPES.has(target.type);
+  }
+  return false;
+}
+
 /* ------------------------------------------------------------------ client */
 
 export default function BarClient() {
@@ -578,7 +615,7 @@ export default function BarClient() {
   const [tvLink, setTvLink] = useState('');
   const [boardTab, setBoardTab] = useState<'news' | 'notice'>('notice');
   const [boardOpen, setBoardOpen] = useState(false);
-  const [composerFocused, setComposerFocused] = useState(false);
+  const [writingMode, setWritingMode] = useState(false);
   const [tvSettingsOpen, setTvSettingsOpen] = useState(false);
   const [boardDraft, setBoardDraft] = useState('');
   const [poseState, setPoseState] = useState<PoseGovernorState>(() =>
@@ -625,31 +662,221 @@ export default function BarClient() {
     };
   }, []);
 
-  // iPad keyboard: track the visual viewport so the chat shrinks with the
-  // keyboard instead of the page jumping or the composer hiding under it.
+  const barReady = state !== null;
+
+  // iPad keyboard: track the visual viewport and derive Writing Mode from
+  // observed geometry. Geometry is written straight to CSS variables so
+  // panning/animations never re-render React; only an actual compact-mode
+  // transition updates state. Focus alone never opens Writing Mode.
   useEffect(() => {
+    if (!barReady) return;
+    const barEl = barRef.current;
     const viewport = window.visualViewport;
-    if (!viewport) return;
-    const sync = () => {
-      barRef.current?.style.setProperty('--bar-vvh', `${Math.round(viewport.height)}px`);
-      barRef.current?.style.setProperty('--bar-vvtop', `${Math.round(viewport.offsetTop)}px`);
-      // Keyboard shrinking the feed must not strand the last message
-      // below the fold when the reader was already at the bottom.
-      if (chatNearBottomRef.current) {
-        window.requestAnimationFrame(() => {
-          const feed = chatScrollRef.current;
-          if (feed && chatNearBottomRef.current) feed.scrollTop = feed.scrollHeight;
-        });
+    if (!barEl || !viewport) return;
+    const bar = barEl;
+    const vp = viewport;
+
+    let disposed = false;
+    let frame: number | null = null;
+    let pinFrame: number | null = null;
+    let blurTimer: number | null = null;
+    const deferredTimers = new Set<number>();
+
+    let writing = false;
+    let baselineHeight = Math.max(1, Math.round(vp.height));
+    let baselineWidth = Math.max(1, Math.round(window.innerWidth || vp.width));
+    let lastWidth = baselineWidth;
+    let lastAppliedHeight = -1;
+    let lastAppliedOffsetTop = -1;
+
+    function defer(delay: number, run: () => void) {
+      const id = window.setTimeout(() => {
+        deferredTimers.delete(id);
+        if (!disposed) run();
+      }, delay);
+      deferredTimers.add(id);
+    }
+
+    function isEditableFocused() {
+      const active = document.activeElement;
+      return isTextEntryElement(active) && bar.contains(active);
+    }
+
+    function pinFeedToBottom() {
+      if (pinFrame !== null) window.cancelAnimationFrame(pinFrame);
+      pinFrame = window.requestAnimationFrame(() => {
+        pinFrame = null;
+        if (disposed || !chatNearBottomRef.current) return;
+        const feed = chatScrollRef.current;
+        if (feed) feed.scrollTop = feed.scrollHeight;
+      });
+    }
+
+    function setWriting(next: boolean) {
+      if (writing === next) return;
+      writing = next;
+      setWritingMode(next);
+      if (next && chatNearBottomRef.current) {
+        pinFeedToBottom();
+        defer(60, pinFeedToBottom);
       }
-    };
+    }
+
+    function applyGeometry(height: number, offsetTop: number) {
+      const roundedHeight = Math.max(1, Math.round(height));
+      const roundedOffsetTop = Math.round(offsetTop);
+      if (
+        roundedHeight === lastAppliedHeight &&
+        roundedOffsetTop === lastAppliedOffsetTop
+      ) {
+        return;
+      }
+      const heightChanged = roundedHeight !== lastAppliedHeight;
+      lastAppliedHeight = roundedHeight;
+      lastAppliedOffsetTop = roundedOffsetTop;
+      bar.style.setProperty('--bar-vvh', `${roundedHeight}px`);
+      bar.style.setProperty('--bar-vvtop', `${roundedOffsetTop}px`);
+      if (heightChanged && writing && chatNearBottomRef.current) {
+        pinFeedToBottom();
+      }
+    }
+
+    function sync() {
+      frame = null;
+      if (disposed) return;
+
+      const rawHeight = vp.height;
+      if (!Number.isFinite(rawHeight) || rawHeight <= 0) return;
+
+      // Pinch zoom changes the visual viewport size by design. Leave the
+      // layout alone and let Safari pan/zoom the page normally.
+      const scale = Number.isFinite(vp.scale) && vp.scale > 0 ? vp.scale : 1;
+      if (scale > MAX_LAYOUT_SCALE) return;
+
+      const height = Math.round(rawHeight);
+      const layoutWidth = Math.max(1, Math.round(window.innerWidth || vp.width));
+      const offsetTop = Math.round(vp.offsetTop);
+
+      // Orientation, split view or a real window resize invalidates the old
+      // closed-keyboard baseline. Estimate the new baseline from the previous
+      // orientation width if the keyboard stayed open through the rotation.
+      if (Math.abs(layoutWidth - lastWidth) > 80) {
+        lastWidth = layoutWidth;
+        baselineHeight = writing
+          ? Math.max(height, baselineWidth || layoutWidth)
+          : height;
+        baselineWidth = layoutWidth;
+      }
+
+      const focused = isEditableFocused();
+
+      if (!writing) {
+        if (!focused || height > baselineHeight) {
+          baselineHeight = height;
+          baselineWidth = layoutWidth;
+        }
+      } else if (height > baselineHeight) {
+        baselineHeight = height;
+        baselineWidth = layoutWidth;
+      }
+
+      const reduction = baselineHeight - height;
+      const enterDelta = Math.max(
+        WRITING_MODE_MIN_ENTER_PX,
+        baselineHeight * WRITING_MODE_ENTER_RATIO
+      );
+      const exitDelta = Math.min(
+        enterDelta * 0.7,
+        Math.max(WRITING_MODE_MIN_EXIT_PX, baselineHeight * WRITING_MODE_EXIT_RATIO)
+      );
+
+      if (!writing) {
+        if (focused && reduction >= enterDelta) setWriting(true);
+      } else if (reduction <= exitDelta) {
+        setWriting(false);
+        // Keyboard is effectively closed; re-anchor to the current height so
+        // repeated open/close cycles cannot accumulate an offset.
+        baselineHeight = height;
+        baselineWidth = layoutWidth;
+      }
+
+      // Outside Writing Mode keep the Bar at its stable closed-keyboard
+      // baseline so a hardware keyboard accessory bar or browser chrome
+      // fluctuation cannot resize the whole room. In Writing Mode the Bar
+      // follows the real visible viewport (above the soft keyboard).
+      applyGeometry(writing ? height : baselineHeight, offsetTop);
+    }
+
+    function scheduleSync() {
+      if (disposed || frame !== null) return;
+      frame = window.requestAnimationFrame(sync);
+    }
+
+    function onOrientationChange() {
+      scheduleSync();
+      defer(150, scheduleSync);
+      defer(400, scheduleSync);
+    }
+
+    function onFocusIn(event: FocusEvent) {
+      const target = event.target;
+      if (!(target instanceof Node) || !bar.contains(target) || !isTextEntryElement(target)) {
+        return;
+      }
+      if (blurTimer !== null) {
+        window.clearTimeout(blurTimer);
+        blurTimer = null;
+      }
+      // Safari may publish the keyboard geometry a few frames after focus.
+      scheduleSync();
+      defer(120, scheduleSync);
+      defer(320, scheduleSync);
+    }
+
+    function onFocusOut(event: FocusEvent) {
+      const target = event.target;
+      if (!(target instanceof Node) || !bar.contains(target) || !isTextEntryElement(target)) {
+        return;
+      }
+      defer(0, () => {
+        if (disposed || isEditableFocused()) return;
+        scheduleSync();
+        defer(120, scheduleSync);
+        defer(320, scheduleSync);
+      });
+      if (blurTimer !== null) window.clearTimeout(blurTimer);
+      blurTimer = window.setTimeout(() => {
+        blurTimer = null;
+        if (disposed || isEditableFocused() || !writing) return;
+        setWriting(false);
+        scheduleSync();
+        defer(120, scheduleSync);
+      }, WRITING_MODE_BLUR_SETTLE_MS);
+    }
+
+    vp.addEventListener('resize', scheduleSync);
+    vp.addEventListener('scroll', scheduleSync);
+    window.addEventListener('resize', scheduleSync);
+    window.addEventListener('orientationchange', onOrientationChange);
+    document.addEventListener('focusin', onFocusIn);
+    document.addEventListener('focusout', onFocusOut);
     sync();
-    viewport.addEventListener('resize', sync);
-    viewport.addEventListener('scroll', sync);
+
     return () => {
-      viewport.removeEventListener('resize', sync);
-      viewport.removeEventListener('scroll', sync);
+      disposed = true;
+      vp.removeEventListener('resize', scheduleSync);
+      vp.removeEventListener('scroll', scheduleSync);
+      window.removeEventListener('resize', scheduleSync);
+      window.removeEventListener('orientationchange', onOrientationChange);
+      document.removeEventListener('focusin', onFocusIn);
+      document.removeEventListener('focusout', onFocusOut);
+      if (frame !== null) window.cancelAnimationFrame(frame);
+      if (pinFrame !== null) window.cancelAnimationFrame(pinFrame);
+      if (blurTimer !== null) window.clearTimeout(blurTimer);
+      for (const id of deferredTimers) window.clearTimeout(id);
+      deferredTimers.clear();
     };
-  }, []);
+  }, [barReady]);
 
   useEffect(() => {
     try {
@@ -1337,7 +1564,13 @@ export default function BarClient() {
     : null;
 
   return (
-    <div ref={barRef} className={styles.bar} lang={language} data-bar-shell="true">
+    <div
+      ref={barRef}
+      className={`${styles.bar} ${writingMode ? styles.barWriting : ''}`}
+      lang={language}
+      data-bar-shell="true"
+      data-writing-mode={writingMode ? 'true' : 'false'}
+    >
       {offline && (
         <div className={styles.offlineBanner} role="alert">
           <span>
@@ -1655,7 +1888,7 @@ export default function BarClient() {
           {(seated || (me && !banned)) && (
             <div className={styles.chatBoard}>
               {seated && (
-                <section className={`${styles.chatPanel} ${composerFocused ? styles.chatPanelFocused : ''}`} aria-label={t('feedAria')}>
+                <section className={styles.chatPanel} aria-label={t('feedAria')}>
                   <div
                     className={styles.feed}
                     ref={chatScrollRef}
@@ -1707,16 +1940,6 @@ export default function BarClient() {
                       value={draft}
                       maxLength={MAX_MESSAGE_LENGTH}
                       onChange={(event) => setDraft(event.target.value)}
-                      onFocus={() => {
-                        setComposerFocused(true);
-                        const feed = chatScrollRef.current;
-                        if (feed && chatNearBottomRef.current) {
-                          window.setTimeout(() => {
-                            feed.scrollTop = feed.scrollHeight;
-                          }, 60);
-                        }
-                      }}
-                      onBlur={() => setComposerFocused(false)}
                       enterKeyHint="send"
                       placeholder={t('composerPlaceholder')}
                       aria-label={t('composerAria')}
