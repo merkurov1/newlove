@@ -23,6 +23,12 @@ import {
   type PoseGovernorState,
 } from '@/lib/bar/poses';
 import { youTubeEmbedUrl, type BarTvKind } from '@/lib/bar/youtube';
+import {
+  mergeBarMessages,
+  parseBarRealtimeMessage,
+  type BarRealtimeMessage,
+} from '@/lib/bar/realtime';
+import { useBarRealtime } from './useBarRealtime';
 import styles from './bar.module.css';
 
 /* ------------------------------------------------------------------ types */
@@ -50,6 +56,22 @@ type BarMessage = {
   body: string;
   name: string | null;
   createdAt: string;
+};
+
+type OutgoingStatus = 'sending' | 'sent' | 'failed';
+
+type OutgoingMessage = {
+  clientId: string;
+  body: string;
+  createdAt: string;
+  status: OutgoingStatus;
+  serverId: string | null;
+  error: string | null;
+};
+
+type ChatLine = BarMessage & {
+  delivery?: OutgoingStatus;
+  clientId?: string;
 };
 
 type Poke = { id: string; fromName: string; createdAt: string };
@@ -179,6 +201,7 @@ type Toast = { id: number; text: string };
 
 const MAX_MESSAGE_LENGTH = 240;
 const MESSAGE_LIFE_MS = 60_000;
+const OUTGOING_LIMIT = 20;
 const POLL_MS = 8_000;
 const HEARTBEAT_MS = 30_000;
 const PRESENCE_TIMEOUT_MS = 180_000;
@@ -626,6 +649,12 @@ export default function BarClient() {
   const [idleStep, setIdleStep] = useState(0);
   const [greetedAt, setGreetedAt] = useState<number | null>(null);
   const [warnedAt, setWarnedAt] = useState<number | null>(null);
+  const [outgoingMessages, setOutgoingMessages] = useState<OutgoingMessage[]>([]);
+  const [sendingMessage, setSendingMessage] = useState(false);
+  const [liveAnnouncement, setLiveAnnouncement] = useState('');
+  const [networkOnline, setNetworkOnline] = useState(() =>
+    typeof navigator === 'undefined' ? true : navigator.onLine
+  );
 
   const inFlightRef = useRef(false);
   const stateFailureStreakRef = useRef(0);
@@ -642,6 +671,10 @@ export default function BarClient() {
   const chatNearBottomRef = useRef(true);
   const prevOccupiedRef = useRef<number | null>(null);
   const prevAwakeRef = useRef<boolean | null>(null);
+  const sendLockRef = useRef(false);
+  const outgoingSeqRef = useRef(0);
+  const announcedMessageIdsRef = useRef<Set<string> | null>(null);
+  const announcementTimerRef = useRef<number | null>(null);
 
   const t = useCallback(
     (key: BarCopyKey, vars?: Record<string, string | number>) => translateBar(language, key, vars),
@@ -970,6 +1003,9 @@ export default function BarClient() {
         piero: { ...raw.piero, limited: raw.piero.limited === true },
         tv: raw.tv ?? null,
         board: Array.isArray(raw.board) ? raw.board : [],
+        messages: Array.isArray(raw.messages)
+          ? mergeBarMessages([], raw.messages, Date.now())
+          : [],
       };
       setFailures(0);
       stateFailureStreakRef.current = 0;
@@ -1015,14 +1051,25 @@ export default function BarClient() {
       }
       prevSeatRef.current = nextSeat;
 
-      setState(next);
+      setState((prev) => {
+        if (!prev) return next;
+        const sameViewer = Boolean(
+          prev.me && next.me && prev.me.id === next.me.id && !next.me.banned
+        );
+        if (!sameViewer) return next;
+        return {
+          ...next,
+          messages: mergeBarMessages(prev.messages, next.messages, Date.now()),
+        };
+      });
     } catch {
       stateFailureStreakRef.current += 1;
-      const backoff = Math.min(
+      const base = Math.min(
         POLL_MS * 2 ** Math.min(stateFailureStreakRef.current - 1, 3),
         30_000
       );
-      nextStateAttemptAtRef.current = Date.now() + backoff;
+      const jitter = Math.round(base * 0.2 * Math.random());
+      nextStateAttemptAtRef.current = Date.now() + Math.min(30_000, base + jitter);
       setFailures((prev) => prev + 1);
     } finally {
       inFlightRef.current = false;
@@ -1030,17 +1077,81 @@ export default function BarClient() {
   }, [pushToast, t]);
 
   useEffect(() => {
-    void fetchState(true);
-    const id = window.setInterval(() => void fetchState(), POLL_MS);
-    const onVisibility = () => {
-      if (document.visibilityState === 'visible') void fetchState(true);
+    let disposed = false;
+    let pollTimer: number | null = null;
+
+    const stopPolling = () => {
+      if (pollTimer === null) return;
+      window.clearTimeout(pollTimer);
+      pollTimer = null;
     };
+
+    const nextDelay = () => {
+      const wait = nextStateAttemptAtRef.current - Date.now();
+      return wait > 0 ? Math.max(POLL_MS, Math.min(30_000, wait)) : POLL_MS;
+    };
+
+    const pageHidden = () => document.visibilityState === 'hidden';
+
+    const schedulePoll = (delay: number) => {
+      stopPolling();
+      if (disposed || pageHidden()) return;
+      pollTimer = window.setTimeout(() => {
+        pollTimer = null;
+        void poll();
+      }, delay);
+    };
+
+    const poll = async () => {
+      if (disposed || pageHidden()) return;
+      await fetchState();
+      if (disposed || pageHidden()) return;
+      schedulePoll(nextDelay());
+    };
+
+    const syncNow = async () => {
+      if (disposed || pageHidden()) return;
+      stopPolling();
+      await fetchState(true);
+      if (disposed || pageHidden()) return;
+      schedulePoll(nextDelay());
+    };
+
+    void syncNow();
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') void syncNow();
+      else stopPolling();
+    };
+    const onOnline = () => {
+      void syncNow();
+    };
+    const onOffline = () => {
+      stopPolling();
+    };
+
     document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
     return () => {
-      window.clearInterval(id);
+      disposed = true;
+      stopPolling();
       document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
     };
   }, [fetchState]);
+
+  useEffect(() => {
+    const updateOnline = () => setNetworkOnline(navigator.onLine);
+    updateOnline();
+    window.addEventListener('online', updateOnline);
+    window.addEventListener('offline', updateOnline);
+    return () => {
+      window.removeEventListener('online', updateOnline);
+      window.removeEventListener('offline', updateOnline);
+    };
+  }, []);
 
   // Секундный тик нужен только пока на экране есть затухающая реплика, poke
   // или открытая админка с относительным временем presence.
@@ -1073,6 +1184,28 @@ export default function BarClient() {
   const me = state?.me ?? null;
   const seated = me?.seatId != null;
 
+  const handleRealtimeMessage = useCallback((message: BarRealtimeMessage) => {
+    setState((prev) => {
+      if (!prev || !prev.me || prev.me.banned || prev.me.seatId == null) return prev;
+      if (prev.messages.some((existing) => existing.id === message.id)) return prev;
+      const messages = mergeBarMessages(prev.messages, [message], Date.now());
+      if (messages.length === prev.messages.length && messages.every((m, i) => m === prev.messages[i])) {
+        return prev;
+      }
+      return { ...prev, messages };
+    });
+  }, []);
+
+  const resyncAfterReconnect = useCallback(() => {
+    void fetchState(true);
+  }, [fetchState]);
+
+  const realtimeStatus = useBarRealtime(
+    seated && Boolean(me) && me?.banned !== true,
+    handleRealtimeMessage,
+    resyncAfterReconnect
+  );
+
   // Owner's player-controls preference: off means he watches as a guest.
   useEffect(() => {
     try {
@@ -1101,19 +1234,107 @@ export default function BarClient() {
 
   // Traditional chat window, ephemeral lines: guest/system replicas live
   // their minute in the list; Pierrot never enters the chat — his line
-  // lives in the scene, by him.
-  const chatLines = useMemo(
+  // lives in the scene, by him. Confirmed messages are keyed by their
+  // persistent server id; local outgoing rows are only for delivery state.
+  const sentServerMessageIds = useMemo(
     () =>
-      (state?.messages ?? []).filter(
-        (message) => message.kind !== 'piero' && messageOpacity(message.createdAt, now) > 0
+      new Set(
+        outgoingMessages
+          .filter((item) => item.status === 'sent' && item.serverId)
+          .map((item) => item.serverId as string)
       ),
-    [state, now]
+    [outgoingMessages]
   );
+
+  const chatLines = useMemo<ChatLine[]>(() => {
+    const serverLines = (state?.messages ?? []).filter(
+      (message) =>
+        message.kind !== 'piero' &&
+        messageOpacity(message.createdAt, now) > 0 &&
+        !sentServerMessageIds.has(message.id)
+    ) as ChatLine[];
+    const localLines: ChatLine[] = outgoingMessages
+      .filter((item) => item.status !== 'sent' || messageOpacity(item.createdAt, now) > 0)
+      .map((item) => ({
+        id: item.serverId ?? item.clientId,
+        seatId: me?.seatId ?? null,
+        kind: 'guest',
+        body: item.body,
+        name: me?.name ?? null,
+        createdAt: item.createdAt,
+        delivery: item.status,
+        clientId: item.clientId,
+      }));
+    return [...serverLines, ...localLines].sort((left, right) => {
+      const delta = Date.parse(left.createdAt) - Date.parse(right.createdAt);
+      if (delta !== 0) return delta;
+      return left.id.localeCompare(right.id);
+    });
+  }, [
+    state?.messages,
+    sentServerMessageIds,
+    outgoingMessages,
+    now,
+    me?.seatId,
+    me?.name,
+  ]);
+
+  const lastChatLineId = chatLines[chatLines.length - 1]?.id ?? '';
 
   useEffect(() => {
     const el = chatScrollRef.current;
-    if (el && chatNearBottomRef.current) el.scrollTop = el.scrollHeight;
-  }, [chatLines.length]);
+    if (!el) return;
+    // Only follow the room while the reader is already at the bottom.
+    // Reading older lines and message expiry must not force-scroll.
+    if (chatNearBottomRef.current) el.scrollTop = el.scrollHeight;
+  }, [lastChatLineId, chatLines.length]);
+
+  useEffect(() => {
+    setOutgoingMessages((prev) => {
+      const next = prev.filter(
+        (item) => item.status !== 'sent' || messageOpacity(item.createdAt, now) > 0
+      );
+      return next.length === prev.length ? prev : next;
+    });
+  }, [now]);
+
+  // Announce only fresh incoming lines, never the whole rendered history.
+  useEffect(() => {
+    const seen = announcedMessageIdsRef.current;
+    if (seen === null) {
+      announcedMessageIdsRef.current = new Set(chatLines.map((line) => line.id));
+      return;
+    }
+    const fresh = chatLines.filter((line) => !seen.has(line.id));
+    for (const line of chatLines) seen.add(line.id);
+    if (seen.size > 200) {
+      announcedMessageIdsRef.current = new Set(chatLines.map((line) => line.id));
+    }
+    const incoming = fresh.filter(
+      (line) =>
+        !line.delivery && !(line.seatId !== null && line.seatId === me?.seatId)
+    );
+    if (incoming.length === 0) return;
+    const latest = incoming[incoming.length - 1];
+    const name = latest.kind === 'system' ? t('barName') : (latest.name ?? t('guest'));
+    setLiveAnnouncement(`${name}: ${latest.body}`);
+    if (announcementTimerRef.current !== null) {
+      window.clearTimeout(announcementTimerRef.current);
+    }
+    announcementTimerRef.current = window.setTimeout(() => {
+      announcementTimerRef.current = null;
+      setLiveAnnouncement('');
+    }, 5_000);
+  }, [chatLines, me?.seatId, t]);
+
+  useEffect(
+    () => () => {
+      if (announcementTimerRef.current !== null) {
+        window.clearTimeout(announcementTimerRef.current);
+      }
+    },
+    []
+  );
 
   // Idle choreography: when nothing happens, Pierrot quietly gets on with
   // the bar — polishing, pouring, watching the TV, watching for dawn.
@@ -1185,7 +1406,9 @@ export default function BarClient() {
   // Heartbeat, пока сидит (в т.ч. вторая вкладка — место одно, просто держим его).
   useEffect(() => {
     if (!seated) return;
+    let beatId: number | null = null;
     const beat = async () => {
+      if (document.visibilityState === 'hidden') return;
       try {
         const result = await api<{ ok: boolean; seatId: number | null }>('/api/talks/heartbeat', {
           method: 'POST',
@@ -1199,15 +1422,32 @@ export default function BarClient() {
         /* state polling surfaces connectivity failures */
       }
     };
-    void beat();
-    const id = window.setInterval(() => void beat(), HEARTBEAT_MS);
-    const onVisibility = () => {
-      if (document.visibilityState === 'visible') void beat();
+    const start = () => {
+      if (beatId !== null || document.visibilityState === 'hidden') return;
+      void beat();
+      beatId = window.setInterval(() => void beat(), HEARTBEAT_MS);
     };
+    const stop = () => {
+      if (beatId === null) return;
+      window.clearInterval(beatId);
+      beatId = null;
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') start();
+      else stop();
+    };
+    const onOnline = () => start();
+    const onOffline = () => stop();
+
+    start();
     document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
     return () => {
-      window.clearInterval(id);
+      stop();
       document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
     };
   }, [seated, fetchState]);
 
@@ -1287,19 +1527,90 @@ export default function BarClient() {
     }
   };
 
-  const sendMessage = async () => {
-    const body = draft.trim();
-    if (!body || busy === 'message') return;
-    setBusy('message');
+  const submitMessage = async (rawBody: string, clientId: string) => {
+    const body = rawBody.trim();
+    if (!body || sendLockRef.current) return;
+    sendLockRef.current = true;
+    setSendingMessage(true);
+    setOutgoingMessages((prev) => {
+      if (prev.some((item) => item.clientId === clientId)) {
+        return prev.map((item) =>
+          item.clientId === clientId
+            ? { ...item, status: 'sending' as const, error: null }
+            : item
+        );
+      }
+      return [
+        ...prev.slice(-(OUTGOING_LIMIT - 1)),
+        {
+          clientId,
+          body,
+          createdAt: new Date().toISOString(),
+          status: 'sending' as const,
+          serverId: null,
+          error: null,
+        },
+      ];
+    });
     try {
-      await api('/api/talks/message', { method: 'POST', body: JSON.stringify({ body }) });
-      setDraft('');
-      await fetchState();
+      const result = await api<{ ok?: boolean; message?: unknown }>('/api/talks/message', {
+        method: 'POST',
+        body: JSON.stringify({ body }),
+      });
+      const confirmed = parseBarRealtimeMessage(result?.message);
+      if (!confirmed) throw new Error('invalid_server_message');
+      setState((prev) => {
+        if (!prev || !prev.me || prev.me.banned) return prev;
+        return {
+          ...prev,
+          messages: mergeBarMessages(prev.messages, [confirmed], Date.now()),
+        };
+      });
+      setOutgoingMessages((prev) =>
+        prev.map((item) =>
+          item.clientId === clientId
+            ? {
+                ...item,
+                status: 'sent' as const,
+                serverId: confirmed.id,
+                createdAt: confirmed.createdAt,
+                error: null,
+              }
+            : item
+        )
+      );
+      setDraft((current) => (current.trim() === body ? '' : current));
     } catch (err) {
-      pushToast(describeError(language, err, 'toastMessageFailed'));
+      const errorText = describeError(language, err, 'toastMessageFailed');
+      setOutgoingMessages((prev) =>
+        prev.map((item) =>
+          item.clientId === clientId
+            ? { ...item, status: 'failed' as const, error: errorText }
+            : item
+        )
+      );
+      // Keep a new draft the guest started typing; otherwise restore the
+      // failed line so it can be edited or retried without retyping.
+      setDraft((current) => (current.trim() ? current : body));
+      pushToast(errorText);
     } finally {
-      setBusy(null);
+      sendLockRef.current = false;
+      setSendingMessage(false);
     }
+  };
+
+  const sendMessage = () => {
+    const body = draft.trim();
+    if (!body || sendLockRef.current) return;
+    const clientId = `local-${Date.now().toString(36)}-${++outgoingSeqRef.current}`;
+    setDraft('');
+    void submitMessage(body, clientId);
+  };
+
+  const retryOutgoing = (clientId: string) => {
+    const item = outgoingMessages.find((entry) => entry.clientId === clientId);
+    if (!item || item.status !== 'failed' || sendLockRef.current) return;
+    void submitMessage(item.body, item.clientId);
   };
 
   const pokeSeat = async (seat: Seat) => {
@@ -1488,7 +1799,25 @@ export default function BarClient() {
     return lines.length ? lines[lines.length - 1] : null;
   }, [visibleMessages]);
 
-  const offline = failures >= 2;
+  const connectionState: 'connected' | 'reconnecting' | 'offline' =
+    !networkOnline || failures >= 2
+      ? 'offline'
+      : failures > 0 || realtimeStatus === 'reconnecting'
+        ? 'reconnecting'
+        : 'connected';
+  const offline = connectionState === 'offline';
+  const connectionClassName =
+    connectionState === 'offline'
+      ? styles.connectionOffline
+      : connectionState === 'reconnecting'
+        ? styles.connectionReconnecting
+        : styles.connectionConnected;
+  const connectionLabelKey: BarCopyKey =
+    connectionState === 'offline'
+      ? 'statusOffline'
+      : connectionState === 'reconnecting'
+        ? 'statusReconnecting'
+        : 'statusConnected';
   const pokedRecently = pokedAt !== null && now - pokedAt < 5_000;
 
   /* ---------------------------------------------------------------- views */
@@ -1892,6 +2221,8 @@ export default function BarClient() {
                   <div
                     className={styles.feed}
                     ref={chatScrollRef}
+                    role="log"
+                    aria-live="off"
                     onScroll={(event) => {
                       const el = event.currentTarget;
                       chatNearBottomRef.current =
@@ -1905,6 +2236,7 @@ export default function BarClient() {
                       <div
                         key={message.id}
                         className={`${styles.feedItem} ${message.kind === 'system' ? styles.feedSystem : ''}`}
+                        data-delivery={message.delivery}
                       >
                         <span className={styles.feedMeta}>
                           {message.kind === 'system'
@@ -1914,16 +2246,47 @@ export default function BarClient() {
                           {formatTime(message.createdAt, language)}
                         </span>
                         <span className={styles.feedBody}>{message.body}</span>
-                        {message.kind === 'guest' && message.seatId !== me.seatId && (
+                        {message.delivery && (
+                          <span
+                            className={`${styles.deliveryState} ${
+                              message.delivery === 'failed'
+                                ? styles.deliveryFailed
+                                : message.delivery === 'sent'
+                                  ? styles.deliverySent
+                                  : styles.deliverySending
+                            }`}
+                          >
+                            {message.delivery === 'failed'
+                              ? t('messageFailed')
+                              : message.delivery === 'sent'
+                                ? t('messageSent')
+                                : t('messageSending')}
+                          </span>
+                        )}
+                        {message.delivery === 'failed' && message.clientId && (
                           <button
                             type="button"
-                            className={styles.reportLink}
-                            disabled={busy === 'report-message'}
-                            onClick={() => void reportMessage(message)}
+                            className={styles.retryLink}
+                            disabled={sendingMessage}
+                            aria-label={t('retryMessage')}
+                            title={message.body}
+                            onClick={() => retryOutgoing(message.clientId as string)}
                           >
-                            {t('reportLink')}
+                            {t('retryMessage')}
                           </button>
                         )}
+                        {message.kind === 'guest' &&
+                          !message.delivery &&
+                          message.seatId !== me.seatId && (
+                            <button
+                              type="button"
+                              className={styles.reportLink}
+                              disabled={busy === 'report-message'}
+                              onClick={() => void reportMessage(message)}
+                            >
+                              {t('reportLink')}
+                            </button>
+                          )}
                       </div>
                     ))}
                   </div>
@@ -1932,7 +2295,7 @@ export default function BarClient() {
                     className={styles.composer}
                     onSubmit={(event) => {
                       event.preventDefault();
-                      void sendMessage();
+                      sendMessage();
                     }}
                   >
                     <input
@@ -1940,6 +2303,13 @@ export default function BarClient() {
                       value={draft}
                       maxLength={MAX_MESSAGE_LENGTH}
                       onChange={(event) => setDraft(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.key !== 'Enter') return;
+                        if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+                        event.preventDefault();
+                        if (event.shiftKey) return;
+                        sendMessage();
+                      }}
                       enterKeyHint="send"
                       placeholder={t('composerPlaceholder')}
                       aria-label={t('composerAria')}
@@ -1951,7 +2321,9 @@ export default function BarClient() {
                     <button
                       type="submit"
                       className={styles.primaryButton}
-                      disabled={!draft.trim() || busy === 'message'}
+                      disabled={!draft.trim() || sendingMessage}
+                      aria-label={t('sayButton')}
+                      aria-busy={sendingMessage}
                     >
                       {t('sayButton')}
                     </button>
@@ -1964,7 +2336,18 @@ export default function BarClient() {
                       {t('leaveButton')}
                     </button>
                   </form>
-                  <p className={styles.hint}>{t('hint')}</p>
+                  <p className={styles.hint}>
+                    <span
+                      className={`${styles.connectionState} ${connectionClassName}`}
+                      role="status"
+                      aria-live="polite"
+                    >
+                      <span className={styles.connectionDot} aria-hidden="true" />
+                      {t(connectionLabelKey)}
+                    </span>
+                    {' · '}
+                    {t('hint')}
+                  </p>
                 </section>
               )}
 
@@ -2543,6 +2926,10 @@ export default function BarClient() {
           </div>
         </div>
       )}
+
+      <div className={styles.srOnly} role="status" aria-live="polite" aria-atomic="true">
+        {liveAnnouncement}
+      </div>
 
       <div className={styles.toasts} aria-live="polite">
         {toasts.map((toast) => (

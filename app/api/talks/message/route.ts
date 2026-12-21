@@ -8,6 +8,7 @@ import {
   validateGuestMessage,
 } from '@/lib/bar/logic';
 import { triggerPiero } from '@/lib/bar/piero';
+import { broadcastBarMessage } from '@/lib/bar/broadcast';
 import {
   barJson,
   barServiceClient,
@@ -115,15 +116,22 @@ export async function POST(req: Request) {
     });
     if (touchError) logBarError('message-touch', touchError);
 
+    const message = formatMessage(inserted as BarMessageRow);
     if (isPieroAddressed(validation.body)) {
       after(async () => {
+        const broadcast = broadcastBarMessage(supabase, message);
         await triggerPiero('reply', { targetUserId: user.id });
+        await broadcast;
+      });
+    } else {
+      after(async () => {
+        await broadcastBarMessage(supabase, message);
       });
     }
 
     return barJson({
       ok: true,
-      message: formatMessage(inserted as BarMessageRow),
+      message,
     });
   } catch (error) {
     logBarError('message', error);

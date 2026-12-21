@@ -5,7 +5,8 @@ import {
   pieroConfigFromEnv,
   truncatePieroReply,
 } from './logic';
-import { barServiceClient, logBarError } from './server';
+import { broadcastBarMessage } from './broadcast';
+import { barServiceClient, logBarError, type BarMessageRow } from './server';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 export type TriggerKind = 'greeting' | 'reply' | 'silence';
@@ -226,14 +227,30 @@ export async function triggerPiero(kind: TriggerKind, input: TriggerInput = {}):
       return;
     }
 
-    const { error } = await supabase.from('bar_messages').insert({
-      user_id: null,
-      seat_id: null,
-      kind: 'piero',
-      display_name: 'Пьеро',
-      body,
-    });
+    const { data: inserted, error } = await supabase
+      .from('bar_messages')
+      .insert({
+        user_id: null,
+        seat_id: null,
+        kind: 'piero',
+        display_name: 'Пьеро',
+        body,
+      })
+      .select('id, user_id, seat_id, kind, display_name, body, created_at')
+      .single();
     if (error) throw error;
+
+    if (inserted) {
+      const row = inserted as BarMessageRow;
+      await broadcastBarMessage(supabase, {
+        id: row.id,
+        seatId: row.seat_id,
+        kind: row.kind,
+        body: row.body,
+        name: row.display_name,
+        createdAt: row.created_at,
+      });
+    }
 
     await completePieroRun(supabase, { spoke: true, actualCostUsd });
     await recordPieroOutcomeMeta(supabase, { success: true });
