@@ -77,3 +77,58 @@ export function mergeBarMessages<T extends { id: string; createdAt: string }>(
   const merged = Array.from(byId.values()).sort(compareMessages);
   return max > 0 && merged.length > max ? merged.slice(-max) : merged;
 }
+
+/**
+ * Bounded exponential backoff with jitter for Realtime reconnect attempts.
+ * Never returns more than 30 seconds.
+ */
+export function realtimeReconnectDelay(attempt: number, random: () => number = Math.random): number {
+  const step = Math.min(Math.max(1, Math.trunc(attempt) || 1), 6);
+  const base = Math.min(1000 * 2 ** (step - 1), 30_000);
+  const jitter = Math.round(base * 0.25 * Math.min(1, Math.max(0, random())));
+  return Math.min(30_000, base + jitter);
+}
+
+export type BarClientDiagnosticContext = {
+  status?: string | number | null;
+  code?: string | number | null;
+  streak?: number;
+  attempt?: number;
+  delayMs?: number;
+  detail?: string;
+};
+
+/** Strip token-like values and bound the detail before logging diagnostics. */
+export function summarizeDiagnosticError(error: unknown): string {
+  const raw =
+    error instanceof Error
+      ? error.message
+      : typeof error === 'string'
+        ? error
+        : error && typeof error === 'object' && 'message' in error
+          ? String((error as { message?: unknown }).message ?? '')
+          : '';
+  return raw
+    .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, 'Bearer <redacted>')
+    .replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g, '<redacted-jwt>')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 180);
+}
+
+/**
+ * Minimal client-side diagnostics. Never pass message bodies, names, tokens or
+ * cookies in the context; only reason/status/attempt metadata is expected.
+ */
+export function logBarClientDiagnostic(
+  operation: string,
+  reason: string,
+  context: BarClientDiagnosticContext = {}
+): void {
+  const payload = { reason, ...context };
+  if (reason === 'polling_fallback_active' || reason === 'state_recovered') {
+    console.info(`[bar] ${operation}`, payload);
+    return;
+  }
+  console.warn(`[bar] ${operation}`, payload);
+}

@@ -24,11 +24,13 @@ import {
 } from '@/lib/bar/poses';
 import { youTubeEmbedUrl, type BarTvKind } from '@/lib/bar/youtube';
 import {
+  logBarClientDiagnostic,
   mergeBarMessages,
   parseBarRealtimeMessage,
+  summarizeDiagnosticError,
   type BarRealtimeMessage,
 } from '@/lib/bar/realtime';
-import { useBarRealtime } from './useBarRealtime';
+import { useBarRealtime, type BarRealtimeStatus } from './useBarRealtime';
 import styles from './bar.module.css';
 
 /* ------------------------------------------------------------------ types */
@@ -204,6 +206,9 @@ const MESSAGE_LIFE_MS = 60_000;
 const OUTGOING_LIMIT = 20;
 const POLL_MS = 8_000;
 const HEARTBEAT_MS = 30_000;
+const STATE_REQUEST_TIMEOUT_MS = 12_000;
+const MESSAGE_REQUEST_TIMEOUT_MS = 15_000;
+const API_REQUEST_TIMEOUT_MS = 15_000;
 const PRESENCE_TIMEOUT_MS = 180_000;
 const TRUSTFM_AMBIENT_STREAM = 'https://radio1.trustfm.net/';
 
@@ -247,29 +252,133 @@ class BarApiError extends Error {
   }
 }
 
-async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, {
-    ...init,
-    headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
-    cache: 'no-store',
-  });
-  let data: unknown = null;
+async function api<T>(
+  path: string,
+  init?: RequestInit,
+  timeoutMs = API_REQUEST_TIMEOUT_MS
+): Promise<T> {
+  const controller = new AbortController();
+  let timedOut = false;
+  const externalSignal = init?.signal ?? null;
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) controller.abort();
+    else externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+  }
+  const timer = window.setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
   try {
-    data = await res.json();
-  } catch {
-    /* empty body is fine for some actions */
+    const { signal: _externalSignal, ...rest } = init ?? {};
+    const res = await fetch(path, {
+      ...rest,
+      headers: { 'Content-Type': 'application/json', ...(rest.headers ?? {}) },
+      cache: 'no-store',
+      signal: controller.signal,
+    });
+    let data: unknown = null;
+    try {
+      data = await res.json();
+    } catch {
+      /* empty body is fine for some actions */
+    }
+    if (!res.ok) {
+      const code =
+        data &&
+        typeof data === 'object' &&
+        'error' in data &&
+        typeof (data as { error: unknown }).error === 'string'
+          ? ((data as { error: string }).error as string)
+          : null;
+      throw new BarApiError(code, res.status);
+    }
+    return data as T;
+  } catch (error) {
+    if (error instanceof BarApiError) throw error;
+    if (timedOut) throw new BarApiError('timeout', 0);
+    if (controller.signal.aborted) throw new BarApiError('aborted', 0);
+    throw error;
+  } finally {
+    window.clearTimeout(timer);
+    externalSignal?.removeEventListener('abort', onExternalAbort);
   }
-  if (!res.ok) {
-    const code =
-      data &&
-      typeof data === 'object' &&
-      'error' in data &&
-      typeof (data as { error: unknown }).error === 'string'
-        ? ((data as { error: string }).error as string)
-        : null;
-    throw new BarApiError(code, res.status);
+}
+
+function normalizeBarState(raw: unknown): BarState {
+  if (!raw || typeof raw !== 'object') throw new Error('invalid_state_payload');
+  const value = raw as Record<string, unknown>;
+  if (
+    !Array.isArray(value.seats) ||
+    !Array.isArray(value.messages) ||
+    !Array.isArray(value.pokes)
+  ) {
+    throw new Error('invalid_state_payload');
   }
-  return data as T;
+  const piero = value.piero as Record<string, unknown> | null | undefined;
+  if (
+    !piero ||
+    typeof piero !== 'object' ||
+    typeof piero.awake !== 'boolean' ||
+    typeof piero.thinking !== 'boolean'
+  ) {
+    throw new Error('invalid_state_payload');
+  }
+  const meValue = value.me ?? null;
+  if (meValue !== null) {
+    if (
+      typeof meValue !== 'object' ||
+      typeof (meValue as { id?: unknown }).id !== 'string'
+    ) {
+      throw new Error('invalid_state_payload');
+    }
+  }
+  const seats = value.seats.map((seat) => {
+    if (!seat || typeof seat !== 'object' || typeof (seat as { id?: unknown }).id !== 'number') {
+      throw new Error('invalid_state_payload');
+    }
+    const entry = seat as Seat;
+    return {
+      ...entry,
+      occupied:
+        typeof entry.occupied === 'boolean'
+          ? entry.occupied
+          : entry.name !== null || entry.initials !== null,
+    };
+  });
+  return {
+    me: meValue as Me | null,
+    seats,
+    messages: mergeBarMessages([], value.messages as BarMessage[], Date.now()),
+    piero: {
+      awake: piero.awake as boolean,
+      thinking: piero.thinking as boolean,
+      limited: piero.limited === true,
+    },
+    pokes: value.pokes as Poke[],
+    tv: (value.tv as BarTv | null) ?? null,
+    board: Array.isArray(value.board) ? (value.board as BoardPost[]) : [],
+    full: value.full === true,
+  };
+}
+
+function createClientMessageId(): string {
+  const cryptoApi = typeof globalThis !== 'undefined' ? globalThis.crypto : undefined;
+  if (cryptoApi && typeof cryptoApi.randomUUID === 'function') {
+    return cryptoApi.randomUUID();
+  }
+  const bytes = new Uint8Array(16);
+  if (cryptoApi && typeof cryptoApi.getRandomValues === 'function') {
+    cryptoApi.getRandomValues(bytes);
+  } else {
+    for (let index = 0; index < bytes.length; index += 1) {
+      bytes[index] = Math.floor(Math.random() * 256);
+    }
+  }
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
 function describeError(language: BarLanguage, error: unknown, fallbackKey: BarCopyKey): string {
@@ -656,9 +765,17 @@ export default function BarClient() {
     typeof navigator === 'undefined' ? true : navigator.onLine
   );
 
-  const inFlightRef = useRef(false);
+  const stateRequestRef = useRef<{
+    controller: AbortController;
+    superseded: boolean;
+    promise: Promise<void>;
+  } | null>(null);
+  const stateRestartPromiseRef = useRef<Promise<void> | null>(null);
   const stateFailureStreakRef = useRef(0);
   const nextStateAttemptAtRef = useRef(0);
+  const realtimeStatusRef = useRef<BarRealtimeStatus>('unavailable');
+  const pollingFallbackLoggedRef = useRef(false);
+  const outgoingMessagesRef = useRef<OutgoingMessage[]>([]);
   const adminInFlightRef = useRef(false);
   const musicRef = useRef<HTMLAudioElement | null>(null);
   const seenPokesRef = useRef<Set<string> | null>(null);
@@ -669,6 +786,7 @@ export default function BarClient() {
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
   const barRef = useRef<HTMLDivElement | null>(null);
   const chatNearBottomRef = useRef(true);
+  const chatLineOffsetsRef = useRef<Map<string, number>>(new Map());
   const prevOccupiedRef = useRef<number | null>(null);
   const prevAwakeRef = useRef<boolean | null>(null);
   const sendLockRef = useRef(false);
@@ -679,6 +797,15 @@ export default function BarClient() {
   const t = useCallback(
     (key: BarCopyKey, vars?: Record<string, string | number>) => translateBar(language, key, vars),
     [language]
+  );
+
+  const updateOutgoing = useCallback(
+    (updater: (previous: OutgoingMessage[]) => OutgoingMessage[]) => {
+      const next = updater(outgoingMessagesRef.current);
+      outgoingMessagesRef.current = next;
+      setOutgoingMessages(next);
+    },
+    []
   );
 
   useEffect(() => {
@@ -984,97 +1111,159 @@ export default function BarClient() {
     }, 6_000);
   }, []);
 
-  const fetchState = useCallback(async (force = false) => {
-    if (document.visibilityState === 'hidden' && !force) return;
-    if (!force && Date.now() < nextStateAttemptAtRef.current) return;
-    if (inFlightRef.current) return;
-    inFlightRef.current = true;
-    try {
-      const raw = await api<BarState>('/api/talks/state');
-      const next: BarState = {
-        ...raw,
-        seats: raw.seats.map((seat) => ({
-          ...seat,
-          occupied:
-            typeof seat.occupied === 'boolean'
-              ? seat.occupied
-              : seat.name !== null || seat.initials !== null,
-        })),
-        piero: { ...raw.piero, limited: raw.piero.limited === true },
-        tv: raw.tv ?? null,
-        board: Array.isArray(raw.board) ? raw.board : [],
-        messages: Array.isArray(raw.messages)
-          ? mergeBarMessages([], raw.messages, Date.now())
-          : [],
-      };
-      setFailures(0);
-      stateFailureStreakRef.current = 0;
-      nextStateAttemptAtRef.current = 0;
+  const fetchState = useCallback(
+    (force = false): Promise<void> | void => {
+      if (document.visibilityState === 'hidden' && !force) return;
+      if (!force && Date.now() < nextStateAttemptAtRef.current) return;
+      if (stateRestartPromiseRef.current) return stateRestartPromiseRef.current;
 
-      // Poke-тосты: на первой загрузке старые не показываем.
-      if (seenPokesRef.current === null) {
-        seenPokesRef.current = new Set(next.pokes.map((p) => p.id));
-      } else {
-        for (const poke of next.pokes) {
-          if (!seenPokesRef.current.has(poke.id)) {
-            seenPokesRef.current.add(poke.id);
-            pushToast(t('toastPokedBy', { name: poke.fromName }));
-            setPokedAt(Date.now());
-          }
-        }
-      }
-
-      // Seat lost: distinguish an admin kick (heartbeat was recent) from a
-      // heartbeat timeout / temporary absence (heartbeat is stale or missing).
-      const prevSeat = prevSeatRef.current;
-      const nextSeat = next.me?.seatId ?? null;
-      if (next.me?.banned) {
-        setKickedOut(false);
-      }
-      if (prevSeat !== null && nextSeat === null && next.me && !intentionalLeaveRef.current) {
-        const lastBeat = lastHeartbeatAtRef.current;
-        const heartbeatStale =
-          lastBeat === null || Date.now() - lastBeat > PRESENCE_TIMEOUT_MS - 15_000;
-        if (heartbeatStale) {
-          setKickedOut(false);
-          setSeatLostNotice(true);
-          pushToast(t('toastSeatLost'));
-        } else {
-          setKickedOut(true);
-          setSeatLostNotice(false);
-        }
-      }
-      if (nextSeat !== null) {
-        setKickedOut(false);
-        setSeatLostNotice(false);
-        if (prevSeat !== nextSeat) lastHeartbeatAtRef.current = Date.now();
-      }
-      prevSeatRef.current = nextSeat;
-
-      setState((prev) => {
-        if (!prev) return next;
-        const sameViewer = Boolean(
-          prev.me && next.me && prev.me.id === next.me.id && !next.me.banned
-        );
-        if (!sameViewer) return next;
-        return {
-          ...next,
-          messages: mergeBarMessages(prev.messages, next.messages, Date.now()),
+      const startRequest = (): Promise<void> => {
+        const controller = new AbortController();
+        const request: {
+          controller: AbortController;
+          superseded: boolean;
+          promise: Promise<void>;
+        } = {
+          controller,
+          superseded: false,
+          promise: Promise.resolve(),
         };
-      });
-    } catch {
-      stateFailureStreakRef.current += 1;
-      const base = Math.min(
-        POLL_MS * 2 ** Math.min(stateFailureStreakRef.current - 1, 3),
-        30_000
-      );
-      const jitter = Math.round(base * 0.2 * Math.random());
-      nextStateAttemptAtRef.current = Date.now() + Math.min(30_000, base + jitter);
-      setFailures((prev) => prev + 1);
-    } finally {
-      inFlightRef.current = false;
-    }
-  }, [pushToast, t]);
+
+        const run = (async () => {
+          try {
+            const raw = await api<unknown>(
+              '/api/talks/state',
+              { signal: controller.signal },
+              STATE_REQUEST_TIMEOUT_MS
+            );
+            if (request.superseded) return;
+            const next = normalizeBarState(raw);
+            if (request.superseded) return;
+            const previousStreak = stateFailureStreakRef.current;
+            setFailures(0);
+            stateFailureStreakRef.current = 0;
+            nextStateAttemptAtRef.current = 0;
+            if (previousStreak > 0) {
+              logBarClientDiagnostic('http-state', 'state_recovered', {
+                streak: previousStreak,
+              });
+            }
+            const realtimeStatus = realtimeStatusRef.current;
+            if (realtimeStatus === 'reconnecting' || realtimeStatus === 'unavailable') {
+              if (!pollingFallbackLoggedRef.current) {
+                pollingFallbackLoggedRef.current = true;
+                logBarClientDiagnostic('http-state', 'polling_fallback_active');
+              }
+            } else if (realtimeStatus === 'live') {
+              pollingFallbackLoggedRef.current = false;
+            }
+
+            // Poke-тосты: на первой загрузке старые не показываем.
+            if (seenPokesRef.current === null) {
+              seenPokesRef.current = new Set(next.pokes.map((p) => p.id));
+            } else {
+              for (const poke of next.pokes) {
+                if (!seenPokesRef.current.has(poke.id)) {
+                  seenPokesRef.current.add(poke.id);
+                  pushToast(t('toastPokedBy', { name: poke.fromName }));
+                  setPokedAt(Date.now());
+                }
+              }
+            }
+
+            // Seat lost: distinguish an admin kick (heartbeat was recent) from a
+            // heartbeat timeout / temporary absence (heartbeat is stale or missing).
+            const prevSeat = prevSeatRef.current;
+            const nextSeat = next.me?.seatId ?? null;
+            if (next.me?.banned) {
+              setKickedOut(false);
+            }
+            if (prevSeat !== null && nextSeat === null && next.me && !intentionalLeaveRef.current) {
+              const lastBeat = lastHeartbeatAtRef.current;
+              const heartbeatStale =
+                lastBeat === null || Date.now() - lastBeat > PRESENCE_TIMEOUT_MS - 15_000;
+              if (heartbeatStale) {
+                setKickedOut(false);
+                setSeatLostNotice(true);
+                pushToast(t('toastSeatLost'));
+              } else {
+                setKickedOut(true);
+                setSeatLostNotice(false);
+              }
+            }
+            if (nextSeat !== null) {
+              setKickedOut(false);
+              setSeatLostNotice(false);
+              if (prevSeat !== nextSeat) lastHeartbeatAtRef.current = Date.now();
+            }
+            prevSeatRef.current = nextSeat;
+
+            setState((prev) => {
+              if (!prev) return next;
+              const sameViewer = Boolean(
+                prev.me && next.me && prev.me.id === next.me.id && !next.me.banned
+              );
+              if (!sameViewer) return next;
+              return {
+                ...next,
+                messages: mergeBarMessages(prev.messages, next.messages, Date.now()),
+              };
+            });
+          } catch (error) {
+            if (request.superseded) return;
+            if (error instanceof BarApiError && error.code === 'aborted') return;
+            stateFailureStreakRef.current += 1;
+            const base = Math.min(
+              POLL_MS * 2 ** Math.min(stateFailureStreakRef.current - 1, 3),
+              30_000
+            );
+            const jitter = Math.round(base * 0.2 * Math.random());
+            nextStateAttemptAtRef.current =
+              Date.now() + Math.min(30_000, base + jitter);
+            setFailures((prev) => prev + 1);
+            logBarClientDiagnostic('http-state', 'state_request_failed', {
+              status: error instanceof BarApiError ? error.status : null,
+              code: error instanceof BarApiError ? error.code : 'network_error',
+              streak: stateFailureStreakRef.current,
+              detail: summarizeDiagnosticError(error),
+            });
+          } finally {
+            if (stateRequestRef.current === request) {
+              stateRequestRef.current = null;
+            }
+          }
+        })();
+
+        request.promise = run;
+        stateRequestRef.current = request;
+        return run;
+      };
+
+      const existing = stateRequestRef.current;
+      if (existing) {
+        if (!force) return existing.promise;
+        existing.superseded = true;
+        existing.controller.abort();
+        let restart: Promise<void> | null = null;
+        const restartRun = (async () => {
+          try {
+            await existing.promise;
+          } catch {
+            /* the superseded request is intentionally discarded */
+          }
+          if (stateRestartPromiseRef.current !== restart) return;
+          stateRestartPromiseRef.current = null;
+          if (document.visibilityState === 'hidden') return;
+          await startRequest();
+        })();
+        restart = restartRun;
+        stateRestartPromiseRef.current = restartRun;
+        return restartRun;
+      }
+      return startRequest();
+    },
+    [pushToast, t]
+  );
 
   useEffect(() => {
     let disposed = false;
@@ -1139,6 +1328,13 @@ export default function BarClient() {
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
+      const pending = stateRequestRef.current;
+      if (pending) {
+        pending.superseded = true;
+        pending.controller.abort();
+        stateRequestRef.current = null;
+      }
+      stateRestartPromiseRef.current = null;
     };
   }, [fetchState]);
 
@@ -1205,6 +1401,7 @@ export default function BarClient() {
     handleRealtimeMessage,
     resyncAfterReconnect
   );
+  realtimeStatusRef.current = realtimeStatus;
 
   // Owner's player-controls preference: off means he watches as a guest.
   useEffect(() => {
@@ -1236,22 +1433,21 @@ export default function BarClient() {
   // their minute in the list; Pierrot never enters the chat — his line
   // lives in the scene, by him. Confirmed messages are keyed by their
   // persistent server id; local outgoing rows are only for delivery state.
-  const sentServerMessageIds = useMemo(
-    () =>
-      new Set(
-        outgoingMessages
-          .filter((item) => item.status === 'sent' && item.serverId)
-          .map((item) => item.serverId as string)
-      ),
-    [outgoingMessages]
-  );
+  const outgoingServerMessageIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const item of outgoingMessages) {
+      ids.add(item.clientId);
+      if (item.serverId) ids.add(item.serverId);
+    }
+    return ids;
+  }, [outgoingMessages]);
 
   const chatLines = useMemo<ChatLine[]>(() => {
     const serverLines = (state?.messages ?? []).filter(
       (message) =>
         message.kind !== 'piero' &&
         messageOpacity(message.createdAt, now) > 0 &&
-        !sentServerMessageIds.has(message.id)
+        !outgoingServerMessageIds.has(message.id)
     ) as ChatLine[];
     const localLines: ChatLine[] = outgoingMessages
       .filter((item) => item.status !== 'sent' || messageOpacity(item.createdAt, now) > 0)
@@ -1272,7 +1468,7 @@ export default function BarClient() {
     });
   }, [
     state?.messages,
-    sentServerMessageIds,
+    outgoingServerMessageIds,
     outgoingMessages,
     now,
     me?.seatId,
@@ -1284,19 +1480,81 @@ export default function BarClient() {
   useEffect(() => {
     const el = chatScrollRef.current;
     if (!el) return;
+    const measure = () => {
+      const feedTop = el.getBoundingClientRect().top;
+      const offsets = new Map<string, number>();
+      el.querySelectorAll<HTMLElement>('[data-line-id]').forEach((node) => {
+        const id = node.dataset.lineId;
+        if (!id) return;
+        offsets.set(id, node.getBoundingClientRect().top - feedTop + el.scrollTop);
+      });
+      return offsets;
+    };
+
     // Only follow the room while the reader is already at the bottom.
-    // Reading older lines and message expiry must not force-scroll.
-    if (chatNearBottomRef.current) el.scrollTop = el.scrollHeight;
-  }, [lastChatLineId, chatLines.length]);
+    // Reading older lines must not force-scroll; if expired lines disappear
+    // above the viewport, keep a surviving anchor line visually in place.
+    if (chatNearBottomRef.current) {
+      el.scrollTop = el.scrollHeight;
+    } else {
+      const previous = chatLineOffsetsRef.current;
+      const current = measure();
+      let delta = 0;
+      for (const [id, nextOffset] of current) {
+        const previousOffset = previous.get(id);
+        if (previousOffset === undefined) continue;
+        delta = nextOffset - previousOffset;
+        break;
+      }
+      if (delta !== 0) el.scrollTop = Math.max(0, el.scrollTop + delta);
+      const maxScroll = Math.max(0, el.scrollHeight - el.clientHeight);
+      if (el.scrollTop > maxScroll) el.scrollTop = maxScroll;
+    }
+    chatLineOffsetsRef.current = measure();
+  }, [lastChatLineId, chatLines]);
+
+  // A server-confirmed copy (Realtime or HTTP polling) is the source of truth:
+  // if the POST response was lost after the INSERT, reconcile the local line by
+  // persistent id instead of leaving a failed duplicate behind.
+  useEffect(() => {
+    const serverMessages = state?.messages;
+    if (!serverMessages || serverMessages.length === 0) return;
+    const byId = new Map(serverMessages.map((message) => [message.id, message]));
+    const reconciledBodies: string[] = [];
+    updateOutgoing((prev) => {
+      let changed = false;
+      const next = prev.map((item) => {
+        if (item.status === 'sent') return item;
+        const match =
+          byId.get(item.clientId) ?? (item.serverId ? byId.get(item.serverId) : undefined);
+        if (!match) return item;
+        changed = true;
+        reconciledBodies.push(item.body);
+        return {
+          ...item,
+          status: 'sent' as const,
+          serverId: match.id,
+          createdAt: match.createdAt,
+          error: null,
+        };
+      });
+      return changed ? next : prev;
+    });
+    if (reconciledBodies.length > 0) {
+      setDraft((current) =>
+        reconciledBodies.includes(current.trim()) ? '' : current
+      );
+    }
+  }, [state?.messages, updateOutgoing]);
 
   useEffect(() => {
-    setOutgoingMessages((prev) => {
+    updateOutgoing((prev) => {
       const next = prev.filter(
         (item) => item.status !== 'sent' || messageOpacity(item.createdAt, now) > 0
       );
       return next.length === prev.length ? prev : next;
     });
-  }, [now]);
+  }, [now, updateOutgoing]);
 
   // Announce only fresh incoming lines, never the whole rendered history.
   useEffect(() => {
@@ -1532,7 +1790,7 @@ export default function BarClient() {
     if (!body || sendLockRef.current) return;
     sendLockRef.current = true;
     setSendingMessage(true);
-    setOutgoingMessages((prev) => {
+    updateOutgoing((prev) => {
       if (prev.some((item) => item.clientId === clientId)) {
         return prev.map((item) =>
           item.clientId === clientId
@@ -1553,10 +1811,14 @@ export default function BarClient() {
       ];
     });
     try {
-      const result = await api<{ ok?: boolean; message?: unknown }>('/api/talks/message', {
-        method: 'POST',
-        body: JSON.stringify({ body }),
-      });
+      const result = await api<{ ok?: boolean; message?: unknown }>(
+        '/api/talks/message',
+        {
+          method: 'POST',
+          body: JSON.stringify({ body, clientId }),
+        },
+        MESSAGE_REQUEST_TIMEOUT_MS
+      );
       const confirmed = parseBarRealtimeMessage(result?.message);
       if (!confirmed) throw new Error('invalid_server_message');
       setState((prev) => {
@@ -1566,7 +1828,7 @@ export default function BarClient() {
           messages: mergeBarMessages(prev.messages, [confirmed], Date.now()),
         };
       });
-      setOutgoingMessages((prev) =>
+      updateOutgoing((prev) =>
         prev.map((item) =>
           item.clientId === clientId
             ? {
@@ -1581,10 +1843,21 @@ export default function BarClient() {
       );
       setDraft((current) => (current.trim() === body ? '' : current));
     } catch (err) {
+      const currentItem = outgoingMessagesRef.current.find(
+        (item) => item.clientId === clientId
+      );
+      // The broadcast/poll may have already confirmed the INSERT even though
+      // the HTTP response was lost; never downgrade a confirmed line.
+      if (currentItem?.status === 'sent') return;
       const errorText = describeError(language, err, 'toastMessageFailed');
-      setOutgoingMessages((prev) =>
+      logBarClientDiagnostic('message-send', 'message_send_failed', {
+        status: err instanceof BarApiError ? err.status : null,
+        code: err instanceof BarApiError ? err.code : 'network_error',
+        detail: summarizeDiagnosticError(err),
+      });
+      updateOutgoing((prev) =>
         prev.map((item) =>
-          item.clientId === clientId
+          item.clientId === clientId && item.status !== 'sent'
             ? { ...item, status: 'failed' as const, error: errorText }
             : item
         )
@@ -1602,7 +1875,7 @@ export default function BarClient() {
   const sendMessage = () => {
     const body = draft.trim();
     if (!body || sendLockRef.current) return;
-    const clientId = `local-${Date.now().toString(36)}-${++outgoingSeqRef.current}`;
+    const clientId = createClientMessageId();
     setDraft('');
     void submitMessage(body, clientId);
   };
@@ -1799,10 +2072,13 @@ export default function BarClient() {
     return lines.length ? lines[lines.length - 1] : null;
   }, [visibleMessages]);
 
+  // HTTP state is the primary connection. One transient failure is tolerated;
+  // several consecutive failures move to reconnecting/offline. Realtime is an
+  // optional fast-delivery channel and never changes HTTP connectivity.
   const connectionState: 'connected' | 'reconnecting' | 'offline' =
-    !networkOnline || failures >= 2
+    !networkOnline || failures >= 3
       ? 'offline'
-      : failures > 0 || realtimeStatus === 'reconnecting'
+      : failures >= 2
         ? 'reconnecting'
         : 'connected';
   const offline = connectionState === 'offline';
@@ -2237,6 +2513,7 @@ export default function BarClient() {
                         key={message.id}
                         className={`${styles.feedItem} ${message.kind === 'system' ? styles.feedSystem : ''}`}
                         data-delivery={message.delivery}
+                        data-line-id={message.id}
                       >
                         <span className={styles.feedMeta}>
                           {message.kind === 'system'

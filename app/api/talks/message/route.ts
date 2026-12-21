@@ -5,6 +5,7 @@ import {
   displayNameForUser,
   isFreshPresence,
   isPieroAddressed,
+  isUuid,
   validateGuestMessage,
 } from '@/lib/bar/logic';
 import { triggerPiero } from '@/lib/bar/piero';
@@ -47,6 +48,33 @@ function insertErrorResponse(error: unknown): Response | null {
   return null;
 }
 
+function isDuplicateKeyError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const record = error as { code?: unknown; message?: unknown };
+  return (
+    record.code === '23505' ||
+    String(record.message ?? '').toLowerCase().includes('duplicate key')
+  );
+}
+
+const MESSAGE_COLUMNS = 'id, user_id, seat_id, kind, display_name, body, created_at';
+
+/**
+ * Return an already-persisted guest message for an idempotent client retry.
+ * The message id doubles as the idempotency key: the same clientId always maps
+ * to the same row, so a lost HTTP response cannot create a duplicate.
+ */
+function respondWithExistingMessage(
+  row: BarMessageRow,
+  userId: string,
+  body: string
+): Response {
+  if (row.user_id !== userId || row.kind !== 'guest' || row.body !== body) {
+    return barJson({ error: 'client_id_conflict' }, 409);
+  }
+  return barJson({ ok: true, message: formatMessage(row) });
+}
+
 /**
  * POST /api/talks/message {body} — a replica over the caller's seat.
  * ≤240 chars, burst ≤5 then 1 per 1.5s (429), seated non-banned only (403).
@@ -59,10 +87,18 @@ export async function POST(req: Request) {
 
     const payload = (await req.json().catch(() => null)) as {
       body?: unknown;
+      clientId?: unknown;
     } | null;
     const validation = validateGuestMessage(payload?.body);
     if (!validation.ok) {
       return barJson({ error: validation.error }, 400);
+    }
+    let clientId: string | null = null;
+    if (payload?.clientId !== undefined && payload?.clientId !== null && payload.clientId !== '') {
+      if (!isUuid(payload.clientId)) {
+        return barJson({ error: 'invalid_client_id' }, 400);
+      }
+      clientId = payload.clientId;
     }
 
     const supabase = barServiceClient();
@@ -74,6 +110,20 @@ export async function POST(req: Request) {
     const seat = await getMySeat(supabase, user.id);
     if (!seat || !isFreshPresence(seat.last_seen_at, Date.now())) {
       return barJson({ error: 'not_seated' }, 403);
+    }
+
+    // Idempotent retry check happens before rate limiting: retrying a message
+    // whose response was lost must return the saved row, not consume quota.
+    if (clientId) {
+      const { data: existing, error: existingError } = await supabase
+        .from('bar_messages')
+        .select(MESSAGE_COLUMNS)
+        .eq('id', clientId)
+        .maybeSingle();
+      if (existingError) throw existingError;
+      if (existing) {
+        return respondWithExistingMessage(existing as BarMessageRow, user.id, validation.body);
+      }
     }
 
     const { data: recent, error: recentError } = await supabase
@@ -96,15 +146,27 @@ export async function POST(req: Request) {
     const { data: inserted, error: insertError } = await supabase
       .from('bar_messages')
       .insert({
+        ...(clientId ? { id: clientId } : {}),
         user_id: user.id,
         seat_id: seat.id,
         kind: 'guest',
         display_name: seat.display_name ?? displayNameForUser(user),
         body: validation.body,
       })
-      .select('id, user_id, seat_id, kind, display_name, body, created_at')
+      .select(MESSAGE_COLUMNS)
       .single();
     if (insertError) {
+      if (clientId && isDuplicateKeyError(insertError)) {
+        const { data: raced, error: racedError } = await supabase
+          .from('bar_messages')
+          .select(MESSAGE_COLUMNS)
+          .eq('id', clientId)
+          .maybeSingle();
+        if (racedError) throw racedError;
+        if (raced) {
+          return respondWithExistingMessage(raced as BarMessageRow, user.id, validation.body);
+        }
+      }
       const mapped = insertErrorResponse(insertError);
       if (mapped) return mapped;
       throw insertError;
