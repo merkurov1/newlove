@@ -9,6 +9,9 @@ import type { PierrotOfferId } from '@/lib/pierrot/offers';
  * requires a conversational signal before it introduces anything.
  */
 export type PierrotPageSurface =
+  | 'home'
+  | 'kitchen'
+  | 'talks'
   | 'postcard'
   | 'unframed'
   | 'unframed_reader'
@@ -116,6 +119,41 @@ export function resolvePierrotPageContext(pathname?: string | null): PierrotPage
       contextOfferId: 'heart_angel_postcard',
       allowProactive: true,
       label: 'Heart & Angel',
+    };
+  }
+
+  if (normalized === '/') {
+    return {
+      pathname: normalized,
+      surface: 'home',
+      // The homepage is the house itself, not one product: Pierrot hosts
+      // and points to a room; a commercial offer still needs a signal in
+      // the visitor's own words.
+      contextOfferId: null,
+      allowProactive: true,
+      label: 'Homepage — twelve rooms, Pierrot hosting',
+    };
+  }
+
+  if (matches(normalized, '/kitchen')) {
+    return {
+      pathname: normalized,
+      surface: 'kitchen',
+      // The launch sign-up form is already on the page; repeating the
+      // pitch would add friction rather than reduce it.
+      contextOfferId: null,
+      allowProactive: false,
+      label: "Merkurov's Kitchen launch page",
+    };
+  }
+
+  if (matches(normalized, '/talks')) {
+    return {
+      pathname: normalized,
+      surface: 'talks',
+      contextOfferId: null,
+      allowProactive: false,
+      label: "Pierrot's Bar",
     };
   }
 

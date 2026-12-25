@@ -132,6 +132,49 @@ describe('provider routing telemetry', () => {
     ]);
   });
 
+  it('tries an explicit OpenRouter model first, before Gemini', async () => {
+    gemini.isGeminiConfigured.mockReturnValue(true);
+    openaiModule.__create.mockResolvedValueOnce(completion('Bar answer'));
+
+    const result = await callPierrotModel('system', messages, false, {
+      model: 'some/model',
+    });
+
+    expect(gemini.generateGeminiText).not.toHaveBeenCalled();
+    expect(openaiModule.__create).toHaveBeenCalledWith(
+      expect.objectContaining({ model: 'some/model' })
+    );
+    expect(result).toMatchObject({
+      provider: 'openrouter',
+      model: 'some/model',
+      fallbackUsed: false,
+    });
+    expect(result.attempts).toHaveLength(1);
+  });
+
+  it('falls back to the standard chain when the explicit model fails', async () => {
+    gemini.isGeminiConfigured.mockReturnValue(true);
+    openaiModule.__create.mockRejectedValueOnce(
+      Object.assign(new Error('explicit failed'), { status: 500 })
+    );
+    gemini.generateGeminiText.mockResolvedValueOnce({
+      content: 'Gemini answer',
+      model: 'gemini-3.5-flash',
+      finishReason: 'STOP',
+      usage: { promptTokenCount: 10, candidatesTokenCount: 5 },
+    });
+
+    const result = await callPierrotModel('system', messages, false, {
+      model: 'some/model',
+    });
+
+    expect(result).toMatchObject({ provider: 'gemini', fallbackUsed: true });
+    expect(result.attempts.map((attempt) => attempt.provider)).toEqual([
+      'openrouter',
+      'gemini',
+    ]);
+  });
+
   it('requests streaming usage from DeepSeek instead of leaving tokens null', async () => {
     openaiModule.__create.mockResolvedValueOnce(
       streamWithUsage('streamed', {

@@ -87,7 +87,19 @@ export function checkReportRate(timestamps: number[], nowMs: number): RateResult
 }
 
 export function isPieroAddressed(value: string): boolean {
-  return /(?:^|[^\p{L}])@?пьеро(?:$|[^\p{L}])/iu.test(value);
+  return /(?:^|[^\p{L}])@?(?:пьеро|pierrot|piero)(?:$|[^\p{L}])/iu.test(value);
+}
+
+/**
+ * A quiet next step (Temple or Kitchen) may ride along with a silence line
+ * at most in one three-minute window per half hour. Silence lines are
+ * already throttled to one per three minutes, so this keeps the suggestion
+ * rare instead of turning every pause into a pitch.
+ */
+export function barNextStepForSilence(nowMs: number): '/temple' | '/kitchen' | null {
+  const minuteOfDay = Math.floor(nowMs / 60_000);
+  if (minuteOfDay % 30 >= 3) return null;
+  return Math.floor(minuteOfDay / 30) % 2 === 0 ? '/temple' : '/kitchen';
 }
 
 export function isBanActive(until: string | null, nowMs: number): boolean {

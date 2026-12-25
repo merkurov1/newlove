@@ -36,6 +36,29 @@ describe('Pierrot canonical concepts', () => {
     expect(concepts.find((concept) => concept.id === 'unframed')?.summary).toContain('memoir');
   });
 
+  it('knows the bar and the Kitchen, in English and Russian', () => {
+    expect(
+      selectConceptsForContext({ pathname: '/', message: 'What about food?' }).map(
+        (concept) => concept.id
+      )
+    ).toContain('kitchen');
+    expect(
+      selectConceptsForContext({ pathname: '/', message: 'Расскажи про кухню' }).map(
+        (concept) => concept.id
+      )
+    ).toContain('kitchen');
+    expect(
+      selectConceptsForContext({ pathname: '/talks', message: 'What is this place?' })[0]?.id
+    ).toBe('pierrots-bar');
+    const prompt = buildPierrotContextPrompt({
+      pathname: '/',
+      message: 'Что с кухней?',
+    });
+    expect(prompt).toContain('/talks');
+    expect(prompt).toContain('/kitchen');
+    expect(prompt).toContain('leave an email');
+  });
+
   it('falls back to conceptualism instead of returning an empty context', () => {
     expect(selectConceptsForContext({ pathname: '/unknown', message: 'hello' })[0]?.id).toBe(
       'conceptualism'

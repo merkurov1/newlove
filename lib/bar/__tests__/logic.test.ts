@@ -11,6 +11,7 @@ import {
   isBanActive,
   isFreshPresence,
   isMessageVisible,
+  barNextStepForSilence,
   isPieroAddressed,
   isValidSeatId,
   parseAdminUserIds,
@@ -137,6 +138,28 @@ describe('isPieroAddressed', () => {
   it('does not match derived words or unrelated text', () => {
     expect(isPieroAddressed('пьеровский костюм')).toBe(false);
     expect(isPieroAddressed('просто реплика')).toBe(false);
+  });
+
+  it('matches Latin Pierrot and Piero as a word', () => {
+    expect(isPieroAddressed('Pierrot, one more please')).toBe(true);
+    expect(isPieroAddressed('@pierrot are you here?')).toBe(true);
+    expect(isPieroAddressed('hey Piero!')).toBe(true);
+    expect(isPieroAddressed("Pierrot's bar is quiet tonight")).toBe(true);
+    expect(isPieroAddressed('pierrots are not addressed here')).toBe(false);
+    expect(isPieroAddressed('a pierogi, please')).toBe(false);
+  });
+});
+
+describe('barNextStepForSilence', () => {
+  it('allows a quiet next step only in one short window per half hour', () => {
+    const at = (minutes: number) => barNextStepForSilence(minutes * 60_000);
+    expect(at(0)).toBe('/temple');
+    expect(at(2)).toBe('/temple');
+    expect(at(3)).toBeNull();
+    expect(at(29)).toBeNull();
+    expect(at(30)).toBe('/kitchen');
+    expect(at(59)).toBeNull();
+    expect(at(60)).toBe('/temple');
   });
 });
 

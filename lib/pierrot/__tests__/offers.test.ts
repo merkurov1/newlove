@@ -114,6 +114,8 @@ describe('Pierrot verified offer catalogue', () => {
   it('rejects fabricated or tampered destinations', () => {
     expect(isVerifiedPierrotInternalDestination('/lobby')).toBe(true);
     expect(isVerifiedPierrotInternalDestination('/journal#subscribe')).toBe(true);
+    expect(isVerifiedPierrotInternalDestination('/talks')).toBe(true);
+    expect(isVerifiedPierrotInternalDestination('/kitchen')).toBe(true);
     expect(isVerifiedPierrotInternalDestination('/checkout')).toBe(false);
     expect(isVerifiedPierrotInternalDestination('//evil.example')).toBe(false);
     expect(isVerifiedPierrotInternalDestination('https://evil.example')).toBe(false);

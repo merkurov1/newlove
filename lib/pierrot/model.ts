@@ -18,6 +18,13 @@ export type PierrotModelOptions = {
   maxOutputTokens?: number;
   timeoutMs?: number;
   /**
+   * Explicit model id for callPierrotModel (the bar's PIERO_MODEL). An id
+   * with a slash is an OpenRouter model, without one a DeepSeek-direct
+   * model. It is tried first; on failure the standard provider chain
+   * still answers, so a bad id degrades instead of silencing Pierrot.
+   */
+  model?: string;
+  /**
    * Called once per provider attempt, including failures. The route uses this
    * to persist one telemetry row per attempt without exposing prompt text.
    */
@@ -197,6 +204,16 @@ export class PierrotStreamInterruptedError extends Error {
   }
 }
 
+function explicitDeepSeekModel(options: PierrotModelOptions): string | null {
+  const model = options.model?.trim();
+  return model && !model.includes('/') ? model : null;
+}
+
+function explicitOpenRouterModel(options: PierrotModelOptions): string | null {
+  const model = options.model?.trim();
+  return model && model.includes('/') ? model : null;
+}
+
 // Helper to invoke DeepSeek
 async function callDeepSeek(
   systemPrompt: string,
@@ -221,7 +238,8 @@ async function callDeepSeek(
     maxRetries: 0,
   });
 
-  const model = isReasoning ? 'deepseek-reasoner' : 'deepseek-chat';
+  const model =
+    explicitDeepSeekModel(options) ?? (isReasoning ? 'deepseek-reasoner' : 'deepseek-chat');
 
   try {
     const completion = await client.chat.completions.create({
@@ -372,7 +390,9 @@ async function callOpenRouterDeepSeek(
 
   try {
     const completion = await client.chat.completions.create({
-      model: isReasoning ? 'deepseek/deepseek-r1-0528' : 'deepseek/deepseek-chat',
+      model:
+        explicitOpenRouterModel(options) ??
+        (isReasoning ? 'deepseek/deepseek-r1-0528' : 'deepseek/deepseek-chat'),
       messages: [{ role: 'system', content: systemPrompt }, ...messages],
       temperature: isReasoning ? undefined : 0.7,
       max_tokens: outputBudget(options),
@@ -529,6 +549,70 @@ export async function callPierrotModel(
   let attemptNumber = 0;
   let previousProvider: LlmProvider | null = null;
 
+  // Explicit model (the bar's PIERO_MODEL): tried first so the setting is
+  // never silently ignored by the Gemini-first chain. On failure the
+  // standard chain below answers with its own defaults — the explicit id
+  // is stripped from the chain options so it is not retried there.
+  const explicitModel = options.model?.trim() || null;
+  let chainOptions = options;
+  if (explicitModel) {
+    const provider = explicitModel.includes('/') ? 'openrouter' : 'deepseek';
+    attemptNumber += 1;
+    const attemptStartedAt = Date.now();
+    try {
+      const explicit =
+        provider === 'openrouter'
+          ? await callOpenRouterDeepSeek(systemPrompt, messages, isReasoning, options)
+          : await callDeepSeek(systemPrompt, messages, isReasoning, options);
+      collectAttempt({
+        provider,
+        model: explicitModel,
+        attempt: attemptNumber,
+        isRetry: false,
+        fallbackFrom: null,
+        ok: true,
+        latencyMs: Date.now() - attemptStartedAt,
+        finishReason: explicit.finishReason,
+        errorCode: null,
+        usage: toTelemetryUsage(explicit.usage),
+        promptChars: promptChars(systemPrompt, messages),
+        responseChars: explicit.reply.length,
+      });
+      return {
+        reply: explicit.reply,
+        provider,
+        model: explicitModel,
+        latencyMs: Date.now() - startedAt,
+        fallbackUsed: false,
+        finishReason: explicit.finishReason,
+        usage: explicit.usage,
+        attempts,
+      };
+    } catch (error) {
+      collectAttempt({
+        provider,
+        model: explicitModel,
+        attempt: attemptNumber,
+        isRetry: false,
+        fallbackFrom: null,
+        ok: false,
+        latencyMs: Date.now() - attemptStartedAt,
+        finishReason: null,
+        errorCode: errorCodeFrom(error),
+        usage: toTelemetryUsage(null),
+        promptChars: promptChars(systemPrompt, messages),
+        responseChars: 0,
+      });
+      previousProvider = provider;
+      geminiFailed = true;
+      chainOptions = { ...options, model: undefined };
+      console.warn(
+        '[Pierrot AI] Explicit model unavailable; trying standard chain:',
+        providerCodeFrom(error)
+      );
+    }
+  }
+
   if (isGeminiConfigured()) {
     attemptNumber += 1;
     const attemptStartedAt = Date.now();
@@ -578,7 +662,7 @@ export async function callPierrotModel(
         provider: 'gemini',
         model: gemini.model,
         latencyMs: Date.now() - startedAt,
-        fallbackUsed: false,
+        fallbackUsed: geminiFailed,
         finishReason: gemini.finishReason ?? null,
         usage,
         attempts,
@@ -610,7 +694,7 @@ export async function callPierrotModel(
   const deepseekStartedAt = Date.now();
 
   try {
-    const deepseek = await callDeepSeek(systemPrompt, messages, isReasoning, options);
+    const deepseek = await callDeepSeek(systemPrompt, messages, isReasoning, chainOptions);
     const model = isReasoning ? 'deepseek-reasoner' : 'deepseek-chat';
 
     collectAttempt({
@@ -665,7 +749,7 @@ export async function callPierrotModel(
   const openrouterStartedAt = Date.now();
 
   try {
-    const openrouter = await callOpenRouterDeepSeek(systemPrompt, messages, isReasoning, options);
+    const openrouter = await callOpenRouterDeepSeek(systemPrompt, messages, isReasoning, chainOptions);
     const model = isReasoning ? 'deepseek/deepseek-r1-0528' : 'deepseek/deepseek-chat';
 
     collectAttempt({

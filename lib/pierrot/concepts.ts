@@ -129,6 +129,34 @@ export const PIERROT_CONCEPTS: PierrotConcept[] = [
     routes: ['/media'],
   },
   {
+    id: 'pierrots-bar',
+    title: "Pierrot's Bar",
+    summary:
+      "Pierrot's Bar at /talks: fifteen seats, one host, always night. A quiet room to sit, watch and talk; Pierrot greets guests and answers when addressed by name.",
+    aliases: ['bar', 'бар', 'talks', 'fifteen seats', 'пятнадцать мест', 'выпить', 'drink'],
+    routes: ['/talks'],
+  },
+  {
+    id: 'kitchen',
+    title: "Merkurov's Kitchen",
+    summary:
+      "Merkurov's Kitchen at /kitchen is a coming-soon cooking series: Anton cooks with his hands, Piero counts, advises and argues. Visitors can leave an email there to hear about the launch; some episodes will be free, early access and the book will be paid, and subscribers will hear the prices first.",
+    aliases: [
+      'kitchen',
+      'кухня',
+      'кухню',
+      'кухне',
+      'food',
+      'еда',
+      'recipe',
+      'рецепт',
+      'cook',
+      'готовить',
+      'cooking',
+    ],
+    routes: ['/kitchen'],
+  },
+  {
     id: 'advising',
     title: 'Advising / The Office',
     summary:
@@ -215,7 +243,7 @@ export function buildPierrotContextPrompt({
   const lines = [
     'SITE CONTEXT (canonical, do not contradict):',
     '- The site is merkurov.love by Anton Merkurov.',
-    '- Known sections: Art (/heartandangel), Lobby (/lobby), Selection (/selection), Journal (/journal), Advising (/advising), Media (/media), Heritage (/heritage).',
+    "- Known sections: Art (/heartandangel), Temple (/temple), Pierrot's Bar (/talks), Kitchen (/kitchen), Lobby (/lobby), Selection (/selection), Journal (/journal), Advising (/advising), Media (/media), Heritage (/heritage).",
   ];
 
   if (pathname) {

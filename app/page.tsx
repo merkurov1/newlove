@@ -1,16 +1,35 @@
 import type { Metadata } from 'next';
-import { HomeIntro } from '@/components/home/HomeIntro';
-import HomeFlow from '@/components/home/HomeFlow';
-import HomeArtEngine from '@/components/home/HomeArtEngine';
-import { HomeShowcase } from '@/components/home/HomeShowcase';
-import HomeIndex from '@/components/home/HomeIndex';
+import Link from 'next/link';
+import { Fraunces, Inter, JetBrains_Mono } from 'next/font/google';
+import HomeRooms from '@/components/home/HomeRooms';
+import { ROOMS } from '@/components/home/rooms';
+import styles from '@/components/home/home-rooms.module.css';
 import { pageMetadata, ROUTE_COPY } from '@/lib/seo';
 import { JsonLd } from '@/components/seo/JsonLd';
 import { profilePageJsonLd } from '@/lib/structuredData';
 import { loadFlowItemsPage } from '@/lib/flow/items-cash';
-import PierrotSectionLink from '@/components/pierrot/PierrotSectionLink';
-import Link from 'next/link';
-import { ArrowUpRight } from 'lucide-react';
+
+const fraunces = Fraunces({
+  subsets: ['latin'],
+  weight: ['300', '400'],
+  style: ['normal', 'italic'],
+  variable: '--home-serif',
+  display: 'swap',
+});
+
+const inter = Inter({
+  subsets: ['latin'],
+  weight: ['400', '500'],
+  variable: '--home-sans',
+  display: 'swap',
+});
+
+const jetbrainsMono = JetBrains_Mono({
+  subsets: ['latin'],
+  weight: ['400', '500'],
+  variable: '--home-mono',
+  display: 'swap',
+});
 
 const copy = ROUTE_COPY['/'];
 
@@ -35,6 +54,31 @@ async function getHomeFlowItems(): Promise<Record<string, unknown>[]> {
   }
 }
 
+function flowValue(item: Record<string, unknown>, key: string): string {
+  const candidate = item[key];
+  return typeof candidate === 'string' ? candidate.trim() : '';
+}
+
+function flowLine(item: Record<string, unknown>): string {
+  const title = flowValue(item, 'title');
+  if (title) return title;
+  const source =
+    flowValue(item, 'bodyText') ||
+    flowValue(item, 'bodyExcerpt') ||
+    flowValue(item, 'description');
+  const words = source.replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
+  return words.slice(0, 18).join(' ') + (words.length > 18 ? '…' : '');
+}
+
+function flowDate(item: Record<string, unknown>): string {
+  const raw = flowValue(item, 'published_at') || flowValue(item, 'updated_at');
+  const date = new Date(raw);
+  if (!raw || Number.isNaN(date.getTime())) return '';
+  const day = String(date.getUTCDate()).padStart(2, '0');
+  const month = String(date.getUTCMonth() + 1).padStart(2, '0');
+  return `${day}.${month}`;
+}
+
 export default async function Home() {
   const flowItems = await getHomeFlowItems();
 
@@ -47,43 +91,102 @@ export default async function Home() {
           description: copy.description,
         })}
       />
-      <div className="light-gallery min-h-screen w-full overflow-x-hidden bg-[#F5F2EB] px-5 pb-16 pt-32 font-sans text-[#1D1B18] antialiased selection:bg-[#1D1B18] selection:text-[#F5F2EB] sm:px-12 sm:pt-44 sm:pb-24">
-        <div className="pointer-events-none fixed inset-0 z-10 opacity-[0.025] mix-blend-overlay" style={{ backgroundImage: `url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' fill='white'/%3E%3C/svg%3E")` }} />
-        <div className="relative z-20 mx-auto max-w-6xl">
-          <section aria-labelledby="home-heading" className="flex min-h-[min(760px,calc(100vh-7rem))] flex-col items-center justify-center text-center">
-            <p className="mb-6 max-w-lg px-2 font-serif text-xl italic tracking-wide text-[#6F6A60] sm:mb-10">Structure is the antidote to chaos.</p>
-            <h1 id="home-heading" className="mb-8 text-balance px-1 font-serif text-3xl font-normal leading-[1.15] tracking-tight text-[#1D1B18] sm:text-6xl sm:leading-[0.98] md:text-7xl lg:text-8xl">
-              Context Architecture <br className="hidden sm:inline" />
-              <span className="font-serif italic text-[#847E73]">&amp; Cultural Capital</span>
-            </h1>
-            <p className="max-w-[780px] font-serif text-2xl leading-tight text-[#1D1B18] sm:text-3xl lg:text-[34px]">
-              Anton Merkurov is an artist and{' '}
-              <Link href="/art-engine" className="underline decoration-[#1D1B18]/30 underline-offset-4 hover:decoration-[#1D1B18] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#1D1B18]">art dealer</Link>, creator of{' '}
-              <Link href="/heartandangel" className="underline decoration-[#1D1B18]/30 underline-offset-4 hover:decoration-[#1D1B18] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#1D1B18]">Heart &amp; Angel</Link>, a living digital mythology.
-            </p>
-            <div className="mt-10 flex flex-wrap justify-center gap-3">
-              <PierrotSectionLink href="/advising" sectionId="advising" className="inline-flex min-h-11 items-center gap-3 rounded-full bg-[#1D1B18] px-7 py-3.5 font-serif text-base italic tracking-wide text-[#F5F2EB] transition-colors hover:bg-[#6F6A60] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#1D1B18] sm:px-8">
-                Work with me <ArrowUpRight size={17} aria-hidden="true" />
-              </PierrotSectionLink>
-              <PierrotSectionLink href="/lobby" sectionId="lobby" className="inline-flex min-h-11 items-center gap-3 rounded-full border border-[#1D1B18]/15 bg-white/55 px-7 py-3.5 font-serif text-base italic tracking-wide text-[#1D1B18] backdrop-blur-md transition-colors hover:bg-[#1D1B18] hover:text-[#F5F2EB] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#1D1B18] sm:px-8">
-                Enter The Lobby <ArrowUpRight size={17} aria-hidden="true" />
-              </PierrotSectionLink>
-              <Link href="/temple" className="inline-flex min-h-11 items-center gap-3 rounded-full border border-[#1D1B18]/15 bg-white/55 px-7 py-3.5 font-serif text-base italic tracking-wide text-[#1D1B18] backdrop-blur-md transition-colors hover:bg-[#1D1B18] hover:text-[#F5F2EB] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#1D1B18] sm:px-8">
-                Enter the Temple <ArrowUpRight size={17} aria-hidden="true" />
-              </Link>
+      <div
+        className={`${styles.page} ${fraunces.variable} ${inter.variable} ${jetbrainsMono.variable}`}
+      >
+        <div className={styles.wrap}>
+          <HomeRooms />
+
+          <section id="index" aria-labelledby="home-index-heading">
+            <h2 id="home-index-heading" className={styles.sectionTitle}>
+              All twelve rooms
+            </h2>
+            <div className={styles.index}>
+              {ROOMS.map((room, index) => {
+                const row = (
+                  <>
+                    <span className={styles.mono}>
+                      {String(index + 1).padStart(2, '0')}
+                    </span>
+                    <span className={styles.indexName}>{room.name}</span>
+                    <span
+                      className={`${styles.mono} ${room.live ? styles.indexNoteLive : ''}`}
+                    >
+                      {room.live ? '● ' : ''}
+                      {room.note}
+                    </span>
+                    <span className={styles.indexDesc}>{room.description}</span>
+                  </>
+                );
+                return room.external ? (
+                  <a
+                    key={room.id}
+                    href={room.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={styles.indexRow}
+                    aria-label={`${room.name} — ${room.description}`}
+                  >
+                    {row}
+                  </a>
+                ) : (
+                  <Link
+                    key={room.id}
+                    href={room.href}
+                    className={styles.indexRow}
+                    aria-label={`${room.name} — ${room.description}`}
+                  >
+                    {row}
+                  </Link>
+                );
+              })}
             </div>
           </section>
 
-          <HomeShowcase />
-
-          <div className="grid min-w-0 grid-cols-1 gap-14 lg:grid-cols-[7fr_5fr] lg:gap-14">
-            <HomeFlow items={flowItems} />
-            <HomeArtEngine />
-          </div>
-          <HomeIndex />
+          <section aria-labelledby="home-flow-heading">
+            <h2 id="home-flow-heading" className={styles.sectionTitle}>
+              Flow{' '}
+              <span className={`${styles.mono} ${styles.liveTag}`}>
+                <i className={styles.liveDot} aria-hidden="true" />
+                LIVE
+              </span>
+            </h2>
+            <div>
+              {flowItems.map((item, index) => {
+                const slug = flowValue(item, 'slug');
+                const line = flowLine(item) || 'Untitled note';
+                const row = (
+                  <>
+                    <span className={`${styles.mono} ${styles.flowDate}`}>
+                      {flowDate(item)}
+                    </span>
+                    <span>{line}</span>
+                  </>
+                );
+                return slug ? (
+                  <Link
+                    key={flowValue(item, 'id') || slug || index}
+                    href={`/flow/${encodeURIComponent(slug)}`}
+                    className={styles.flowRow}
+                  >
+                    {row}
+                  </Link>
+                ) : (
+                  <div key={index} className={styles.flowRow}>
+                    {row}
+                  </div>
+                );
+              })}
+              <Link href="/flow" className={styles.flowRow}>
+                <span className={styles.mono}>ALL NOTES</span>
+                <span aria-hidden="true">→</span>
+              </Link>
+            </div>
+          </section>
+          {/* The sitewide footer (© year Anton Merkurov / Made with AI)
+              is rendered once by the root layout. */}
         </div>
       </div>
-      <HomeIntro />
     </>
   );
 }

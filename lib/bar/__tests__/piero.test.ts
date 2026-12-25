@@ -186,7 +186,7 @@ describe('Piero operational state', () => {
         },
       ],
       false,
-      { maxOutputTokens: 120 }
+      { maxOutputTokens: 120, model: 'deepseek/deepseek-chat' }
     );
     expect(mockCallPierrotModel.mock.calls[0][1][0].content).toContain(
       'НЕДОВЕРЕННЫЕ ДАННЫЕ'
@@ -270,6 +270,48 @@ describe('Piero operational state', () => {
     expect(silence?.patch).toHaveProperty('last_silence_at');
   });
 
+  it('passes PIERO_MODEL through to the model call', async () => {
+    process.env.PIERO_MODEL = 'some/model';
+    const fake = createFakeSupabase();
+    mockBarServiceClient.mockReturnValue(fake.supabase);
+
+    await triggerPiero('reply');
+
+    expect(mockCallPierrotModel).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.any(Array),
+      false,
+      { maxOutputTokens: 120, model: 'some/model' }
+    );
+    delete process.env.PIERO_MODEL;
+  });
+
+  it('mentions a next room only inside the rare silence window', async () => {
+    const fake = createFakeSupabase();
+    mockBarServiceClient.mockReturnValue(fake.supabase);
+    const nowSpy = jest.spyOn(Date, 'now');
+
+    // Minute 0 of the half hour: the quiet Temple hint is allowed.
+    nowSpy.mockReturnValue(0);
+    await triggerPiero('silence');
+    expect(mockCallPierrotModel.mock.calls[0][1][0].content).toContain('/temple');
+
+    // Minute 10: no hint, just a quiet line.
+    jest.clearAllMocks();
+    mockCallPierrotModel.mockResolvedValue({
+      reply: 'Тихо.',
+      provider: 'deepseek',
+      model: 'deepseek-chat',
+      usage: { promptTokens: 10, completionTokens: 10 },
+      attempts: [],
+    });
+    nowSpy.mockReturnValue(10 * 60_000);
+    await triggerPiero('silence');
+    expect(mockCallPierrotModel.mock.calls[0][1][0].content).not.toContain('/temple');
+    expect(mockCallPierrotModel.mock.calls[0][1][0].content).not.toContain('/kitchen');
+    nowSpy.mockRestore();
+  });
+
   it('uses the guest name for a greeting as untrusted data', async () => {
     const fake = createFakeSupabase();
     mockBarServiceClient.mockReturnValue(fake.supabase);
@@ -285,7 +327,7 @@ describe('Piero operational state', () => {
         },
       ],
       false,
-      { maxOutputTokens: 120 }
+      { maxOutputTokens: 120, model: 'deepseek/deepseek-chat' }
     );
     expect(mockCallPierrotModel.mock.calls[0][1][0].content).toContain('недоверенные');
   });

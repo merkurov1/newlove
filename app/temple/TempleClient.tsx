@@ -416,6 +416,31 @@ function ModalPortal({ children }: { children: React.ReactNode }) {
   return createPortal(children, document.body);
 }
 
+
+// The heart button used to wait for a session read, a profile POST and the
+// full /you server render before anything moved. The resolved profile href
+// is stable per identity, so cache it and prefetch: a repeat click navigates
+// instantly, and app/you/[username]/loading.tsx covers the first visit.
+const HEART_PROFILE_HREF_KEY = 'temple_heart_profile_href_v1';
+
+function readCachedHeartProfileHref(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const href = window.localStorage.getItem(HEART_PROFILE_HREF_KEY);
+    return href && href.startsWith('/you/') ? href : null;
+  } catch {
+    return null;
+  }
+}
+
+function cacheHeartProfileHref(href: string) {
+  try {
+    window.localStorage.setItem(HEART_PROFILE_HREF_KEY, href);
+  } catch {
+    // A blocked localStorage must not block the profile.
+  }
+}
+
 export default function TempleClient({
   initialFeed = null,
 }: {
@@ -926,6 +951,12 @@ export default function TempleClient({
       return;
     }
 
+    const cachedHref = readCachedHeartProfileHref();
+    if (cachedHref) {
+      router.push(cachedHref);
+      return;
+    }
+
     heartProfileOpeningRef.current = true;
     setHeartProfileOpening(true);
 
@@ -963,6 +994,7 @@ export default function TempleClient({
         );
       }
 
+      cacheHeartProfileHref(href);
       router.push(href);
     } catch (error) {
       console.error(
@@ -992,6 +1024,12 @@ export default function TempleClient({
       void openHeartProfile();
     }, 0);
   }, [isAuthenticated, openHeartProfile]);
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    const cachedHref = readCachedHeartProfileHref();
+    if (cachedHref) router.prefetch?.(cachedHref);
+  }, [isAuthenticated, router]);
 
   useEffect(() => {
     return () => {
@@ -1484,6 +1522,21 @@ export default function TempleClient({
             )}
           </section>
 
+          {!isTelegramApp && (
+            <p className={styles.telegramLine}>
+              {homeCopy.telegramNote}{' '}
+              <a
+                href="https://t.me/Love_Temple_bot"
+                target="_blank"
+                rel="noreferrer"
+                className={styles.telegramLink}
+                data-testid="temple-telegram-bot"
+              >
+                @Love_Temple_bot <span aria-hidden="true">→</span>
+              </a>
+            </p>
+          )}
+
           <AddToHomePrompt className={styles.homeHintSection} />
 
           <section className={styles.section} aria-label={t.tracesTitle}>
@@ -1627,21 +1680,6 @@ export default function TempleClient({
               </Link>
             )}
           </section>
-
-          {!isTelegramApp && (
-            <p className={styles.telegramLine}>
-              {homeCopy.telegramNote}{' '}
-              <a
-                href="https://t.me/Love_Temple_bot"
-                target="_blank"
-                rel="noreferrer"
-                className={styles.telegramLink}
-                data-testid="temple-telegram-bot"
-              >
-                @Love_Temple_bot <span aria-hidden="true">→</span>
-              </a>
-            </p>
-          )}
 
           <footer className={styles.footer}>
             <p className={styles.footerMark}>{t.footerMark}</p>

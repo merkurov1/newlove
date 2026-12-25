@@ -92,6 +92,8 @@ export const PIERROT_VERIFIED_INTERNAL_ROUTES = new Set<string>(
     '/isakeyforall',
     '/temple',
     '/tribute',
+    '/talks',
+    '/kitchen',
   ].map((route) => normalizePathname(route))
 );
 

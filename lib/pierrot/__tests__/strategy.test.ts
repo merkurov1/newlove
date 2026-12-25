@@ -68,6 +68,21 @@ describe('Pierrot page context', () => {
       surface: 'other',
       contextOfferId: null,
     });
+    expect(resolvePierrotPageContext('/')).toMatchObject({
+      surface: 'home',
+      contextOfferId: null,
+      allowProactive: true,
+    });
+    expect(resolvePierrotPageContext('/kitchen')).toMatchObject({
+      surface: 'kitchen',
+      contextOfferId: null,
+      allowProactive: false,
+    });
+    expect(resolvePierrotPageContext('/talks')).toMatchObject({
+      surface: 'talks',
+      contextOfferId: null,
+      allowProactive: false,
+    });
   });
 });
 
