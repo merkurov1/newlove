@@ -199,6 +199,18 @@ export async function POST(request: Request) {
     if (!validLang(body.lang)) {
       return NextResponse.json({ error: 'lang должен быть ru или en.' }, { status: 400 });
     }
+    if (body.lang === 'en') {
+      return NextResponse.json(
+        { error: 'Английская редакция остановлена: живых EN-подписчиков нет.' },
+        { status: 409 }
+      );
+    }
+    if (typeof body.periodStart !== 'string' || typeof body.periodEnd !== 'string' || !body.periodStart || !body.periodEnd) {
+      return NextResponse.json(
+        { error: 'Период выпуска задаётся руками: нужны начало и конец.' },
+        { status: 400 }
+      );
+    }
 
     const lang = body.lang;
     const supabase = await getAdminSupabase();
@@ -429,6 +441,12 @@ export async function PATCH(request: Request) {
       );
     }
 
+    if (action === 'send' && issue.lang === 'en') {
+      return NextResponse.json(
+        { error: 'Английская редакция остановлена: рассылка EN не отправляется.' },
+        { status: 409 }
+      );
+    }
     const now = new Date().toISOString();
 
     if (action === 'publish') {

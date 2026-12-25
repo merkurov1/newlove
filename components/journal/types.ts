@@ -21,6 +21,12 @@ export interface FrontIssue {
   editorialSummary?: string;
   /** Raw type counts from payload.stats.byType. */
   typeCounts?: Record<string, number>;
+  theme?: string;
+  column?: string[];
+  offer?: 'temple' | 'card' | 'kitchen' | 'bar';
+  pierrotLine?: string;
+  selectedIds?: string[];
+  coverId?: string | null;
 }
 
 export interface FlowEntry {

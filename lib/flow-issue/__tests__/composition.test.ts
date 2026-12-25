@@ -259,14 +259,14 @@ describe('editorial composition', () => {
       expect(rendered.htmlWeb).toContain(`data-item-id="${source.id}"`);
     }
 
-    expect(rendered.htmlWeb).toContain('https://cdn.example.com/photo-0.jpg');
+    // Curated Journal: selected frame is shown, the rest is linked in More.
+    expect(rendered.htmlWeb).toMatch(/https:\/\/cdn\.example\.com\/photo-\d+\.jpg/);
     expect(rendered.htmlWeb).toContain('https://www.youtube.com/watch?v=video-id-0');
     expect(rendered.htmlWeb).toContain('https://example.com/archive');
 
     // Photos and videos are not reduced to decoration: they have their own
     // captions/images and remain visible in the full overview.
-    expect(rendered.htmlWeb).toContain('Подпись 0');
-    expect(rendered.htmlWeb).toContain('Видео 0');
+    expect(rendered.htmlWeb).toContain('Ещё во Flow');
   });
 
   it('keeps material that the legacy section limits and the AI score would drop', async () => {

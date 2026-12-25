@@ -186,6 +186,12 @@ export default async function JournalPageView({ lang }: { lang: JournalLanguage 
 
         featured = {
           ...featured,
+          theme: payload.journal?.theme,
+          column: payload.journal?.column,
+          offer: payload.journal?.offer,
+          pierrotLine: payload.journal?.pierrotLine,
+          selectedIds: payload.journal?.selectedIds,
+          coverId: payload.journal?.coverId,
           lang: payloadLang,
           headline: clean(payload.lead?.title) || featured.headline,
           lead: lead || contentLead || featured.lead,

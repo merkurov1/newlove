@@ -25,6 +25,7 @@ export type NewsletterSubscriberRecord = {
   locale?: string | null;
   isActive?: boolean | null;
   confirmedAt?: string | null;
+  quarantinedAt?: string | null;
 };
 
 export type NewsletterAudienceSummary = {
@@ -40,7 +41,8 @@ export function isConfirmedActiveSubscriber(
     row &&
       row.isActive === true &&
       typeof row.confirmedAt === 'string' &&
-      row.confirmedAt.trim().length > 0
+      row.confirmedAt.trim().length > 0 &&
+      !row.quarantinedAt
   );
 }
 

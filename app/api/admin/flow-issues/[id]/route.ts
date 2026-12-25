@@ -234,5 +234,9 @@ export async function PATCH(
     ok: true,
     issue: updated,
     htmlWeb: rendered.htmlWeb,
+    htmlEmail: rendered.htmlEmail,
+    textEmail: rendered.textEmail,
+    subject: payload.journal?.subject || title,
+    preheader: payload.journal?.preheader || '',
   });
 }

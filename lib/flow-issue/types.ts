@@ -229,6 +229,10 @@ export type IssueTemplateSettings = {
   >;
 };
 
+import type { JournalIssueMeta } from './journal';
+
+export type { JournalIssueMeta };
+
 export type IssuePayload = {
   schemaVersion: 2;
   lang: IssueLang;
@@ -281,6 +285,9 @@ export type IssuePayload = {
    * and uses `items` to resolve every entry.
    */
   editorialComposition?: EditorialComposition;
+
+  /** Curated Journal layer: theme, column, 7–9 selection, offer, subject. */
+  journal?: JournalIssueMeta;
 
   lead: (IssueEntry & { annotation?: string }) | null;
   latest: IssueEntry[];

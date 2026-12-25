@@ -8,6 +8,7 @@ import {
   selectJournalHighlights,
 } from '@/lib/journal/selection';
 import { dateLong, items as itemCountLabel, period } from '@/lib/journal/format';
+import { JOURNAL_OFFERS } from '@/lib/flow-issue/journal';
 import type { FrontIssue } from './types';
 
 type Props = {
@@ -172,14 +173,16 @@ function IssueMasthead({
 function Cover({
   issue,
   leadMaterial,
+  coverMaterial,
   uiLang,
 }: {
   issue: FrontIssue;
   leadMaterial: JournalMaterial | null;
+  coverMaterial?: JournalMaterial | null;
   uiLang: JournalLanguage;
 }) {
   const copy = JOURNAL_COPY[uiLang];
-  const headline = normalizeJournalTitle(leadMaterial?.title || issue.headline, {
+  const headline = issue.theme || normalizeJournalTitle(leadMaterial?.title || issue.headline, {
     siteName: leadMaterial?.siteName,
   });
   const titleLang = leadMaterial && leadMaterial.lang !== 'other' ? leadMaterial.lang : issue.lang;
@@ -192,7 +195,7 @@ function Cover({
   ).trim();
   const editorialSummary = issue.editorialSummary || '';
   const leadHref = leadMaterial ? materialHref(leadMaterial.url) : null;
-  const image = leadMaterial?.image;
+  const image = coverMaterial?.image || leadMaterial?.image;
 
   return (
     <div
@@ -243,7 +246,7 @@ function Cover({
           <div className="flex-1 overflow-hidden bg-[#E7E0D5]">
             <img
               src={image}
-              alt={leadMaterial?.imageAlt || headline}
+              alt={coverMaterial?.imageAlt || leadMaterial?.imageAlt || headline}
               loading="eager"
               className="aspect-[4/3] h-full w-full object-cover sm:aspect-[16/10] lg:aspect-auto"
             />
@@ -424,7 +427,23 @@ export default function IssueEdition({ lang, issue, counterpart, materials }: Pr
 
   if (!issue) return <EmptyIssue uiLang={lang} />;
 
-  const { main, supporting } = selectJournalHighlights(materials);
+  const selected = issue.selectedIds?.length
+    ? issue.selectedIds
+        .map((id) => materials.find((m) => m.id === id))
+        .filter((m): m is JournalMaterial => Boolean(m))
+    : [];
+  const highlights = selectJournalHighlights(materials, 8);
+  const main = selected[0] || highlights.main;
+  const supporting = selected.length ? selected.slice(1) : highlights.supporting;
+  const more = selected.length
+    ? materials.filter((m) => !selected.some((s) => s.id === m.id))
+    : [];
+  const coverMaterial =
+    materials.find((m) => m.id === issue.coverId) ||
+    selected.find((m) => m.kind === 'photo' && m.image) ||
+    selected.find((m) => m.image) ||
+    null;
+  const offer = issue.offer ? JOURNAL_OFFERS[issue.offer][lang] : null;
   const count = supporting.length + (main ? 1 : 0);
   const fullIssueHref = issue.slug ? journalIssueHref(issue.lang, issue.slug) : null;
   const fullIssueCount =
@@ -433,7 +452,16 @@ export default function IssueEdition({ lang, issue, counterpart, materials }: Pr
   return (
     <section id="issues" aria-labelledby="current-issue-heading" className="pt-7 sm:pt-8">
       <IssueMasthead issue={issue} counterpart={counterpart} uiLang={lang} />
-      <Cover issue={issue} leadMaterial={main} uiLang={lang} />
+      <Cover issue={issue} leadMaterial={main} coverMaterial={coverMaterial} uiLang={lang} />
+
+      {issue.column?.length ? (
+        <section className="mt-10 max-w-3xl">
+          <p className={`${kicker} ${accent}`}>{lang === 'ru' ? 'Колонка' : 'Column'}</p>
+          {issue.column.map((paragraph) => (
+            <p key={paragraph.slice(0, 40)} className="mt-3 font-serif text-[17px] leading-[1.7] text-[#3C3934]">{paragraph}</p>
+          ))}
+        </section>
+      ) : null}
 
       <section
         id="contents"
@@ -472,6 +500,26 @@ export default function IssueEdition({ lang, issue, counterpart, materials }: Pr
           </ul>
         )}
       </section>
+
+      {more.length > 0 && (
+        <p className="mt-10 border-t border-[#D8D2C4] pt-4 font-serif text-[15px] leading-relaxed text-[#5B5651]">
+          <span className={`${micro} mr-3`}>{lang === 'ru' ? 'Ещё во Flow' : 'More in Flow'}</span>
+          {more.map((m, i) => (
+            <span key={m.id}>{i > 0 ? ' · ' : ''}<MaterialLink material={m} className="underline decoration-[#C9C2B4] underline-offset-4 hover:text-[#7A2233]">{normalizeJournalTitle(m.title, { siteName: m.siteName })}</MaterialLink></span>
+          ))}
+        </p>
+      )}
+      {offer && (
+        <section className="mt-10 border-t-2 border-[#1D1B18] pt-5">
+          <p className={`${kicker} ${accent}`}>{lang === 'ru' ? 'Оффер недели' : 'Offer of the week'}</p>
+          <h3 className="mt-2 font-serif text-[clamp(1.7rem,3vw,2.35rem)] leading-tight">{offer.title}</h3>
+          <p className="mt-2 max-w-xl font-serif text-[15px] leading-relaxed text-[#5B5651]">{offer.body}</p>
+          <p className="mt-4"><MainAction href={offer.href}>{offer.cta} →</MainAction></p>
+        </section>
+      )}
+      {issue.pierrotLine && (
+        <p className="mt-8 font-serif text-[15px] italic text-[#6F6A60]">{issue.pierrotLine}</p>
+      )}
 
       {fullIssueHref && (
         <Link

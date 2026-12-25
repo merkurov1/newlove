@@ -22,6 +22,14 @@ export type EditableIssueData = {
   lang: 'ru' | 'en';
   number: number | null;
   previewHtml: string;
+  previewEmailHtml?: string;
+  previewText?: string;
+  journal?: {
+    theme: string; column: string[]; subject: string; preheader: string;
+    offer: 'temple' | 'card' | 'kitchen' | 'bar'; selectedIds: string[];
+    coverId: string | null; pierrotLine: string;
+  };
+  allMaterials?: EditableIssueEntryData[];
   summary: string;
   pierrotIntro: string[];
   lead: EditableIssueEntryData | null;
@@ -245,6 +253,17 @@ export default function FlowIssueEditor({ issue }: { issue: EditableIssueData })
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [previewHtml, setPreviewHtml] = useState(issue.previewHtml);
+  const [previewEmailHtml, setPreviewEmailHtml] = useState(issue.previewEmailHtml || '');
+  const [previewText, setPreviewText] = useState(issue.previewText || '');
+  const [previewMode, setPreviewMode] = useState<'web' | 'email' | 'text'>('web');
+  const [theme, setTheme] = useState(issue.journal?.theme || issue.summary || '');
+  const [column, setColumn] = useState((issue.journal?.column || issue.pierrotIntro || []).join('\n\n'));
+  const [subject, setSubject] = useState(issue.journal?.subject || '');
+  const [preheader, setPreheader] = useState(issue.journal?.preheader || '');
+  const [offer, setOffer] = useState(issue.journal?.offer || 'temple');
+  const [pierrotLine, setPierrotLine] = useState(issue.journal?.pierrotLine || '');
+  const [selectedIds, setSelectedIds] = useState<string[]>(issue.journal?.selectedIds || []);
+  const [coverId, setCoverId] = useState<string | null>(issue.journal?.coverId || null);
   const [showPreview, setShowPreview] = useState(false);
 
   const counts = useMemo(
@@ -316,7 +335,17 @@ export default function FlowIssueEditor({ issue }: { issue: EditableIssueData })
         body: JSON.stringify({
           title,
           sections: {
-            summary,
+            summary: theme,
+            journal: {
+              theme,
+              column: column.split(/\n{2,}/).map((x) => x.trim()).filter(Boolean),
+              subject,
+              preheader,
+              offer,
+              selectedIds,
+              coverId,
+              pierrotLine,
+            },
             pierrotIntro: pierrotIntro
               .split(/\n{2,}/)
               .map((paragraph) => paragraph.trim())
@@ -336,10 +365,10 @@ export default function FlowIssueEditor({ issue }: { issue: EditableIssueData })
         throw new Error(data.error || 'Не удалось сохранить выпуск.');
       }
 
-      if (typeof data.htmlWeb === 'string') {
-        setPreviewHtml(data.htmlWeb);
-        setShowPreview(true);
-      }
+      if (typeof data.htmlWeb === 'string') setPreviewHtml(data.htmlWeb);
+      if (typeof data.htmlEmail === 'string') setPreviewEmailHtml(data.htmlEmail);
+      if (typeof data.textEmail === 'string') setPreviewText(data.textEmail);
+      setShowPreview(true);
 
       setMessage('Сохранено. Веб-версия, email и текст пересобраны.');
     } catch (err) {
@@ -458,13 +487,19 @@ export default function FlowIssueEditor({ issue }: { issue: EditableIssueData })
 
       {showPreview && (
         <div className="mt-6 border border-[#1C1A1B]/15 bg-white">
-          {previewHtml ? (
-            <iframe
-              title="Предпросмотр выпуска"
-              srcDoc={previewHtml}
-              sandbox=""
-              className="h-[720px] w-full border-0 bg-white"
-            />
+          <div className="flex gap-2 border-b border-[#EAE6E1] p-3">
+            {([['web', 'Выпуск'], ['email', 'Письмо'], ['text', 'Текст']] as const).map(([mode, label]) => (
+              <button key={mode} type="button" onClick={() => setPreviewMode(mode)}
+                className={`px-3 py-2 font-mono text-xs uppercase tracking-wider ${previewMode === mode ? 'bg-[#990F3D] text-white' : 'text-[#89827B]'}`}>
+                {label}
+              </button>
+            ))}
+            <span className="ml-auto self-center text-xs text-[#89827B]">{subject} · {preheader}</span>
+          </div>
+          {previewMode === 'text' ? (
+            <pre className="max-h-[720px] overflow-auto whitespace-pre-wrap p-5 font-mono text-xs leading-6">{previewText || 'Текст появится после сохранения.'}</pre>
+          ) : (previewMode === 'email' ? previewEmailHtml : previewHtml) ? (
+            <iframe title="Предпросмотр" srcDoc={previewMode === 'email' ? previewEmailHtml : previewHtml} sandbox="" className="h-[720px] w-full border-0 bg-white" />
           ) : (
             <p className="p-5 text-sm text-[#89827B]">Предпросмотр появится после сохранения.</p>
           )}
@@ -492,7 +527,7 @@ export default function FlowIssueEditor({ issue }: { issue: EditableIssueData })
         </label>
 
         <label className="mt-4 block">
-          <FieldLabel>Колонка Пьеро (2–3 абзаца, пустая строка между)</FieldLabel>
+          <FieldLabel>Колонка Пьеро (legacy, синхронизируется с колонкой ниже)</FieldLabel>
           <textarea
             value={pierrotIntro}
             onChange={(event) => setPierrotIntro(event.target.value)}
@@ -500,6 +535,65 @@ export default function FlowIssueEditor({ issue }: { issue: EditableIssueData })
             className="w-full resize-y border border-[#D9D3CD] bg-white px-4 py-3 text-sm leading-6 outline-none focus:border-[#990F3D]"
           />
         </label>
+      </section>
+
+
+      <section className="mt-8 border border-[#1C1A1B]/15 bg-white p-5 sm:p-7">
+        <h2 className="font-serif text-2xl">Journal: тема, письмо, оффер</h2>
+        <div className="mt-5 grid gap-4 sm:grid-cols-2">
+          <label className="block sm:col-span-2"><FieldLabel>Тема одной фразой</FieldLabel>
+            <input value={theme} onChange={(e) => setTheme(e.target.value)} className="w-full border border-[#D9D3CD] px-3 py-2 text-sm outline-none focus:border-[#990F3D]" /></label>
+          <label className="block"><FieldLabel>Subject письма</FieldLabel>
+            <input value={subject} onChange={(e) => setSubject(e.target.value)} className="w-full border border-[#D9D3CD] px-3 py-2 text-sm outline-none focus:border-[#990F3D]" /></label>
+          <label className="block"><FieldLabel>Preheader</FieldLabel>
+            <input value={preheader} onChange={(e) => setPreheader(e.target.value)} className="w-full border border-[#D9D3CD] px-3 py-2 text-sm outline-none focus:border-[#990F3D]" /></label>
+          <label className="block"><FieldLabel>Оффер недели</FieldLabel>
+            <select value={offer} onChange={(e) => setOffer(e.target.value as typeof offer)} className="w-full border border-[#D9D3CD] bg-white px-3 py-2 text-sm outline-none focus:border-[#990F3D]">
+              <option value="temple">Temple</option><option value="card">Открытка £29</option>
+              <option value="kitchen">Kitchen</option><option value="bar">Pierrot’s Bar</option>
+            </select></label>
+          <label className="block"><FieldLabel>Пьеро одной строкой</FieldLabel>
+            <input value={pierrotLine} onChange={(e) => setPierrotLine(e.target.value)} className="w-full border border-[#D9D3CD] px-3 py-2 text-sm outline-none focus:border-[#990F3D]" /></label>
+          <label className="block sm:col-span-2"><FieldLabel>Колонка (120–180 слов, пустая строка между абзацами)</FieldLabel>
+            <textarea value={column} onChange={(e) => setColumn(e.target.value)} rows={7} className="w-full resize-y border border-[#D9D3CD] px-3 py-2 text-sm leading-6 outline-none focus:border-[#990F3D]" />
+            <span className="mt-1 block text-xs text-[#89827B]">{column.trim() ? column.trim().split(/\s+/).length : 0} слов</span></label>
+        </div>
+      </section>
+
+      <section className="mt-8 border border-[#1C1A1B]/15 bg-white p-5 sm:p-7">
+        <div className="flex flex-wrap items-baseline justify-between gap-3 border-b border-[#EAE6E1] pb-3">
+          <h2 className="font-serif text-2xl">Отбор в выпуск</h2>
+          <span className={`font-mono text-xs ${selectedIds.length >= 7 && selectedIds.length <= 9 ? 'text-[#356B4D]' : 'text-red-700'}`}>
+            {selectedIds.length} из 7–9
+          </span>
+        </div>
+        <p className="mt-3 text-sm text-[#89827B]">Чекбокс — в выпуск, стрелки — порядок, радио — обложка. Остальное уйдёт строкой «Ещё во Flow».</p>
+        <ul className="mt-4 divide-y divide-[#EAE6E1]">
+          {(issue.allMaterials || []).map((entry) => {
+            const index = selectedIds.indexOf(entry.id);
+            const checked = index >= 0;
+            return (
+              <li key={entry.id} className="flex items-center gap-3 py-3">
+                <input type="checkbox" checked={checked} aria-label={`В выпуск: ${entry.title}`}
+                  onChange={() => setSelectedIds((cur) => checked ? cur.filter((id) => id !== entry.id) : cur.length >= 9 ? cur : [...cur, entry.id])} />
+                <span className="w-6 font-mono text-xs text-[#990F3D]">{checked ? index + 1 : '—'}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm">{entry.title || entry.body.slice(0, 90) || entry.id}</span>
+                  <span className="font-mono text-[10px] uppercase tracking-wider text-[#89827B]">{entry.type} · {formatDate(entry.publishedAt)}</span>
+                </span>
+                <label className="flex items-center gap-1 text-xs text-[#89827B]">
+                  <input type="radio" name="journal-cover" checked={coverId === entry.id} onChange={() => setCoverId(entry.id)} /> обложка
+                </label>
+                <button type="button" disabled={!checked || index === 0} aria-label="Выше"
+                  onClick={() => setSelectedIds((cur) => { const next=[...cur]; [next[index-1],next[index]]=[next[index],next[index-1]]; return next; })}
+                  className="disabled:opacity-25">↑</button>
+                <button type="button" disabled={!checked || index === selectedIds.length - 1} aria-label="Ниже"
+                  onClick={() => setSelectedIds((cur) => { const next=[...cur]; [next[index+1],next[index]]=[next[index],next[index+1]]; return next; })}
+                  className="disabled:opacity-25">↓</button>
+              </li>
+            );
+          })}
+        </ul>
       </section>
 
       <section className="mt-10 border border-[#1C1A1B]/15 bg-white p-5 sm:p-7">
@@ -607,7 +701,7 @@ export default function FlowIssueEditor({ issue }: { issue: EditableIssueData })
           <button
             type="button"
             onClick={() => void save()}
-            disabled={saving || !title.trim()}
+            disabled={saving || !title.trim() || ((issue.allMaterials?.length || 0) >= 7 && (selectedIds.length < 7 || selectedIds.length > 9))}
             className="inline-flex min-h-11 items-center bg-[#990F3D] px-6 py-3 text-sm font-medium text-white transition hover:bg-[#7E0C33] disabled:cursor-not-allowed disabled:opacity-50"
           >
             {saving ? 'Сохраняю…' : 'Сохранить выпуск'}

@@ -83,7 +83,7 @@ export async function sendSubscriptionConfirmation({
     const resend = new Resend(apiKey);
     const response = await resend.emails.send({
       from: `${process.env.NOREPLY_DISPLAY || 'Anton Merkurov'} <${
-        process.env.NOREPLY_EMAIL || 'noreply@merkurov.love'
+        process.env.NEWSLETTER_FROM_EMAIL || 'anton@merkurov.love'
       }>`,
       to: email,
       subject,

@@ -2,6 +2,15 @@ import { DEFAULT_ISSUE_TEMPLATE } from './template';
 import { buildIssueHeader } from './header';
 import { issueEntries } from './title';
 import { readEditorialComposition } from './composition';
+import {
+  curatedJournalEntries,
+  journalCampaign,
+  journalSectionOf,
+  JOURNAL_OFFERS,
+  readJournalMeta,
+  withJournalUtm,
+  type JournalIssueMeta,
+} from './journal';
 import { containsIssueMarkdown, renderIssueMarkdown } from './markdown';
 import type {
   EditorialComposition,
@@ -80,7 +89,11 @@ const L = {
     flowActiveDays: 'Дней работы потока',
     summary: 'О чем выпуск',
     median: 'медиана от создания до публикации',
-    authorColumn: 'Колонка Пьеро',
+    authorColumn: 'Колонка',
+    column: 'Колонка',
+    journalMain: 'Главное',
+    more: 'Ещё во Flow',
+    offer: 'Оффер недели',
     issueFeed: 'Материалы выпуска',
     readMore: 'Открыть материал',
     lead: 'Главное. Заметка автора',
@@ -155,7 +168,11 @@ const L = {
     flowActiveDays: 'Flow active days',
     summary: 'Summary',
     median: 'median time from creation to publication',
-    authorColumn: "Pierrot's column",
+    authorColumn: 'Column',
+    column: 'Column',
+    journalMain: 'Main',
+    more: 'More in Flow',
+    offer: 'Offer of the week',
     issueFeed: 'Issue materials',
     readMore: 'Open item',
     lead: 'Lead. A note by the author',
@@ -940,6 +957,119 @@ function renderEditorialComposition(
   return { html: sections.join(''), nav };
 }
 
+
+function entryImage(entry: IssueEntry): string | null {
+  return safeUrl(
+    entry.image ||
+      entry.metadata?.public_url ||
+      entry.metadata?.publicUrl ||
+      entry.metadata?.image ||
+      entry.metadata?.og_image ||
+      entry.metadata?.youtube?.thumbnail_url
+  );
+}
+
+function journalGroups(payload: IssuePayload, meta: JournalIssueMeta) {
+  const { selected, more, cover } = curatedJournalEntries(payload, meta);
+  const mainId = selected[0]?.id || '';
+  const groups = { main: [] as IssueEntry[], read: [] as IssueEntry[], watch: [] as IssueEntry[], frame: [] as IssueEntry[] };
+  for (const entry of selected) groups[journalSectionOf(entry, mainId)].push(entry);
+  return { selected, more, cover, groups };
+}
+
+function journalEntryWeb(entry: IssueEntry, lang: IssueLang): string {
+  const t = L[lang];
+  const href = entryHref(entry);
+  const image = entryImage(entry);
+  const body = String(entry.description || entry.body || '').replace(/\s+/g, ' ').trim().slice(0, 520);
+  return `<article class="item" data-item-id="${esc(entry.id)}">
+  <div class="item-meta"><span>${esc(t.types[entry.type] || entry.type)}</span>${entry.publishedAt ? `<time>${esc(dateLong(entry.publishedAt, lang))}</time>` : ''}</div>
+  <h3><a href="${esc(href)}">${esc(entryTitle(entry))}</a></h3>
+  ${image ? `<figure class="item-image"><img src="${esc(image)}" alt="${esc(entry.caption || entry.alt || entryTitle(entry))}" loading="lazy"></figure>` : ''}
+  ${body ? `<p class="item-dek">${esc(body)}</p>` : ''}
+  <a class="item-open" href="${esc(href)}">${esc(t.readMore)}</a>
+</article>`;
+}
+
+function journalWeb(payload: IssuePayload, meta: JournalIssueMeta, o: Opts): string {
+  const lang = payload.lang;
+  const t = L[lang];
+  const { more, cover, groups } = journalGroups(payload, meta);
+  const coverImage = cover ? entryImage(cover) : null;
+  const offer = JOURNAL_OFFERS[meta.offer][lang];
+  const section = (label: string, entries: IssueEntry[]) =>
+    entries.length
+      ? `<section class="c12 composition-part"><p class="k">${esc(label)}</p><div class="issue-feed">${entries.map((e) => journalEntryWeb(e, lang)).join('')}</div></section>`
+      : '';
+  return `
+<section class="c12" data-journal-cover>
+  <p class="k">${esc(t.issue)}${o.number != null ? ` №${o.number}` : ''}</p>
+  <h2 style="font:400 clamp(34px,5vw,64px)/1.02 var(--serif);margin:8px 0 14px">${esc(meta.theme)}</h2>
+  ${coverImage ? `<figure class="item-image"><img src="${esc(coverImage)}" alt="${esc(cover?.caption || cover?.alt || meta.theme)}" loading="eager"></figure>` : ''}
+</section>
+${meta.column.length ? `<section class="c12 intro"><p class="k">${esc(t.column)}</p>${paragraphs(meta.column.join('\n\n'), 'var(--serif)', 18)}</section>` : ''}
+${section(t.journalMain, groups.main)}
+${section(t.read, groups.read)}
+${section(t.watch, groups.watch)}
+${section(t.frame, groups.frame)}
+${more.length ? `<section class="c12"><p class="k">${esc(t.more)}</p><p>${more.map((e) => `<a data-item-id="${esc(e.id)}" href="${esc(entryHref(e))}">${esc(entryTitle(e))}</a>`).join(' · ')}</p></section>` : ''}
+<section class="c12 sub"><p class="k">${esc(t.offer)}</p><h2>${esc(offer.title)}</h2><p class="dek">${esc(offer.body)}</p><a class="mail" href="${esc(offer.href)}">${esc(offer.cta)} →</a></section>
+<p class="c12" style="font-family:var(--serif);font-style:italic">${esc(meta.pierrotLine)}</p>`;
+}
+
+function journalMailEntry(entry: IssueEntry, lang: IssueLang, campaign: string): string {
+  const href = withJournalUtm(entryHref(entry), campaign);
+  const image = entryImage(entry);
+  const body = String(entry.description || entry.body || '').replace(/\s+/g, ' ').trim().slice(0, 420);
+  return `<div style="margin:0 0 26px;">${image ? `<a href="${esc(href)}"><img src="${esc(image)}" alt="" width="560" style="display:block;width:100%;max-width:560px;height:auto;border:0;margin:0 0 10px;"></a>` : ''}<h3 style="margin:0 0 6px;font-family:${SERIF_MAIL};font-size:22px;line-height:1.25;font-weight:normal;"><a href="${esc(href)}" style="color:${INK};text-decoration:none;">${esc(entryTitle(entry))}</a></h3>${body ? `<p style="margin:0;font-family:${SERIF_MAIL};font-size:15px;line-height:1.6;color:${INK};">${esc(body)}</p>` : ''}</div>`;
+}
+
+function journalEmail(payload: IssuePayload, meta: JournalIssueMeta, o: Opts): string {
+  const lang = payload.lang;
+  const t = L[lang];
+  const slug = o.canonical.split('/').filter(Boolean).pop() || '';
+  const campaign = journalCampaign(o.number, slug);
+  const { more, cover, groups } = journalGroups(payload, meta);
+  const coverImage = cover ? entryImage(cover) : null;
+  const offer = JOURNAL_OFFERS[meta.offer][lang];
+  const section = (label: string, entries: IssueEntry[]) =>
+    entries.length ? mailH(label) + entries.map((e) => journalMailEntry(e, lang, campaign)).join('') : '';
+  return `
+<p style="margin:18px 0 6px;font-family:${MONO_MAIL};font-size:12px;letter-spacing:2px;text-transform:uppercase;color:${ACCENT};">${esc(t.issue)}${o.number != null ? ` №${o.number}` : ''}</p>
+<h2 style="margin:0 0 16px;font-family:${SERIF_MAIL};font-size:36px;line-height:1.08;font-weight:normal;color:${INK};">${esc(meta.theme)}</h2>
+${coverImage ? `<img src="${esc(coverImage)}" alt="${esc(meta.theme)}" width="560" style="display:block;width:100%;max-width:560px;height:auto;border:0;margin:0 0 18px;">` : ''}
+${meta.column.length ? mailH(t.column) + paragraphs(meta.column.join('\n\n'), SERIF_MAIL, 16) : ''}
+${section(t.journalMain, groups.main)}
+${section(t.read, groups.read)}
+${section(t.watch, groups.watch)}
+${section(t.frame, groups.frame)}
+${more.length ? mailH(t.more) + `<p style="font-family:${SERIF_MAIL};font-size:15px;line-height:1.7;">${more.map((e) => `<a href="${esc(withJournalUtm(entryHref(e), campaign))}" style="color:${INK};">${esc(entryTitle(e))}</a>`).join(' · ')}</p>` : ''}
+<div style="margin-top:38px;padding-top:18px;border-top:2px solid ${INK};"><p style="margin:0 0 8px;font-family:${MONO_MAIL};font-size:12px;letter-spacing:2px;text-transform:uppercase;color:${SOFT};">${esc(t.offer)}</p><h2 style="margin:0 0 10px;font-family:${SERIF_MAIL};font-size:28px;line-height:1.15;font-weight:normal;color:${INK};">${esc(offer.title)}</h2><p style="margin:0 0 16px;font-family:${SERIF_MAIL};font-size:16px;line-height:1.55;color:${SOFT};">${esc(offer.body)}</p><a href="${esc(withJournalUtm(offer.href, campaign))}" style="color:${ACCENT};font-family:${SERIF_MAIL};font-size:18px;font-style:italic;">${esc(offer.cta)} →</a></div>
+<p style="margin:28px 0 0;font-family:${SERIF_MAIL};font-size:15px;font-style:italic;color:${SOFT};">${esc(meta.pierrotLine)}</p>`;
+}
+
+function journalText(payload: IssuePayload, meta: JournalIssueMeta, o: Opts): string[] {
+  const lang = payload.lang;
+  const t = L[lang];
+  const slug = o.canonical.split('/').filter(Boolean).pop() || '';
+  const campaign = journalCampaign(o.number, slug);
+  const { more, groups } = journalGroups(payload, meta);
+  const offer = JOURNAL_OFFERS[meta.offer][lang];
+  const out: string[] = [`${t.issue}${o.number != null ? ` №${o.number}` : ''}`, meta.theme, ''];
+  if (meta.column.length) out.push(t.column, ...meta.column, '');
+  const section = (label: string, entries: IssueEntry[]) => {
+    if (!entries.length) return;
+    out.push(label, ...entries.flatMap((e) => [entryTitle(e), withJournalUtm(entryHref(e), campaign), '']));
+  };
+  section(t.journalMain, groups.main);
+  section(t.read, groups.read);
+  section(t.watch, groups.watch);
+  section(t.frame, groups.frame);
+  if (more.length) out.push(t.more, ...more.map((e) => `${entryTitle(e)} — ${withJournalUtm(entryHref(e), campaign)}`), '');
+  out.push(t.offer, offer.title, offer.body, `${offer.cta}: ${withJournalUtm(offer.href, campaign)}`, '', meta.pierrotLine, '');
+  return out;
+}
+
 function renderWeb(payload: IssuePayload, ext: Stats, o: Opts): string {
   const lang = payload.lang;
   const t = L[lang];
@@ -953,7 +1083,8 @@ function renderWeb(payload: IssuePayload, ext: Stats, o: Opts): string {
   const order = materialOrder(payload);
   const enabled = payload.template?.sections?.enabled || {};
   const composition = readEditorialComposition(payload);
-  const compositionView = composition
+  const journalMeta = readJournalMeta(payload);
+  const compositionView = !journalMeta && composition
     ? renderEditorialComposition(payload, composition, lang)
     : null;
 
@@ -1019,9 +1150,11 @@ function renderWeb(payload: IssuePayload, ext: Stats, o: Opts): string {
 
   // A versioned composition replaces the mechanical section feed on the web.
   // Legacy payloads keep the exact same path as before.
-  const materialsHtml = compositionView
-    ? compositionView.html
-    : order.map((key) => blocks[key]).join('');
+  const materialsHtml = journalMeta
+    ? journalWeb(payload, journalMeta, o)
+    : compositionView
+      ? compositionView.html
+      : order.map((key) => blocks[key]).join('');
 
   const metricsHtml =
     enabled.metrics !== false
@@ -1058,10 +1191,10 @@ function renderWeb(payload: IssuePayload, ext: Stats, o: Opts): string {
     ...(compositionView
       ? compositionView.nav
       : order.map((key) => ({ href: key, label: labels[key] }))),
-    ...(enabled.sources !== false && payload.sourceIndex.length
+    ...(!journalMeta && enabled.sources !== false && payload.sourceIndex.length
       ? [{ href: 'sources', label: labels.sources }]
       : []),
-    ...(enabled.subscribe !== false ? [{ href: 'join', label: labels.subscribe }] : []),
+    ...(!journalMeta && enabled.subscribe !== false ? [{ href: 'join', label: labels.subscribe }] : []),
   ];
 
   return `<!doctype html>
@@ -1085,10 +1218,10 @@ function renderWeb(payload: IssuePayload, ext: Stats, o: Opts): string {
 </header>
 <nav class="nav">${nav.map((item) => `<a href="#${item.href}">${esc(item.label)}</a>`).join('')}</nav>
 <div class="g">
-${metricsHtml}
-${introHtml}
+${journalMeta ? '' : metricsHtml}
+${journalMeta ? '' : introHtml}
 ${materialsHtml}
-${srcHtml}${joinHtml}
+${journalMeta ? '' : srcHtml + joinHtml}
 </div>
 <footer><a href="${esc(o.canonical)}">${esc(t.openPage)}</a></footer>
 </div>
@@ -1227,10 +1360,11 @@ function renderEmail(payload: IssuePayload, ext: Stats, o: Opts): string {
     photos: frameHtml,
   };
 
-  const materialsHtml = order.map((key) => blocks[key]).join('');
+  const journalMeta = readJournalMeta(payload);
+  const materialsHtml = journalMeta ? journalEmail(payload, journalMeta, o) : order.map((key) => blocks[key]).join('');
 
   const srcHtml =
-    enabled.sources !== false && payload.sourceIndex.length
+    !journalMeta && enabled.sources !== false && payload.sourceIndex.length
       ? mailH(labels.sources) +
         `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${payload.sourceIndex
           .map((source) => {
@@ -1242,14 +1376,14 @@ function renderEmail(payload: IssuePayload, ext: Stats, o: Opts): string {
       : '';
 
   const joinHtml =
-    enabled.subscribe !== false
+    !journalMeta && enabled.subscribe !== false
       ? `<div style="margin-top:38px;padding-top:18px;border-top:2px solid ${INK};"><h2 style="margin:0 0 10px;font-family:${SERIF_MAIL};font-size:28px;line-height:1.15;color:${INK};">${esc(t.joinTitle)}</h2><p style="margin:0 0 16px;font-family:${SERIF_MAIL};font-size:16px;line-height:1.55;color:${SOFT};">${esc(labels.subscribeCopy)}</p><a href="${SITE}/flow/join" style="display:inline-block;color:${CLARET};border-bottom:1px solid ${CLARET};padding-bottom:2px;font-family:${SERIF_MAIL};font-size:18px;font-style:italic;text-decoration:none;">${esc(t.joinCta)} ↗</a></div>`
       : '';
 
   return `<!doctype html>
 <html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"></head>
 <body style="margin:0;padding:0;background:${PAPER};">
-<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;">${esc(summary)}</div>
+<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;">${esc(journalMeta?.preheader || summary)}</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${PAPER}" style="background:${PAPER};"><tr><td align="center" style="padding:0 8px;">
 <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;"><tr><td style="padding:22px 18px 36px;">
 <p style="margin:0 0 4px;font-family:${SANS_MAIL};font-size:11px;letter-spacing:1.4px;text-transform:uppercase;color:${SOFT};">${esc(header.period)}</p>
@@ -1258,10 +1392,10 @@ function renderEmail(payload: IssuePayload, ext: Stats, o: Opts): string {
 <p style="margin:0 0 8px;font-family:${SANS_MAIL};font-size:11px;letter-spacing:1.4px;text-transform:uppercase;color:${SOFT};">${esc(header.address)}</p>
 <div style="border-top:1px solid ${INK};border-bottom:1px solid ${INK};padding:16px 0 14px;text-align:center;"><span style="font-family:${MONO_MAIL};font-size:11px;letter-spacing:3px;text-transform:uppercase;color:${CLARET};">${esc(header.brand)}</span><div style="margin-top:8px;font-family:${SERIF_MAIL};font-size:30px;font-weight:normal;letter-spacing:-.5px;line-height:1.2;color:${INK};">${esc(mailTitle)}</div></div>
 <p style="margin:20px 0 8px;font-family:${MONO_MAIL};font-size:12px;letter-spacing:2px;text-transform:uppercase;color:${SOFT};">${esc(labels.metrics)}</p>
-${metricsHtml}
-${introHtml}
+${journalMeta ? '' : metricsHtml}
+${journalMeta ? '' : introHtml}
 ${materialsHtml}
-${srcHtml}${joinHtml}
+${journalMeta ? '' : srcHtml + joinHtml}
 <p style="margin:30px 0 0;padding-top:14px;border-top:1px solid ${LINE};font-family:${SANS_MAIL};font-size:12px;color:${SOFT};"><a href="${esc(o.canonical)}" style="color:${SOFT};">${esc(t.openWeb)}</a></p>
 </td></tr></table></td></tr></table></body></html>`;
 }
@@ -1281,6 +1415,10 @@ function renderText(payload: IssuePayload, ext: Stats, o: Opts): string {
   const published = publishedCount(payload, ext);
   const order = materialOrder(payload);
   const enabled = payload.template?.sections?.enabled || {};
+  const journalMeta = readJournalMeta(payload);
+  if (journalMeta) {
+    return [header.brand, '', ...journalText(payload, journalMeta, o), o.canonical].join('\n');
+  }
   const out: string[] = [
     header.period,
     header.issueNumber,

@@ -22,6 +22,9 @@ type Letter = {
   html?: string;
   text?: string;
   kind?: string;
+  subject?: string;
+  preheader?: string;
+  campaign?: string;
 };
 
 export async function sendNewsletterToSubscriber(
@@ -102,6 +105,12 @@ export async function sendNewsletterToSubscriber(
         emailHtml += unsubscribeBlock;
       }
 
+      if (letter.preheader && !emailHtml.includes(letter.preheader)) {
+        const pre = `<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;">${letter.preheader.replace(/&/g,'&amp;').replace(/</g,'&lt;')}</div>`;
+        emailHtml = /<body[^>]*>/i.test(emailHtml)
+          ? emailHtml.replace(/<body[^>]*>/i, (m) => m + pre)
+          : pre + emailHtml;
+      }
       if (!emailText) {
         emailText = `${letter.title}\n\n${siteUrl}/letters`;
       }
@@ -161,20 +170,30 @@ export async function sendNewsletterToSubscriber(
   }
 
   const fromEmail =
-    process.env.NOREPLY_EMAIL || 'noreply@merkurov.love';
+    process.env.NEWSLETTER_FROM_EMAIL || 'anton@merkurov.love';
   const fromDisplay =
-    process.env.NOREPLY_DISPLAY || 'Anton Merkurov';
+    process.env.NEWSLETTER_FROM_DISPLAY || process.env.NOREPLY_DISPLAY || 'Anton Merkurov';
+  const replyTo = process.env.NEWSLETTER_REPLY_TO || fromEmail;
   const from = `${fromDisplay} <${fromEmail}>`;
 
   try {
     const resend = new Resend(apiKey);
 
+    const tag = (value: string) => value.replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 60);
     const response = await resend.emails.send({
       from,
+      reply_to: replyTo,
       to: subscriber.email,
-      subject: letter.title,
+      subject: letter.subject || letter.title,
       html: emailHtml,
       ...(emailText ? { text: emailText } : {}),
+      headers: {
+        'List-Unsubscribe': `<${unsubscribeUrl}>`,
+      },
+      tags: [
+        { name: 'campaign', value: tag(letter.campaign || 'newsletter') },
+        ...(letter.id ? [{ name: 'letter_id', value: tag(String(letter.id)) }] : []),
+      ],
     });
 
     const result = response as any;

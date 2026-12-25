@@ -10,6 +10,7 @@ import {
 } from './composition';
 import { buildCandidate, candidateFromItem, isHeuristicAnalysis, selectIssueContent } from './editorial';
 import { buildSourceIndex, getLinkPresentation } from './metadata';
+import { defaultJournalMeta } from './journal';
 import { extractTextFragments, hasTextContent } from '@/lib/flow/text';
 import { DEFAULT_ISSUE_TEMPLATE, normalizeIssueTemplate } from './template';
 import type {
@@ -890,7 +891,7 @@ export async function buildIssuePayload(
   // never claim completeness while an ID is missing or duplicated.
   composition = reconcileEditorialComposition(composition, records, entryById);
 
-  return {
+  const payload: IssuePayload = {
     schemaVersion: 2,
     lang,
     period,
@@ -917,4 +918,6 @@ export async function buildIssuePayload(
       },
     },
   };
+  payload.journal = defaultJournalMeta(payload);
+  return payload;
 }

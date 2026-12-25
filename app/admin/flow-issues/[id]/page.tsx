@@ -7,6 +7,7 @@ import FlowIssueEditor, {
 } from '@/components/admin/FlowIssueEditor';
 import type { IssuePayload } from '@/lib/flow-issue/types';
 import { compositionCoverage } from '@/lib/flow-issue/composition';
+import { defaultJournalMeta } from '@/lib/flow-issue/journal';
 
 export const dynamic = 'force-dynamic';
 
@@ -62,7 +63,7 @@ export default async function FlowIssueEditorPage({ params }: PageProps) {
 
   const { data, error } = await supabase
     .from('letters')
-    .select('id,title,slug,kind,status,published,number,lang,payload,html_web')
+    .select('id,title,slug,kind,status,published,number,lang,payload,html_web,html_email,text_email')
     .eq('id', id)
     .eq('kind', 'issue')
     .maybeSingle();
@@ -106,6 +107,17 @@ export default async function FlowIssueEditorPage({ params }: PageProps) {
     lang: data.lang === 'ru' ? 'ru' : 'en',
     number: typeof data.number === 'number' ? data.number : null,
     previewHtml: typeof data.html_web === 'string' ? data.html_web : '',
+    previewEmailHtml: typeof data.html_email === 'string' ? data.html_email : '',
+    previewText: typeof data.text_email === 'string' ? data.text_email : '',
+    journal: payload.journal || defaultJournalMeta(payload),
+    allMaterials: (() => {
+      const seen = new Map<string, EditableIssueEntryData>();
+      for (const entry of [...(payload.items || []), ...(payload.lead ? [payload.lead] : []), ...payload.latest, ...payload.links, ...payload.videos, ...payload.photos]) {
+        const editable = editableEntry(entry);
+        if (editable && !seen.has(editable.id)) seen.set(editable.id, editable);
+      }
+      return [...seen.values()];
+    })(),
     summary: typeof payload.summary === 'string' ? payload.summary : '',
     pierrotIntro: Array.isArray(payload.pierrotIntro)
       ? payload.pierrotIntro.filter(

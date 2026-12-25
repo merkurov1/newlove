@@ -1,5 +1,6 @@
 import { buildSourceIndex } from './metadata';
 import type { IssueEntry, IssuePayload } from './types';
+import { defaultJournalMeta, isJournalOfferKey, type JournalIssueMeta } from './journal';
 
 export type EditableIssueEntry = {
   id: string;
@@ -21,6 +22,7 @@ export type EditableIssueSections = {
   summary?: string;
   /** Pierrot's author column, two or three paragraphs. */
   pierrotIntro?: string[];
+  journal?: Partial<JournalIssueMeta>;
 };
 
 const LIMITS = {
@@ -184,6 +186,73 @@ export function applyIssueEdits(
     pierrotIntro = paragraphs;
   }
 
+  let journal = payload.journal;
+  if (sections.journal !== undefined) {
+    if (!sections.journal || typeof sections.journal !== 'object' || Array.isArray(sections.journal)) {
+      throw new Error('journal must be an object.');
+    }
+    const base = journal || defaultJournalMeta(payload);
+    const input = sections.journal;
+    const knownIds = new Set(
+      [
+        ...(payload.items || []),
+        ...(payload.lead ? [payload.lead] : []),
+        ...payload.latest,
+        ...payload.links,
+        ...payload.videos,
+        ...payload.photos,
+      ].map((entry) => entry.id)
+    );
+    let selectedIds = base.selectedIds;
+    if (input.selectedIds !== undefined) {
+      if (!Array.isArray(input.selectedIds)) throw new Error('journal.selectedIds must be an array.');
+      selectedIds = [...new Set(input.selectedIds.map(String))];
+      if (selectedIds.length < 1 || selectedIds.length > 9) {
+        throw new Error('journal.selectedIds must contain 1–9 materials.');
+      }
+      for (const id of selectedIds) {
+        if (!knownIds.has(id)) throw new Error(`journal material ${id} is not part of this issue.`);
+      }
+    }
+    const text = (value: unknown, fallback: string, max: number, field: string) => {
+      if (value === undefined) return fallback;
+      if (typeof value !== 'string') throw new Error(`journal.${field} must be a string.`);
+      return value.trim().slice(0, max) || fallback;
+    };
+    let column = base.column;
+    if (input.column !== undefined) {
+      if (!Array.isArray(input.column)) throw new Error('journal.column must be an array.');
+      column = input.column
+        .map((paragraph) => {
+          if (typeof paragraph !== 'string') throw new Error('journal.column paragraphs must be strings.');
+          return paragraph.trim().slice(0, 2000);
+        })
+        .filter(Boolean)
+        .slice(0, 4);
+    }
+    if (input.offer !== undefined && !isJournalOfferKey(input.offer)) {
+      throw new Error('journal.offer is not a known offer.');
+    }
+    journal = {
+      version: 1,
+      theme: text(input.theme, base.theme, 160, 'theme'),
+      column,
+      subject: text(input.subject, base.subject, 160, 'subject'),
+      preheader: text(input.preheader, base.preheader, 180, 'preheader'),
+      offer: input.offer || base.offer,
+      selectedIds,
+      coverId:
+        input.coverId === null
+          ? null
+          : typeof input.coverId === 'string' && knownIds.has(input.coverId)
+            ? input.coverId
+            : base.coverId,
+      pierrotLine: text(input.pierrotLine, base.pierrotLine, 240, 'pierrotLine'),
+    };
+    summary = journal.theme;
+    pierrotIntro = journal.column;
+  }
+
   const external: IssueEntry[] = [];
 
   if (lead && (lead.type === 'link' || lead.type === 'video')) {
@@ -243,6 +312,7 @@ export function applyIssueEdits(
     ...(summary !== undefined ? { summary } : {}),
     ...(pierrotIntro !== undefined ? { pierrotIntro } : {}),
     ...(editorialComposition ? { editorialComposition } : {}),
+    ...(journal ? { journal } : {}),
     lead,
     latest,
     links,

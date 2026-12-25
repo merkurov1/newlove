@@ -490,15 +490,22 @@ describe('buildIssuePayload', () => {
 
     expect(rendered.htmlWeb).toContain('<!doctype html>');
     expect(rendered.htmlWeb).toContain('Render me');
-    expect(rendered.htmlWeb).toContain('Опубликовано');
-    expect(rendered.htmlWeb).toContain('Дней работы потока');
-    expect(rendered.htmlWeb).toContain('О чем выпуск');
-    expect(rendered.htmlWeb).toContain('Колонка Пьеро');
-    expect(rendered.htmlWeb).toContain('Главное. Заметка автора');
+    // New payloads render the curated Journal: no internal metrics.
+    expect(rendered.htmlWeb).toContain('data-journal-cover');
+    expect(rendered.htmlWeb).not.toContain('Дней работы потока');
     expect(rendered.htmlEmail).toContain('Render me');
-    expect(rendered.htmlEmail).toContain('Главное. Заметка автора');
     expect(rendered.textEmail).toContain('Render me');
-    expect(rendered.textEmail).toContain('Опубликовано');
+    expect(rendered.textEmail).toContain('Оффер недели');
+
+    // Legacy payloads without the journal layer keep the old contract.
+    const legacy = { ...payload, journal: undefined };
+    const legacyRendered = renderIssue(legacy, {
+      title: 'Test issue',
+      slug: 'test-issue',
+      number: 1,
+    });
+    expect(legacyRendered.htmlWeb).toContain('Опубликовано');
+    expect(legacyRendered.htmlWeb).toContain('Дней работы потока');
   });
 });
 

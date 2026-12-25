@@ -52,7 +52,7 @@ function toLocalInputValue(date: Date): string {
 }
 
 export default function FlowIssueAdmin() {
-  const [lang, setLang] = useState<IssueLang>("ru");
+  const lang: IssueLang = "ru";
   const [periodStart, setPeriodStart] = useState("");
   const [periodEnd, setPeriodEnd] = useState(() =>
     toLocalInputValue(new Date()),
@@ -366,22 +366,7 @@ export default function FlowIssueAdmin() {
         <h2 className="mb-6 font-serif text-2xl">Собрать новый выпуск</h2>
 
         <div className="grid gap-6 sm:grid-cols-2">
-          <label className="block">
-            <span className="mb-2 block font-mono text-xs uppercase tracking-wider">
-              Язык выпуска
-            </span>
-
-            <select
-              value={lang}
-              onChange={(event) => setLang(event.target.value as IssueLang)}
-              disabled={loading}
-              className="w-full rounded-none border border-[#1C1A1B]/25 bg-white px-3 py-3 text-sm outline-none focus:border-[#990F3D]"
-            >
-              <option value="ru">Русский</option>
-              <option value="en">English</option>
-            </select>
-          </label>
-
+          <p className="text-sm leading-6 text-[#1C1A1B]/65">Русская редакция. Английская остановлена: живых EN-подписчиков нет. Период задаётся руками, без крона.</p>
           <div className="hidden sm:block" />
 
           <label className="block">
@@ -398,7 +383,7 @@ export default function FlowIssueAdmin() {
             />
 
             <span className="mt-2 block text-xs leading-5 text-[#1C1A1B]/55">
-              Если оставить пустым, сервер определит начало периода по предыдущему выпуску.
+              Начало периода обязательно: выпуск собирается руками за заданный период.
             </span>
           </label>
 
@@ -421,7 +406,7 @@ export default function FlowIssueAdmin() {
           <button
             type="button"
             onClick={createIssue}
-            disabled={loading || Boolean(publishingId) || Boolean(sendingId) || !periodEnd}
+            disabled={loading || Boolean(publishingId) || Boolean(sendingId) || !periodStart || !periodEnd}
             className="inline-flex min-h-12 items-center justify-center bg-[#990F3D] px-6 py-3 text-sm font-medium text-white transition hover:bg-[#7E0C33] disabled:cursor-not-allowed disabled:opacity-50"
           >
             {loading ? "Собираю выпуск…" : "Собрать выпуск"}
@@ -559,14 +544,14 @@ export default function FlowIssueAdmin() {
                           <button
                             type="button"
                             onClick={() => void sendIssue(item.id)}
-                            disabled={Boolean(sendingId) || isSent}
+                            disabled={Boolean(sendingId) || isSent || item.lang === "en"}
                             className={`inline-flex items-center px-3 py-1.5 font-mono text-xs font-semibold transition ${
                               isSent
                                 ? "bg-gray-100 text-gray-400 cursor-not-allowed"
                                 : "bg-[#990F3D] text-white hover:bg-[#7E0C33] active:scale-95 shadow-sm"
                             }`}
                           >
-                            {isSendingThis ? "Отправка…" : isSent ? "Отправлен" : "Отправить рассылку"}
+                            {item.lang === "en" ? "EN остановлена" : isSendingThis ? "Отправка…" : isSent ? "Отправлен" : "Отправить рассылку"}
                           </button>
                         </div>
                       </td>

@@ -74,7 +74,7 @@ export async function processNewsletterJob(
     const { data: letter, error: letterError } = await supabase
       .from("letters")
       .select(
-        "id,title,slug,content,published,kind,lang,html_email,text_email,status,sent_at,sentAt",
+        "id,title,slug,content,published,kind,lang,number,html_email,text_email,status,sent_at,sentAt,payload",
       )
       .eq("id", job.letter_id)
       .maybeSingle();
@@ -220,9 +220,14 @@ export async function processNewsletterJob(
       }
     }
 
+    const journalMeta =
+      letter.payload && typeof letter.payload === 'object' ? (letter.payload as any).journal : null;
     const letterObj = {
       id: letter.id,
       title: letter.title,
+      subject: journalMeta?.subject || undefined,
+      preheader: journalMeta?.preheader || undefined,
+      campaign: letter.number != null ? `journal-${letter.number}` : `journal-${letter.slug}`,
       content: letter.content,
       html: emailHtml,
       text: letter.kind === "issue" ? letter.text_email || "" : "",
