@@ -64,7 +64,7 @@ describe('login return path', () => {
   });
 
   it('falls back safely when nothing valid is available', () => {
-    expect(resolveLoginReturnPath({})).toBe('/art-engine');
+    expect(resolveLoginReturnPath({})).toBe('/');
   });
 
   it('preserves the Pierrot Bar route through an explicit OAuth callback next value', () => {
@@ -77,5 +77,15 @@ describe('login return path', () => {
     expect(
       resolveLoginReturnPath({ requested: '/talks', stored: '/art-engine' })
     ).toBe('/talks');
+  });
+});
+
+describe('return path hardening', () => {
+  it('rejects register/callback loops and encoded separators, keeps query+hash', () => {
+    expect(safeLoginReturnPath('/register?next=/talks')).toBeNull();
+    expect(safeLoginReturnPath('/auth/callback?next=/talks')).toBeNull();
+    expect(safeLoginReturnPath('/%2Fevil.example')).toBeNull();
+    expect(safeLoginReturnPath('/talks?seat=3#bar')).toBe('/talks?seat=3#bar');
+    expect(safeLoginReturnPath('/profile/some-user?tab=works')).toBe('/profile/some-user?tab=works');
   });
 });

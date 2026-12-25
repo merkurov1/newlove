@@ -465,7 +465,7 @@ export const TEMPLE_COPY = {
         cast: 'A question · Fate',
       },
       vigils: {
-        waking: 'The Vigil is waking…',
+        waking: 'Keepers keep the Vigil in the Digital Temple.',
         resting: 'The Vigil is resting',
         extinguished: 'Flame extinguished',
         supporters: (count) => `${count} ${count === 1 ? 'keeper' : 'keepers'}`,
@@ -508,7 +508,7 @@ export const TEMPLE_COPY = {
       chroniclesAria: 'Open full Chronicles',
       tracesStale: 'Showing the traces already received. ',
       tracesCatchUp: 'The chronicle will catch up shortly.',
-      tracesOpening: 'The chronicle is opening…',
+      tracesOpening: 'Traces left by keepers of the Temple.',
       tracesResting: 'The chronicle is resting for a moment.',
       tracesEmpty: 'No traces yet. The first ritual will leave a mark.',
       latestTraces: 'Latest ritual traces',

@@ -419,13 +419,13 @@ function ImageFigure({
         className="flow-item__image-link block overflow-hidden"
         data-flow-image
         data-flow-image-src={image.url}
-        data-flow-image-alt={caption || `Image ${index + 1}`}
+        data-flow-image-alt={caption || 'Photograph from Flow by Anton Merkurov'}
         data-flow-image-caption={caption || ''}
         aria-label={caption ? `Open image: ${caption}` : `Open image ${index + 1}`}
       >
         <FlowImageComponent
           src={image.url}
-          alt={caption || `Image ${index + 1}`}
+          alt={caption || 'Photograph from Flow by Anton Merkurov'}
           aspectRatio={
             aspectRatio ||
             (image.width && image.height ? `${image.width} / ${image.height}` : '4 / 3')

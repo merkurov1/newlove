@@ -75,7 +75,7 @@ const SECTIONS: { heading: string; url: string; description: string }[] = [
     heading: 'About',
     url: `${SITE_URL}/isakeyforall`,
     description:
-      'Biography of Anton Merkurov: artist, digital strategist and great-grandson of sculptor Sergey Merkurov.',
+      'Biography of Anton Merkurov: artist and art dealer, creator of Heart & Angel, great-grandson of sculptor Sergey Merkurov.',
   },
   {
     heading: 'Advising',
@@ -126,6 +126,12 @@ const SECTIONS: { heading: string; url: string; description: string }[] = [
       'Interviews, expert commentary, columns and citations, each linked to its original publication.',
   },
   {
+    heading: "Merkurov's Kitchen",
+    url: `${SITE_URL}/kitchen`,
+    description:
+      "A multilingual cooking series by Anton Merkurov and Piero, his virtual assistant: video episodes, recipe cards and a book. Launch list open in Russian, English, French, German, Italian, Arabic and Turkish.",
+  },
+  {
     heading: 'Unframed',
     url: `${SITE_URL}/unframed`,
     description: 'UNFRAMED — a memoir by Anton Merkurov, from granite to ether.',
@@ -142,7 +148,7 @@ export async function buildLlmsText(full = false): Promise<string> {
   const lines: string[] = [
     `# ${PERSON_NAME}`,
     '',
-    '> The official website of Anton Merkurov: digital strategist, art dealer and heritage architect. Art, heritage, advising, publishing and digital projects.',
+    '> Anton Merkurov is an artist and art dealer, creator of Heart & Angel, a living digital mythology.',
     '',
     `Canonical host: ${SITE_URL}`,
     '',

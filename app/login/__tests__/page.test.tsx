@@ -20,7 +20,7 @@ const mockSupabase = {
 };
 
 jest.mock('next/navigation', () => ({
-  useRouter: () => ({ push }),
+  useRouter: () => ({ push, replace: push }),
   useSearchParams: () => mockSearchParams,
 }));
 
@@ -118,13 +118,13 @@ describe('Login page', () => {
     await waitFor(() => {
       expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute(
         'href',
-        '/login?next=%2Fart-engine'
+        '/login?next=%2F'
       );
     });
 
     expect(screen.getByRole('link', { name: 'Register' })).toHaveAttribute(
       'href',
-      '/login?mode=register&next=%2Fart-engine'
+      '/login?mode=register&next=%2F'
     );
   });
 

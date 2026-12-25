@@ -4,7 +4,6 @@ import { useEffect } from 'react';
 import { usePathname } from 'next/navigation';
 import {
   getDirection,
-  isTempleLanguage,
   languageFromPath,
 } from '@/lib/i18n/config';
 
@@ -21,9 +20,7 @@ export default function HtmlLocaleSync() {
     const language = languageFromPath(pathname);
 
     document.documentElement.lang = language;
-    document.documentElement.dir = isTempleLanguage(language)
-      ? getDirection(language)
-      : 'ltr';
+    document.documentElement.dir = getDirection(language);
   }, [pathname]);
 
   return null;

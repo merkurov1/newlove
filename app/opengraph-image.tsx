@@ -6,5 +6,5 @@ export const size = OG_SIZE;
 export const contentType = 'image/png';
 
 export default function OpengraphImage() {
-  return renderOgImage('Art, Love & Money', SITE_NAME);
+  return renderOgImage('Anton Merkurov', 'Artist and art dealer, creator of Heart & Angel');
 }

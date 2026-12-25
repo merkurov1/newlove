@@ -60,9 +60,9 @@ export function personJsonLd() {
       url: DEFAULT_OG_IMAGE,
       caption: PERSON_NAME,
     },
-    jobTitle: 'Digital Strategist, Art Dealer & Heritage Architect',
+    jobTitle: 'Artist and art dealer',
     description:
-      'Digital strategist, art dealer and heritage architect. Great-grandson of sculptor Sergey Merkurov; works across art, technology and cultural heritage.',
+      'Anton Merkurov is an artist and art dealer, creator of Heart & Angel, a living digital mythology. Great-grandson of sculptor Sergey Merkurov.',
     knowsAbout: [
       'Art market',
       'Digital heritage',
@@ -96,7 +96,7 @@ export function websiteJsonLd() {
     name: SITE_NAME,
     alternateName: [PERSON_NAME_RU, 'Merkurov.love'],
     description:
-      'The official website of Anton Merkurov: art, heritage, advising, publishing and digital projects.',
+      'Anton Merkurov is an artist and art dealer, creator of Heart & Angel, a living digital mythology.',
     publisher: { '@id': organizationId },
     inLanguage: ['en', 'ru', 'de', 'fr', 'ar'],
   });

@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase-browser';
-import { safeLoginReturnPath } from '@/lib/auth/returnPath';
+import { clearStoredLoginReturnPath, readStoredLoginReturnPath } from '@/lib/auth/returnPath';
 
 type AuthStatus = 'loading' | 'authenticated' | 'unauthenticated';
 
@@ -11,28 +11,9 @@ type AuthStatus = 'loading' | 'authenticated' | 'unauthenticated';
  * same-origin check as ?next=. Protected routes enforce roles server-side.
  */
 export function consumeStoredLoginRedirect(): string | null {
-  try {
-    if (typeof window === 'undefined') return null;
-
-    const raw =
-      sessionStorage.getItem('login_redirect_path') ||
-      localStorage.getItem('login_redirect_path') ||
-      localStorage.getItem('supabase_oauth_redirect');
-
-    try {
-      sessionStorage.removeItem('login_redirect_path');
-    } catch {}
-    try {
-      localStorage.removeItem('login_redirect_path');
-    } catch {}
-    try {
-      localStorage.removeItem('supabase_oauth_redirect');
-    } catch {}
-
-    return safeLoginReturnPath(raw);
-  } catch {
-    return null;
-  }
+  const path = readStoredLoginReturnPath();
+  clearStoredLoginReturnPath();
+  return path;
 }
 
 export default function useSupabaseSession() {
@@ -120,23 +101,6 @@ export default function useSupabaseSession() {
       } catch (e) {}
     })();
 
-    // Try to hydrate from a client-side cache in localStorage to avoid flicker
-    // and enable cross-tab synchronization (localStorage is shared across tabs).
-    try {
-      if (typeof window !== 'undefined') {
-        const cached = localStorage.getItem('newlove_auth_user');
-        if (cached) {
-          const parsed = JSON.parse(cached || 'null');
-          if (parsed && parsed.id) {
-            setSession({ user: parsed, accessToken: null });
-            setStatus('authenticated');
-            pushDebug({ where: 'init', step: 'hydrated-from-cache', userId: parsed.id });
-          }
-        }
-      }
-    } catch (e) {
-      // ignore cache read errors
-    }
 
     const emit = () => {
       try {
@@ -199,17 +163,6 @@ export default function useSupabaseSession() {
             try {
               if (bc) bc.postMessage({ type: 'login', user: toStore });
             } catch (e) {}
-          }
-        } catch (e) {}
-        // One-time redirect after auth state change to respect stored redirect path
-        try {
-          if (typeof window !== 'undefined') {
-            const redirectTo = consumeStoredLoginRedirect();
-            const current = window.location.pathname + window.location.search;
-            if (redirectTo && redirectTo !== current) {
-              window.location.replace(redirectTo);
-              return;
-            }
           }
         } catch (e) {}
         pushDebug({ where: 'onAuthStateChange', note: 'authenticated', userId: s.user?.id });
@@ -342,16 +295,6 @@ export default function useSupabaseSession() {
             }
           } catch (e) {}
           // After successful client-side session detection, attempt one-time post-login redirect
-          try {
-            if (typeof window !== 'undefined') {
-              const redirectTo = consumeStoredLoginRedirect();
-              const current = window.location.pathname + window.location.search;
-              if (redirectTo && redirectTo !== current) {
-                window.location.replace(redirectTo);
-                return;
-              }
-            }
-          } catch (e) {}
           setStatus('authenticated');
           return;
         }
@@ -380,17 +323,6 @@ export default function useSupabaseSession() {
                   try {
                     if (bc) bc.postMessage({ type: 'login', user: toStore });
                   } catch (e) {}
-                }
-              } catch (e) {}
-              // One-time redirect after server-side session detected (e.g., after OAuth)
-              try {
-                if (typeof window !== 'undefined') {
-                  const redirectTo = consumeStoredLoginRedirect();
-                  const current = window.location.pathname + window.location.search;
-                  if (redirectTo && redirectTo !== current) {
-                    window.location.replace(redirectTo);
-                    return;
-                  }
                 }
               } catch (e) {}
               setStatus('authenticated');

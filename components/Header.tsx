@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { currentLoginReturnPath, rememberLoginReturnPath } from '@/lib/auth/returnPath';
 import { Fragment, useState, useEffect, useRef } from 'react';
 import { usePathname } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -311,15 +312,12 @@ export default function Header() {
             ) : (
               <Link
                 href={`/login?next=${encodeURIComponent(normalizedPath || '/')}`}
-                onClick={() => {
-                  try {
-                    localStorage.setItem(
-                      'login_redirect_path',
-                      window.location.pathname + window.location.search
-                    );
-                  } catch {
-                    // Login still works without the optional return path.
-                  }
+                onClick={(event) => {
+                  // Preserve query + hash, which the static href cannot know.
+                  event.preventDefault();
+                  const returnPath = currentLoginReturnPath(normalizedPath || '/');
+                  rememberLoginReturnPath(returnPath);
+                  window.location.href = `/login?next=${encodeURIComponent(returnPath)}`;
                 }}
                 className="px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-full bg-stone-900 text-white text-[10px] sm:text-xs font-bold uppercase tracking-[0.18em] hover:bg-stone-800 transition-all shadow-sm shrink-0"
               >

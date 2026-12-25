@@ -81,7 +81,7 @@ export default async function MediaPage({ searchParams }: MediaPageProps) {
         <Suspense
           fallback={
             <div className="mx-auto max-w-6xl px-6 py-24 font-mono text-[10px] uppercase tracking-[0.22em] text-[#6F6A60]">
-              Loading media archive…
+              Media archive of Anton Merkurov: interviews, columns and citations across 25 years in international media.
             </div>
           }
         >

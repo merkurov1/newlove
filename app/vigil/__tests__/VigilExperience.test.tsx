@@ -964,7 +964,7 @@ describe('/vigil shared flame surface', () => {
     expect(push).toHaveBeenCalledWith(
       '/login?mode=register&next=%2Fvigil'
     );
-    expect(window.localStorage.getItem('login_redirect_path')).toBe('/vigil');
+    expect(JSON.parse(window.localStorage.getItem('login_redirect_path') ?? '{}').path).toBe('/vigil');
     expect(
       fetchMock.mock.calls.filter(
         ([input, init]) =>

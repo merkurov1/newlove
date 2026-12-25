@@ -23,15 +23,15 @@ describe('/register redirect', () => {
     );
   });
 
-  it('falls back to /profile when next is missing or external', async () => {
+  it('falls back to / when next is missing or external', async () => {
     await RegisterPage({ searchParams: Promise.resolve({}) });
     expect(redirect).toHaveBeenLastCalledWith(
-      `/login?mode=register&next=${encodeURIComponent('/profile')}`
+      `/login?mode=register&next=${encodeURIComponent('/')}`
     );
 
     await RegisterPage({ searchParams: Promise.resolve({ next: 'https://evil.example' }) });
     expect(redirect).toHaveBeenLastCalledWith(
-      `/login?mode=register&next=${encodeURIComponent('/profile')}`
+      `/login?mode=register&next=${encodeURIComponent('/')}`
     );
   });
 
@@ -39,7 +39,7 @@ describe('/register redirect', () => {
     await RegisterPage({ searchParams: Promise.resolve({ next: '/login?next=/admin' }) });
 
     expect(redirect).toHaveBeenLastCalledWith(
-      `/login?mode=register&next=${encodeURIComponent('/profile')}`
+      `/login?mode=register&next=${encodeURIComponent('/')}`
     );
   });
 });

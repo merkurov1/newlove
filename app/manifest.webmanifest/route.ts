@@ -15,7 +15,7 @@ const manifest: MetadataRoute.Manifest = {
   name: 'Anton Merkurov | Art x Love x Money',
   short_name: 'Anton Merkurov',
   description:
-    'Digital Strategist, Art Dealer, and Heritage Architect. The intersection of High-Tech and Old Money.',
+    'Anton Merkurov is an artist and art dealer, creator of Heart & Angel, a living digital mythology.',
   start_url: '/',
   display: 'standalone',
   background_color: '#ffffff',

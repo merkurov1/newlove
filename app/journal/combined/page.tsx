@@ -12,6 +12,8 @@ export const dynamic = 'force-dynamic';
 export const metadata = sanitizeMetadata({
   title: 'Letters & Postcards (combined) | Anton Merkurov',
   description: 'Consolidated version of archive and letters pages for quick browsing',
+  alternates: { canonical: '/journal' },
+  robots: { index: false, follow: true },
 });
 
 interface Props {

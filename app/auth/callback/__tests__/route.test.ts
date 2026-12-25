@@ -52,7 +52,7 @@ describe('/auth/callback', () => {
     );
 
     expect(location(response).origin).toBe('https://merkurov.love');
-    expect(location(response).pathname).toBe('/profile');
+    expect(location(response).pathname).toBe('/');
   });
 
   it('returns to /login with an error instead of the missing auth-code-error page', async () => {

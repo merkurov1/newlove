@@ -19,7 +19,7 @@ export default async function RegisterPage({
 }) {
   const params = (await searchParams) ?? {};
   const requested = Array.isArray(params.next) ? params.next[0] : params.next;
-  const next = safeLoginReturnPath(requested) ?? '/profile';
+  const next = safeLoginReturnPath(requested) ?? '/';
 
   redirect(`/login?mode=register&next=${encodeURIComponent(next)}`);
 }

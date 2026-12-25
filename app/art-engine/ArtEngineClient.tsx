@@ -46,7 +46,7 @@ export default function ArtEngineClient() {
       const { error } = await supabase.auth.signInWithOAuth({
         provider: 'google',
         options: {
-          redirectTo: `${window.location.origin}/login?next=%2Fart-engine`,
+          redirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(`${window.location.pathname}${window.location.search}${window.location.hash}`)}`,
         },
       });
       if (error) throw error;
@@ -83,7 +83,7 @@ export default function ArtEngineClient() {
       const { error } = await supabase.auth.signInWithOtp({
         email: authEmail,
         options: {
-          emailRedirectTo: `${window.location.origin}/login?next=%2Fart-engine`,
+          emailRedirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(`${window.location.pathname}${window.location.search}${window.location.hash}`)}`,
         }
       });
       if (error) throw error;

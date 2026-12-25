@@ -72,7 +72,7 @@ export function description(value: string, fallback = ''): string {
   const source = truncate(value || fallback, 160);
   if (source.length >= 120) return source;
 
-  const suffix = ' Anton Merkurov — digital strategist, art dealer and heritage architect.';
+  const suffix = ' Anton Merkurov is an artist and art dealer, creator of Heart & Angel.';
   const combined = truncate(`${source}${suffix}`, 160);
   return combined.length >= 120 ? combined : source;
 }
@@ -196,13 +196,15 @@ export const PUBLIC_ROUTES = [
   '/heartandangel/calm',
   '/heartandangel/letitgo',
   '/heartandangel/card',
+  '/heartandangel/strips',
+  '/heartandangel/videos',
+  '/kitchen',
   '/unframed',
   '/unframed/book',
   '/unframed/proposal',
   '/unframed/spectral-tiger',
   '/unframed/container',
   '/flow',
-  '/flow/join',
   '/flow-issues',
   '/en/flow-issues',
   '/selection',
@@ -218,18 +220,12 @@ export const PUBLIC_ROUTES = [
   '/case-study/pivovarov',
   '/communications',
   '/2025',
-  '/all',
   '/cast',
   '/temple',
   '/tribute',
   '/vigil',
   '/absolution',
-  '/quiz/guess-estimate',
-  '/question',
   '/question/about',
-  '/liveheart',
-  '/liveheart/stat',
-  '/liveheart/tv',
   '/letters',
 ] as const;
 
@@ -244,7 +240,7 @@ export const ROUTE_COPY: Record<
   '/': {
     title: 'Anton Merkurov — Art, Love & Money',
     description:
-      'Anton Merkurov is a digital strategist, art dealer and heritage architect working where technology, culture and capital meet.',
+      'Anton Merkurov is an artist and art dealer, creator of Heart & Angel, a living digital mythology.',
     image: DEFAULT_OG_IMAGE,
     imageAlt: DEFAULT_OG_ALT,
   },
@@ -296,6 +292,22 @@ export const ROUTE_COPY: Record<
     image:
       'https://txvkqcitalfbjytmnawq.supabase.co/storage/v1/object/public/heartandangel/World.png',
     imageAlt: 'Heart & Angel — the living digital mythology',
+  },
+  '/heartandangel/strips': {
+    title: 'Heart & Angel — Strips | Comics from the Living Mythology',
+    description:
+      'Comic strips from Heart & Angel, the living digital mythology by Anton Merkurov — the Angel, the Devil and the heart, panel by panel.',
+    image:
+      'https://txvkqcitalfbjytmnawq.supabase.co/storage/v1/object/public/heartandangel/World.png',
+    imageAlt: 'Heart & Angel — comic strips',
+  },
+  '/heartandangel/videos': {
+    title: 'Heart & Angel — Videos | Films from the Living Mythology',
+    description:
+      'Films from the Heart & Angel channel — the Angel and the Devil in motion, from the living digital mythology by Anton Merkurov.',
+    image:
+      'https://txvkqcitalfbjytmnawq.supabase.co/storage/v1/object/public/heartandangel/World.png',
+    imageAlt: 'Heart & Angel — videos',
   },
   '/unframed': {
     title: 'UNFRAMED — A Memoir by Anton Merkurov',

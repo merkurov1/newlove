@@ -9,6 +9,7 @@ import 'swiper/css';
 import 'swiper/css/free-mode';
 import { registerTelegramBackHandler } from '@/lib/telegram/backHandler';
 import typography from '@/components/heartandangel/typography.module.css';
+import HeartAndAngelNav from '@/components/heartandangel/HeartAndAngelNav';
 
 // Local system stacks: no next/font/google network fetch during build.
 const serif = { className: typography.serif };
@@ -41,8 +42,42 @@ const VIDEO_ID = 'cfmUSH0rTno';
 const label = 'text-xs font-semibold uppercase tracking-[0.2em]';
 const bodySerif = `${serif.className} font-light leading-[1.6]`;
 
-export default function HeartAndAngelHub() {
+export type HubLatest = {
+  strip: { title: string; slug: string; dateLabel: string | null } | null;
+  video: { title: string; dateLabel: string | null } | null;
+};
+
+export default function HeartAndAngelHub({
+  latest,
+}: {
+  latest?: HubLatest;
+}) {
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [vigilKeepers, setVigilKeepers] = useState<number | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    const load = async () => {
+      try {
+        const res = await fetch('/api/vigil/state', { cache: 'no-store' });
+        if (!res.ok) return;
+        const data = await res.json();
+        const count =
+          typeof data?.supporterCount === 'number'
+            ? data.supporterCount
+            : null;
+        if (!cancelled) setVigilKeepers(count);
+      } catch {
+        // The invitation stands without a number.
+      }
+    };
+    void load();
+    const timer = window.setInterval(load, 30000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, []);
 
   useEffect(() => {
     if (!isModalOpen) return;
@@ -84,6 +119,7 @@ export default function HeartAndAngelHub() {
             src={`${STORAGE}/heartandangel/World.png`}
             alt="Heart & Angel World"
             fill
+            sizes="100vw"
             className="object-cover"
             priority
             draggable={false}
@@ -110,6 +146,7 @@ export default function HeartAndAngelHub() {
               src={`${STORAGE}/heartandangel/World.png`}
               alt="Heart & Angel World"
               fill
+              sizes="(max-width: 768px) 100vw, 50vw"
               className="object-contain drop-shadow-md"
               priority
               draggable={false}
@@ -182,6 +219,49 @@ export default function HeartAndAngelHub() {
           </div>
         </div>
       </div>
+
+      <HeartAndAngelNav />
+
+      {/* Тихий маршрут: живой Vigil и последнее в мире */}
+      <section className="border-b border-[#D9D2C7] px-6 py-10">
+        <div className="mx-auto flex max-w-[1200px] flex-col items-start gap-4 md:flex-row md:items-center md:justify-between">
+          <p className={`${serif.className} text-xl font-light italic text-[#2A2622] md:text-2xl`}>
+            {vigilKeepers !== null && vigilKeepers > 0
+              ? `${vigilKeepers} ${vigilKeepers === 1 ? 'keeper' : 'keepers'} in the Vigil now.`
+              : 'The Vigil is lit in the Temple.'}
+          </p>
+          <Link
+            href="/temple"
+            className="inline-flex items-center gap-3 rounded-full bg-zinc-900 px-7 py-3.5 text-xs font-medium uppercase tracking-widest text-white transition hover:bg-zinc-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-zinc-900"
+          >
+            <span>Enter the Temple</span>
+            <ArrowIcon className="h-3.5 w-3.5" />
+          </Link>
+        </div>
+        {(latest?.strip || latest?.video) && (
+          <p className="mx-auto mt-6 flex max-w-[1200px] flex-wrap gap-x-8 gap-y-2 text-[11px] uppercase tracking-[0.18em] text-[#5B544C]">
+            <span className="text-[#8A8176]">Latest</span>
+            {latest?.strip && (
+              <Link
+                href={`/heartandangel/strips/${latest.strip.slug}`}
+                className="transition hover:text-[#141210]"
+              >
+                Strip — {latest.strip.title}
+                {latest.strip.dateLabel ? ` · ${latest.strip.dateLabel}` : ''} →
+              </Link>
+            )}
+            {latest?.video && (
+              <Link
+                href="/heartandangel/videos"
+                className="transition hover:text-[#141210]"
+              >
+                Video — {latest.video.title}
+                {latest.video.dateLabel ? ` · ${latest.video.dateLabel}` : ''} →
+              </Link>
+            )}
+          </p>
+        )}
+      </section>
 
       {/* ───────── I. ИДЕЯ ───────── */}
       <section className="px-6 py-24 md:py-40">

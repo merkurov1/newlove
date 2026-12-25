@@ -68,6 +68,7 @@ type TempleHomeCopy = {
   chronicleHeading: string;
   pierrotQuestion: string;
   pierrotCta: string;
+  telegramNote: string;
   footerNote: string;
   enter: string;
   soundTrack: string;
@@ -84,6 +85,7 @@ const TEMPLE_HOME_COPY: Record<TempleLanguage, TempleHomeCopy> = {
     chronicleHeading: 'The last seven traces',
     pierrotQuestion: 'Carrying something? Say it to Pierrot.',
     pierrotCta: 'Talk to Pierrot',
+    telegramNote: 'The Temple also lives in Telegram.',
     footerNote: 'Made with AI. Potential hallucinations apply.',
     enter: 'Enter',
     soundTrack: 'Drift of Glass',
@@ -103,6 +105,7 @@ const TEMPLE_HOME_COPY: Record<TempleLanguage, TempleHomeCopy> = {
     chronicleHeading: 'Последние семь следов',
     pierrotQuestion: 'Что-то несёте с собой? Скажите об этом Пьеро.',
     pierrotCta: 'Поговорить с Пьеро',
+    telegramNote: 'Храм живёт и в Telegram.',
     footerNote: 'Создано с помощью ИИ. Возможны галлюцинации.',
     enter: 'Войти',
     soundTrack: 'Drift of Glass',
@@ -122,6 +125,7 @@ const TEMPLE_HOME_COPY: Record<TempleLanguage, TempleHomeCopy> = {
     chronicleHeading: 'Die letzten sieben Spuren',
     pierrotQuestion: 'Tragen Sie etwas mit sich? Sagen Sie es Pierrot.',
     pierrotCta: 'Mit Pierrot sprechen',
+    telegramNote: 'Der Tempel lebt auch in Telegram.',
     footerNote: 'Mit KI gemacht. Halluzinationen sind möglich.',
     enter: 'Eintreten',
     soundTrack: 'Drift of Glass',
@@ -141,6 +145,7 @@ const TEMPLE_HOME_COPY: Record<TempleLanguage, TempleHomeCopy> = {
     chronicleHeading: 'Les sept dernières traces',
     pierrotQuestion: 'Vous portez quelque chose\u00A0? Dites-le à Pierrot.',
     pierrotCta: 'Parler à Pierrot',
+    telegramNote: 'Le Temple vit aussi dans Telegram.',
     footerNote: 'Créé avec de l’IA. Des hallucinations restent possibles.',
     enter: 'Entrer',
     soundTrack: 'Drift of Glass',
@@ -160,6 +165,7 @@ const TEMPLE_HOME_COPY: Record<TempleLanguage, TempleHomeCopy> = {
     chronicleHeading: 'Las siete últimas huellas',
     pierrotQuestion: '¿Llevas algo contigo? Díselo a Pierrot.',
     pierrotCta: 'Hablar con Pierrot',
+    telegramNote: 'El Templo también vive en Telegram.',
     footerNote: 'Hecho con IA. Puede haber alucinaciones.',
     enter: 'Entrar',
     soundTrack: 'Drift of Glass',
@@ -1621,6 +1627,21 @@ export default function TempleClient({
               </Link>
             )}
           </section>
+
+          {!isTelegramApp && (
+            <p className={styles.telegramLine}>
+              {homeCopy.telegramNote}{' '}
+              <a
+                href="https://t.me/Love_Temple_bot"
+                target="_blank"
+                rel="noreferrer"
+                className={styles.telegramLink}
+                data-testid="temple-telegram-bot"
+              >
+                @Love_Temple_bot <span aria-hidden="true">→</span>
+              </a>
+            </p>
+          )}
 
           <footer className={styles.footer}>
             <p className={styles.footerMark}>{t.footerMark}</p>

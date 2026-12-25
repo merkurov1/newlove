@@ -8,7 +8,8 @@
 - [Heart & Angel](https://www.merkurov.love/heartandangel): Multidisciplinary art project exploring archetypal figures through painting, augmented reality, and Web3 smart contracts.
 - [Digital Temple](https://www.merkurov.love/temple): Immersive digital sanctuary, live whispers, absolution rituals, and verified thoughts (/temple, /vigil, /absolution, /tribute).
 - [The Private Office / Advisory](https://www.merkurov.love/advising): Heritage architecture, art advisory, and digital sovereignty for private clients.
-- [Curators Engine](https://www.merkurov.love/curators): Fine art auction parser and market analytics engine.
+- [Merkurov's Kitchen](https://www.merkurov.love/kitchen): Multilingual cooking series by Anton Merkurov and Piero — video episodes, recipe cards, a book. Launch list in RU/EN/FR/DE/IT/AR/TR.
+- [Curators Engine](https://www.merkurov.love/art-engine): Fine art auction parser and market analytics engine.
 
 ## Identity & Background
 - Media expert, columnist, and former vice president of the Association of Internet Publishers.

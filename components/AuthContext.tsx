@@ -6,7 +6,13 @@ import { createClient } from '@/lib/supabase-browser';
 import { useRouter } from 'next/navigation';
 import { clearOverviewCaches } from '@/lib/pierrot/workspace/cache';
 import { loadAuthProfile, type AuthProfile } from '@/lib/auth/profile';
-import { safeLoginReturnPath } from '@/lib/auth/returnPath';
+import {
+  clearStoredLoginReturnPath,
+  currentLoginReturnPath,
+  readStoredLoginReturnPath,
+  rememberLoginReturnPath,
+  safeLoginReturnPath,
+} from '@/lib/auth/returnPath';
 
 type Profile = AuthProfile;
 
@@ -294,11 +300,15 @@ export function AuthProvider(props: React.PropsWithChildren) {
           }
         }
         if (!requestedPath && current.pathname !== '/login') {
-          requestedPath = `${current.pathname}${current.search}`;
+          requestedPath = currentLoginReturnPath('/');
+        }
+        if (!requestedPath) {
+          requestedPath = readStoredLoginReturnPath();
         }
       }
 
-      const safePath = safeLoginReturnPath(requestedPath) ?? '/art-engine';
+      const safePath = safeLoginReturnPath(requestedPath) ?? '/';
+      rememberLoginReturnPath(safePath);
 
       const { error } = await supabase.auth.signInWithOAuth({
         provider: 'google',
@@ -361,6 +371,8 @@ export function AuthProvider(props: React.PropsWithChildren) {
 
     // Aggregate owner-only overview snapshots must not survive a logout.
     clearOverviewCaches();
+    clearStoredLoginReturnPath();
+    try { window.localStorage.removeItem('newlove_auth_user'); } catch { /* ignore */ }
 
     activeUserIdRef.current = null;
     loadedProfileForUserRef.current = null;

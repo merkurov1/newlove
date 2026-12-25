@@ -6,6 +6,7 @@ import walletConnectModule from '@web3-onboard/walletconnect';
 import { ethers } from 'ethers';
 import { createClient as createBrowserClient } from '@/lib/supabase-browser';
 const supabase = createBrowserClient();
+import { clearStoredLoginReturnPath, readStoredLoginReturnPath, safeLoginReturnPath } from '@/lib/auth/returnPath';
 
 export default function OnboardLoginPage() {
   const [user, setUser] = useState<any>(null);
@@ -49,71 +50,42 @@ export default function OnboardLoginPage() {
       ? new (ethers as any).BrowserProvider(wallet.provider, 'any')
       : new (ethers as any).JsonRpcProvider();
     const signer = await ethersProvider.getSigner();
-    // Формируем SIWE message по стандарту EIP-4361 (6+ строк, все обязательные поля)
     const domain = window.location.host;
-      // Поддержка двух разрешённых URI
-      const uri = "https://www.merkurov.love";
-    const version = '1';
-    const chainId = '1';
-    const nonce = Math.floor(Math.random() * 1e16).toString();
-    const issuedAt = new Date().toISOString();
-    const statement = 'Sign in with Ethereum to the app.';
-    const message = `${domain} wants you to sign in with your Ethereum account:\n${address}\n\n${statement}\n\nURI: ${uri}\nVersion: ${version}\nChain ID: ${chainId}\nNonce: ${nonce}\nIssued At: ${issuedAt}`;
+    const nonceResponse = await fetch('/api/auth/wallet/nonce', { method: 'POST' });
+    const nonceData = await nonceResponse.json().catch(() => ({}));
+    if (!nonceResponse.ok || typeof nonceData.nonce !== 'string') {
+      throw new Error(nonceData.error || 'Wallet sign-in is unavailable.');
+    }
+    const message = [
+      `${domain} wants you to sign in with your Ethereum account:`,
+      address,
+      '',
+      'Sign in to Merkurov Ecosystem',
+      '',
+      `URI: ${window.location.origin}`,
+      'Version: 1',
+      'Chain ID: 1',
+      `Nonce: ${nonceData.nonce}`,
+      `Issued At: ${new Date().toISOString()}`,
+    ].join('\n');
     const signature = await signer.signMessage(message);
-      const { data, error } = await supabase.auth.signInWithWeb3({
-        chain: 'ethereum',
-        message,
-        signature: signature as any,
+    const res = await fetch('/api/auth/wallet', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ address, message, signature }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Authentication failed');
+    if (data.session) {
+      await supabase.auth.setSession({
+        access_token: data.session.access_token,
+        refresh_token: data.session.refresh_token,
       });
-      if (error) setError(error.message);
-      else {
-        setUser(data.user);
-        // Ensure client-side session helpers see the new session immediately.
-        try {
-          // Attempt to read the current client session
-          const sessResp = await supabase.auth.getSession();
-          const sess = (sessResp as any)?.data?.session || null;
-          if (sess && sess.user) {
-            const toStore = {
-              id: sess.user.id,
-              email: sess.user.email,
-              name: sess.user.name,
-              image: sess.user.user_metadata?.avatar_url || sess.user?.picture || sess.user?.image,
-              role: sess.user.role,
-            };
-            try { localStorage.setItem('newlove_auth_user', JSON.stringify(toStore)); } catch (e) {}
-            try {
-              if (typeof BroadcastChannel !== 'undefined') {
-                const bc = new BroadcastChannel('newlove-auth');
-                bc.postMessage({ type: 'login', user: toStore });
-                try { bc.close(); } catch (e) {}
-              }
-            } catch (e) {}
-            try { window.dispatchEvent(new Event('supabase:session-changed')); } catch (e) {}
-          }
-        } catch (e) {
-          // best-effort sync, ignore errors
-        }
-        // Also sync server-side cookie & upsert application user so server components
-        // see the authenticated session immediately. This mirrors ModernLoginModal flow.
-        try {
-          const sessResp2 = await supabase.auth.getSession();
-          const s2 = (sessResp2 as any)?.data?.session || null;
-          if (s2 && s2.user) {
-            try {
-              await fetch('/api/auth/set-cookie', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ access_token: s2.access_token, refresh_token: s2.refresh_token, expires_at: s2.expires_at }),
-              });
-            } catch (e) {}
-            try {
-              // Try upsert after cookie set (best-effort)
-              await fetch('/api/auth/upsert', { method: 'POST', credentials: 'same-origin' });
-            } catch (e) {}
-          }
-        } catch (e) {}
-      }
+    }
+    setUser(data.user ?? true);
+    const next = safeLoginReturnPath(new URLSearchParams(window.location.search).get('next')) ?? readStoredLoginReturnPath() ?? '/';
+    clearStoredLoginReturnPath();
+    window.location.replace(next);
     } catch (e: any) {
       setError(e.message || String(e));
     }

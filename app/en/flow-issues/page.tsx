@@ -14,6 +14,7 @@ export const metadata: Metadata = sanitizeMetadata({
   alternates: {
     canonical: 'https://www.merkurov.love/en/flow-issues',
     languages: {
+      'x-default': '/en/flow-issues',
       ru: 'https://www.merkurov.love/flow-issues',
       en: 'https://www.merkurov.love/en/flow-issues',
     },

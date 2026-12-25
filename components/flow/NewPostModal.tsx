@@ -12,6 +12,7 @@ import {
   YouTubePreview,
 } from './new-post/Previews';
 import { useNewPostModal } from './new-post/useNewPostModal';
+import ClassificationFields from './new-post/ClassificationFields';
 import type { NewPostModalProps, SaveState } from './new-post/types';
 
 const FOCUSABLE_SELECTOR = [
@@ -80,6 +81,7 @@ export default function NewPostModal({
 }: NewPostModalProps) {
   const {
     item,
+    applyClassification,
     bodyMd,
     links,
     removeLink,
@@ -333,6 +335,14 @@ export default function NewPostModal({
                   </div>
                 )}
               </div>
+            )}
+
+            {isEditing && itemId && item && (
+              <ClassificationFields
+                itemId={itemId}
+                metadata={item.metadata}
+                onSaved={applyClassification}
+              />
             )}
 
             {error && (

@@ -4,7 +4,7 @@
  * there is no runtime translator, no message catalogue and no locale router.
  */
 
-export const LANGUAGES = ['en', 'ru', 'de', 'fr', 'es', 'ar'] as const;
+export const LANGUAGES = ['en', 'ru', 'de', 'fr', 'es', 'ar', 'it', 'tr'] as const;
 
 export type Language = (typeof LANGUAGES)[number];
 
@@ -43,6 +43,8 @@ export const LANGUAGE_META: Record<
   fr: { label: 'FR', nativeName: 'Français', englishName: 'French', dir: 'ltr', ogLocale: 'fr_FR' },
   es: { label: 'ES', nativeName: 'Español', englishName: 'Spanish', dir: 'ltr', ogLocale: 'es_ES' },
   ar: { label: 'AR', nativeName: 'العربية', englishName: 'Arabic', dir: 'rtl', ogLocale: 'ar_AR' },
+  it: { label: 'IT', nativeName: 'Italiano', englishName: 'Italian', dir: 'ltr', ogLocale: 'it_IT' },
+  tr: { label: 'TR', nativeName: 'Türkçe', englishName: 'Turkish', dir: 'ltr', ogLocale: 'tr_TR' },
 };
 
 export const SECTION_BY_PATH: Record<string, SectionKey> = {
@@ -268,7 +270,11 @@ export function translatedTemplePaths(route: TempleRouteKey): string[] {
 /** Locale inferred from a pathname prefix, used for the server `<html lang>`. */
 export function languageFromPath(pathname: string): Language {
   const first = pathname.split('/').filter(Boolean)[0];
-  return first && isLanguage(first) ? first : DEFAULT_LANGUAGE;
+  if (first && isLanguage(first)) return first;
+  // Russian-first surfaces without a locale prefix.
+  if (pathname === '/flow-issues' || pathname.startsWith('/flow-issues/')) return 'ru';
+  if (pathname === '/talks' || pathname.startsWith('/talks/')) return 'ru';
+  return DEFAULT_LANGUAGE;
 }
 
 const ALL_TEMPLE_PATHS = new Set(

@@ -6,7 +6,10 @@ import Link from 'next/link';
 import { useAuth } from '@/components/AuthContext';
 import { createClient } from '@/lib/supabase-browser';
 import {
+  clearStoredLoginReturnPath,
   loginReturnPathFromReferrer,
+  readStoredLoginReturnPath,
+  rememberLoginReturnPath,
   resolveLoginReturnPath,
   safeLoginReturnPath,
 } from '@/lib/auth/returnPath';
@@ -14,7 +17,8 @@ import { ArrowLeft, CheckCircle2, KeyRound, Mail, Wallet } from 'lucide-react';
 
 type PendingMethod = 'google' | 'passkey' | 'wallet' | 'email' | null;
 
-const DEFAULT_RETURN_PATH = '/art-engine';
+const DEFAULT_RETURN_PATH = '/';
+const PENDING_OTP_KEY = 'login_pending_otp';
 
 const CALLBACK_ERROR_MESSAGE =
   'We could not complete sign-in. Please try again or choose another method.';
@@ -54,13 +58,7 @@ function LoginClient() {
   // Resolve the return path only on the client. The initial render stays
   // identical on the server and in the browser, avoiding a hydration mismatch.
   useEffect(() => {
-    let stored: string | null = null;
-
-    try {
-      stored = window.localStorage.getItem('login_redirect_path');
-    } catch {
-      // Private browsing can make localStorage unavailable.
-    }
+    const stored = readStoredLoginReturnPath();
 
     const referrer = loginReturnPathFromReferrer(document.referrer, window.location.origin);
     const resolved = resolveLoginReturnPath({
@@ -73,12 +71,19 @@ function LoginClient() {
     setReturnTo(resolved);
     setReturnPathReady(true);
 
+    rememberLoginReturnPath(resolved);
+
+    // Restore a pending OTP step after a refresh: email + return path only.
     try {
-      // AuthContext reads this value when it builds the OAuth redirect.
-      window.localStorage.setItem('login_redirect_path', resolved);
-    } catch {
-      // The in-memory value still drives router.push(returnTo).
-    }
+      const pending = window.sessionStorage.getItem(PENDING_OTP_KEY);
+      if (pending) {
+        const parsed = JSON.parse(pending) as { email?: unknown };
+        if (typeof parsed.email === 'string' && parsed.email) {
+          setEmail(parsed.email);
+          setEmailSent(true);
+        }
+      }
+    } catch { /* ignore */ }
   }, [requestedReturnTo]);
 
   useEffect(() => {
@@ -123,11 +128,21 @@ function LoginClient() {
     window.location.replace(`/auth/callback?${callback.toString()}`);
   }, [requestedReturnTo, returnTo, searchParams]);
 
+  const navigatedRef = useRef(false);
+  const finishReturn = () => {
+    if (navigatedRef.current) return;
+    navigatedRef.current = true;
+    clearStoredLoginReturnPath();
+    try { window.sessionStorage.removeItem(PENDING_OTP_KEY); } catch { /* ignore */ }
+    router.replace(returnTo);
+  };
+
   useEffect(() => {
     if (!isLoading && user && returnPathReady) {
-      router.push(returnTo);
+      finishReturn();
     }
-  }, [user, isLoading, router, returnTo, returnPathReady]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user, isLoading, returnTo, returnPathReady]);
 
   useEffect(() => {
     if (emailSent) {
@@ -162,7 +177,7 @@ function LoginClient() {
 
     try {
       await signInWithPasskey();
-      router.push(returnTo);
+      finishReturn();
     } catch (error) {
       setErrorMsg(errorMessage(error, 'Passkey authentication failed.'));
       setPending(null);
@@ -230,7 +245,7 @@ function LoginClient() {
         });
       }
 
-      router.push(returnTo);
+      finishReturn();
     } catch (error) {
       setErrorMsg(errorMessage(error, 'Wallet authentication failed.'));
       setPending(null);
@@ -263,6 +278,9 @@ function LoginClient() {
 
       setEmail(normalizedEmail);
       setEmailSent(true);
+      try {
+        window.sessionStorage.setItem(PENDING_OTP_KEY, JSON.stringify({ email: normalizedEmail }));
+      } catch { /* ignore */ }
     } catch (error) {
       setErrorMsg(errorMessage(error, 'The sign-in code could not be sent.'));
     } finally {
@@ -291,7 +309,7 @@ function LoginClient() {
 
       if (error) throw error;
 
-      router.push(returnTo);
+      finishReturn();
     } catch (error) {
       setErrorMsg(errorMessage(error, 'That verification code is not valid.'));
       setPending(null);
@@ -302,6 +320,28 @@ function LoginClient() {
     setEmailSent(false);
     setOtpToken('');
     setErrorMsg(null);
+    try { window.sessionStorage.removeItem(PENDING_OTP_KEY); } catch { /* ignore */ }
+  };
+
+  const handleResendOtp = async () => {
+    if (isBusy || !email) return;
+    setPending('email');
+    setErrorMsg(null);
+    try {
+      const { error } = await supabase.auth.signInWithOtp({
+        email,
+        options: {
+          emailRedirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(returnTo)}`,
+          shouldCreateUser: true,
+        },
+      });
+      if (error) throw error;
+      setOtpToken('');
+    } catch (error) {
+      setErrorMsg(errorMessage(error, 'The sign-in code could not be resent.'));
+    } finally {
+      setPending(null);
+    }
   };
 
   return (
@@ -457,6 +497,14 @@ function LoginClient() {
                   className="min-h-[48px] w-full border border-zinc-900 bg-zinc-900 px-5 text-[11px] font-medium uppercase tracking-[0.18em] text-white transition-colors hover:bg-zinc-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-zinc-900 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {pending === 'email' ? 'Verifying…' : 'Verify and sign in'}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleResendOtp}
+                  disabled={pending === 'email'}
+                  className="min-h-[44px] w-full text-center text-[10px] uppercase tracking-[0.18em] text-zinc-500 transition-colors hover:text-zinc-900 disabled:opacity-50"
+                >
+                  {pending === 'email' ? 'Sending…' : 'Resend code'}
                 </button>
                 <button
                   type="button"

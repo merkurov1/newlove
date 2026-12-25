@@ -19,6 +19,8 @@ const LANGUAGE_SWITCHER_LABEL: Record<Language, string> = {
   fr: 'Choix de la langue',
   es: 'Selección de idioma',
   ar: 'اختيار اللغة',
+  it: 'Selezione della lingua',
+  tr: 'Dil seçimi',
 };
 
 function rememberLanguage(language: Language) {

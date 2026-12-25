@@ -2,6 +2,7 @@
 
 "use client";
 import { useState, useEffect, useCallback } from "react";
+import { currentLoginReturnPath, rememberLoginReturnPath } from '@/lib/auth/returnPath';
 import ModernLoginModal from "./ModernLoginModal";
 import Image from "next/image";
 import { useAuth } from '@/components/AuthContext';
@@ -40,7 +41,7 @@ export default function LoginButton() {
 
   const handleOpen = () => {
     if (typeof window !== 'undefined') {
-      localStorage.setItem('login_redirect_path', window.location.pathname + window.location.search);
+      rememberLoginReturnPath(currentLoginReturnPath('/'));
       // request header to close mobile menu if it's open
       try { window.dispatchEvent(new Event('newlove:close-mobile-menu')); } catch (e) {}
     }

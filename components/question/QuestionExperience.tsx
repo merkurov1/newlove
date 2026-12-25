@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { rememberLoginReturnPath } from '@/lib/auth/returnPath';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 
@@ -206,7 +207,7 @@ export default function QuestionExperience({
     const returnPath = `/question?q=${encodeURIComponent(questionId)}`;
 
     try {
-      window.localStorage.setItem('login_redirect_path', returnPath);
+      rememberLoginReturnPath(returnPath);
       window.sessionStorage.setItem(returnFlagKey(questionId), '1');
     } catch {
       // ModernLoginModal still uses the current browser context.

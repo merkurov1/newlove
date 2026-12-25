@@ -11,6 +11,7 @@ import {
   TEMPLE_LANGUAGES,
 } from '@/lib/i18n/config';
 import { flowIssuePath } from '@/lib/flow-issue/urls';
+import { KITCHEN_LANGUAGES, kitchenAlternates, kitchenPath } from '@/lib/kitchen/content';
 
 /**
  * Deterministic sitemap construction.
@@ -157,7 +158,7 @@ export function buildStaticSitemapEntries(): SitemapEntry[] {
   for (const route of PUBLIC_ROUTES) {
     if (NON_CANONICAL_STATIC_ROUTES.has(route)) continue;
 
-    const priority = route === '/' ? 1 : route === '/lobby' || route === '/advising' ? 0.9 : 0.7;
+    const priority = route === '/' ? 1 : route === '/temple' || route === '/heartandangel' ? 0.95 : route === '/heartandangel/card' || route === '/lobby' || route === '/advising' ? 0.9 : route.startsWith('/heartandangel/') ? 0.85 : 0.7;
     const section = SECTION_BY_PATH[route];
 
     // The Temple is a route tree, not one path. Every real ritual URL gets its
@@ -179,6 +180,14 @@ export function buildStaticSitemapEntries(): SitemapEntry[] {
         );
       }
 
+      continue;
+    }
+
+    if (route === '/kitchen') {
+      const alternates = kitchenAlternates();
+      for (const language of KITCHEN_LANGUAGES) {
+        entries.push(createEntry(kitchenPath(language), undefined, 0.85, alternates));
+      }
       continue;
     }
 
@@ -263,7 +272,7 @@ export function buildDynamicSitemapEntries(sources: SitemapSources): SitemapEntr
     // A tag needs a real slug; falling back to its display name produces a
     // non-canonical `/tags/<name>` URL that may not resolve deterministically.
     const slug = cleanSlug(tag.slug);
-    if (!slug) continue;
+    if (!slug || slug === 'aucti') continue;
 
     entries.push(createEntry(`/tags/${encodeURIComponent(slug)}`, undefined, 0.4));
   }
@@ -271,7 +280,7 @@ export function buildDynamicSitemapEntries(sources: SitemapSources): SitemapEntr
   for (const lot of sources.lots || []) {
     if (lot.status !== 'published') continue;
     const id = cleanSlug(lot.id);
-    if (!id) continue;
+    if (!id || /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) continue;
 
     entries.push(
       createEntry(`/lots/${encodeURIComponent(id)}`, parseLastModified(lot.created_at), 0.4)
@@ -283,7 +292,7 @@ export function buildDynamicSitemapEntries(sources: SitemapSources): SitemapEntr
     if (!slug) continue;
 
     entries.push(
-      createEntry(`/media/record/${encodeURIComponent(slug)}`, parseLastModified(record.date), 0.5)
+      createEntry(`/media/record/${encodeURIComponent(slug)}`, parseLastModified(record.date), 0.3)
     );
   }
 

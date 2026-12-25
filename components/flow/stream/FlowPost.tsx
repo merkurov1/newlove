@@ -72,7 +72,7 @@ function containerClass(kind: FlowPostKind): string {
 }
 
 function imageAlt(image: FlowImage, index: number): string {
-  return image.caption || image.alt || `Image ${index + 1}`;
+  return image.caption || image.alt || 'Photograph from Flow by Anton Merkurov';
 }
 
 function imageRatio(image: FlowImage, fallback: string): string {

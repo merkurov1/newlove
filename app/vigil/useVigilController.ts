@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { rememberLoginReturnPath } from '@/lib/auth/returnPath';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase-browser';
 import usePrefersReducedMotion from '@/components/pierrot/usePrefersReducedMotion';
@@ -464,7 +465,7 @@ export function useVigilController() {
 
     if (!telegramContext) {
       try {
-        window.localStorage.setItem('login_redirect_path', returnPath);
+        rememberLoginReturnPath(returnPath);
       } catch {
         // Private browsing can block storage; the URL already carries `next`.
       }

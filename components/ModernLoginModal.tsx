@@ -8,7 +8,7 @@ import injectedModule from '@web3-onboard/injected-wallets';
 import walletConnectModule from '@web3-onboard/walletconnect';
 import { ethers } from 'ethers';
 import { createClient as createBrowserClient } from '@/lib/supabase-browser';
-import { safeLoginReturnPath } from '@/lib/auth/returnPath';
+import { clearStoredLoginReturnPath } from '@/lib/auth/returnPath';
 
 const supabase = createBrowserClient();
 
@@ -109,105 +109,43 @@ export default function ModernLoginModal({
       const signer = await ethersProvider.getSigner();
 
       const domain = window.location.host;
-      const uri = window.location.origin;
-      const version = '1';
-      const chainId = '1';
-      const nonce = Math.floor(Math.random() * 1e16).toString();
-      const issuedAt = new Date().toISOString();
-      const statement = 'Sign in with Ethereum to the app.';
-      const message = `${domain} wants you to sign in with your Ethereum account:\n${address}\n\n${statement}\n\nURI: ${uri}\nVersion: ${version}\nChain ID: ${chainId}\nNonce: ${nonce}\nIssued At: ${issuedAt}`;
-      const signature = await signer.signMessage(message);
-      const { data, error } = await supabase.auth.signInWithWeb3({ chain: 'ethereum', message, signature: signature as any });
-      if (error) {
-        setWeb3Error(error.message || String(error));
-      } else {
-        // Try to hydrate client-side session immediately so UI updates without a full page reload.
-        try {
-          const { data: sessionData } = await supabase.auth.getSession();
-          const s = (sessionData as any)?.session || null;
-          if (s && s.user) {
-            // persist minimal user info to localStorage to notify other tabs and useSupabaseSession
-            const toStore = { id: s.user.id, email: s.user.email, name: s.user.user_metadata?.name || s.user.name, image: s.user.user_metadata?.avatar_url || s.user.picture || s.user.image, role: s.user.role };
-            try { localStorage.setItem('newlove_auth_user', JSON.stringify(toStore)); } catch (e) {}
-            // Broadcast via BroadcastChannel if available
-            try {
-              if (typeof BroadcastChannel !== 'undefined') {
-                const bc = new BroadcastChannel('newlove-auth');
-                try { bc.postMessage({ type: 'login', user: toStore }); } catch (e) {}
-                try { bc.close(); } catch (e) {}
-              }
-            } catch (e) {}
-            // Emit a global event that useSupabaseSession listens for
-            try { window.dispatchEvent(new Event('supabase:session-changed')); } catch (e) {}
-            // Also sync server-side cookie so Server Components see the session
-            try {
-              // POST access/refresh tokens to server endpoint which will set HttpOnly cookies
-              await fetch('/api/auth/set-cookie', {
-                  method: 'POST',
-                  credentials: 'same-origin',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({ access_token: s.access_token, refresh_token: s.refresh_token, expires_at: s.expires_at }),
-                });
-              // Force a server-side refresh so RSCs re-render with the authenticated session
-              try { router.refresh(); } catch (e) { /* ignore */ }
-
-              // Ensure an application-level user/profile row exists by upserting
-              try {
-                await fetch('/api/auth/upsert', {
-                  method: 'POST',
-                  credentials: 'same-origin',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({ id: s.user.id, email: s.user.email, name: s.user.user_metadata?.name || s.user.name || null, image: s.user.user_metadata?.avatar_url || s.user.picture || s.user.image || null }),
-                });
-              } catch (e) {
-                // non-fatal: upsert failure should not block client UI
-                console.warn('Failed to upsert app user after SIWE:', e);
-              }
-            } catch (e) {
-              // non-fatal
-              console.warn('Failed to sync session cookie with server:', e);
-            }
-          }
-        } catch (e) {
-          // ignore session hydration errors
-        }
+      const statement = 'Sign in to Merkurov Ecosystem';
+      const nonceResponse = await fetch('/api/auth/wallet/nonce', { method: 'POST' });
+      const nonceData = await nonceResponse.json().catch(() => ({}));
+      if (!nonceResponse.ok || typeof nonceData.nonce !== 'string') {
+        throw new Error(nonceData.error || 'Wallet sign-in is unavailable.');
       }
+      const message = [
+        `${domain} wants you to sign in with your Ethereum account:`,
+        address,
+        '',
+        statement,
+        '',
+        `URI: ${window.location.origin}`,
+        'Version: 1',
+        'Chain ID: 1',
+        `Nonce: ${nonceData.nonce}`,
+        `Issued At: ${new Date().toISOString()}`,
+      ].join('\n');
+      const signature = await signer.signMessage(message);
+      const res = await fetch('/api/auth/wallet', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ address, message, signature }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Authentication failed');
+      if (data.session) {
+        await supabase.auth.setSession({
+          access_token: data.session.access_token,
+          refresh_token: data.session.refresh_token,
+        });
+      }
+      // Stay on the page that opened the modal; refresh server components.
+      clearStoredLoginReturnPath();
+      router.refresh();
     } catch (e: any) {
       setWeb3Error(e?.message || String(e));
-    }
-    setLoading(false);
-  };
-
-  const handleGoogle = async () => {
-    // Close modal before redirecting to OAuth so UI isn't blocked
-    if (typeof onClose === 'function') onClose();
-    setLoading(true);
-    try {
-      // OAuth must return through the normal login callback so the server can
-      // exchange the code and preserve the page that opened the modal.
-      const currentPath =
-        typeof window !== 'undefined'
-          ? `${window.location.pathname}${window.location.search}${window.location.hash}`
-          : '/';
-      const returnPath = safeLoginReturnPath(currentPath) ?? '/';
-      const callbackUrl =
-        typeof window !== 'undefined'
-          ? `${window.location.origin}/login?next=${encodeURIComponent(returnPath)}`
-          : undefined;
-      try {
-        if (typeof window !== 'undefined') {
-          localStorage.setItem('login_redirect_path', returnPath);
-        }
-      } catch {
-        // The callback URL still carries the return path when storage is blocked.
-      }
-      const { error } = await supabase.auth.signInWithOAuth({
-        provider: 'google',
-        options: { redirectTo: callbackUrl },
-      } as any);
-      if (error) setWeb3Error(error.message);
-    } catch (e: any) {
-      setWeb3Error(e.message || String(e));
     }
     setLoading(false);
   };

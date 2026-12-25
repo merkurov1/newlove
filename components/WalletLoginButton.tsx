@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { createClient } from '@/lib/supabase-browser';
 import { Wallet } from 'lucide-react';
+import { clearStoredLoginReturnPath, currentLoginReturnPath, readStoredLoginReturnPath } from '@/lib/auth/returnPath';
 
 export default function WalletAuthButton({ onAuthenticated }: { onAuthenticated?: () => void }) {
   const [loading, setLoading] = useState(false);
@@ -69,10 +70,15 @@ export default function WalletAuthButton({ onAuthenticated }: { onAuthenticated?
         });
       }
 
+      const returnPath =
+        window.location.pathname === '/login'
+          ? readStoredLoginReturnPath() ?? '/'
+          : currentLoginReturnPath('/');
+      clearStoredLoginReturnPath();
       if (onAuthenticated) {
         onAuthenticated();
       } else {
-        window.location.href = '/art-engine';
+        window.location.href = returnPath;
       }
     } catch (err: any) {
       console.error(err);

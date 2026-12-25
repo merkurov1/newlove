@@ -18,6 +18,9 @@ export function invalidateFlowCache(): void {
   try {
     revalidatePath('/flow');
     revalidatePath('/flow/[slug]', 'page');
+    revalidatePath('/heartandangel');
+    revalidatePath('/heartandangel/strips');
+    revalidatePath('/heartandangel/strips/[slug]', 'page');
   } catch {
     // revalidatePath is only available inside a Next.js request context.
   }

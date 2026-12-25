@@ -18,6 +18,10 @@ import {
   urlDedupeKey,
 } from "./utils";
 import { resolveFlowComposerLanguage } from "@/lib/flow/language";
+import {
+  applyFlowClassification,
+  type FlowClassification,
+} from "@/lib/flow/classification";
 
 interface UseNewPostModalParams {
   open: boolean;
@@ -1381,8 +1385,29 @@ export function useNewPostModal({
     };
   }, [busy, finish, handleClose, isClearing, open]);
 
+  // Classification is saved through its own endpoint; mirror it into the
+  // loaded item so a later composer Save (which sends complete metadata)
+  // does not overwrite it with the stale copy.
+  const applyClassification = useCallback(
+    (classification: FlowClassification) => {
+      setItem((current: any) =>
+        current
+          ? {
+              ...current,
+              metadata: applyFlowClassification(
+                current.metadata,
+                classification
+              ),
+            }
+          : current
+      );
+    },
+    []
+  );
+
   return {
     item,
+    applyClassification,
     title,
     setTitle,
     bodyMd,

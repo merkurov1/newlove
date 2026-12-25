@@ -3,6 +3,8 @@ import HeartAndAngelHub from '@/components/HeartAndAngelHub';
 import { JsonLd } from '@/components/seo/JsonLd';
 import { PageEvent } from '@/components/analytics/PageEvent';
 import { pageMetadata, ROUTE_COPY } from '@/lib/seo';
+import { getLatestStrip } from '@/lib/heartandangel/strips';
+import { getLatestVideo } from '@/lib/heartandangel/videos';
 import {
   breadcrumbJsonLd,
   collectionPageJsonLd,
@@ -47,7 +49,24 @@ export const metadata: Metadata = pageMetadata({
   },
 });
 
-export default function HeartAndAngelPage() {
+export const revalidate = 1800;
+
+function dateLabel(value: string | null): string | null {
+  if (!value) return null;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  return date.toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
+}
+
+export default async function HeartAndAngelPage() {
+  const [latestStrip, latestVideo] = await Promise.all([
+    getLatestStrip().catch(() => null),
+    getLatestVideo().catch(() => null),
+  ]);
   return (
     <>
       <PageEvent
@@ -79,7 +98,23 @@ export default function HeartAndAngelPage() {
           { name: 'Heart & Angel', path: '/heartandangel' },
         ])}
       />
-      <HeartAndAngelHub />
+      <HeartAndAngelHub
+        latest={{
+          strip: latestStrip
+            ? {
+                title: latestStrip.title,
+                slug: latestStrip.slug,
+                dateLabel: dateLabel(latestStrip.publishedAt),
+              }
+            : null,
+          video: latestVideo
+            ? {
+                title: latestVideo.title,
+                dateLabel: dateLabel(latestVideo.publishedAt),
+              }
+            : null,
+        }}
+      />
     </>
   );
 }

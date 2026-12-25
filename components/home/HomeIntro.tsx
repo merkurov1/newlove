@@ -42,7 +42,7 @@ export function HomeIntro() {
             <dl className="divide-y divide-[rgba(29,27,24,0.13)] border-y border-[rgba(29,27,24,0.13)]">
               <div className="grid gap-2 py-4 sm:grid-cols-[9rem_minmax(0,1fr)]">
                 <dt className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#6F6A60]">Works as</dt>
-                <dd className="font-serif text-xl leading-snug text-[#1D1B18]">Digital strategist, art dealer, heritage architect</dd>
+                <dd className="font-serif text-xl leading-snug text-[#1D1B18]">Artist and art dealer, creator of Heart & Angel</dd>
               </div>
               <div className="grid gap-2 py-4 sm:grid-cols-[9rem_minmax(0,1fr)]">
                 <dt className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#6F6A60]">Descends from</dt>

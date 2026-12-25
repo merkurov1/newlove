@@ -14,6 +14,7 @@ export default function WhisperActions({ id }: { id: string }) {
   const [replySuccess, setReplySuccess] = useState(false);
 
   const handleTranscribe = async () => {
+    if (transcribing) return;
     setTranscribeError(null);
     setTranscribedText(null);
     if (!id) {
@@ -41,9 +42,10 @@ export default function WhisperActions({ id }: { id: string }) {
 
   const handleReply = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
+    if (replying) return;
     setReplyError(null);
     setReplySuccess(false);
-    if (!id || !replyMessage) {
+    if (!id || !replyMessage.trim()) {
       setReplyError('Enter a message');
       return;
     }
@@ -52,7 +54,7 @@ export default function WhisperActions({ id }: { id: string }) {
       const res = await fetch('/api/whispers/reply', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ whisperId: id, message: replyMessage }),
+        body: JSON.stringify({ whisperId: id, message: replyMessage.trim() }),
       });
       const data = await res.json();
       if (!res.ok || !data.ok) throw new Error(data.error || `status ${res.status}`);

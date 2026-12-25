@@ -57,11 +57,9 @@ export default async function Home() {
               <span className="font-serif italic text-[#847E73]">&amp; Cultural Capital</span>
             </h1>
             <p className="max-w-[780px] font-serif text-2xl leading-tight text-[#1D1B18] sm:text-3xl lg:text-[34px]">
-              Anton Merkurov is a{' '}
-              <PierrotSectionLink href="/advising" sectionId="advising" className="underline decoration-[#1D1B18]/30 underline-offset-4 hover:decoration-[#1D1B18] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#1D1B18]">digital strategist</PierrotSectionLink>,{' '}
-              <Link href="/art-engine" className="underline decoration-[#1D1B18]/30 underline-offset-4 hover:decoration-[#1D1B18] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#1D1B18]">art dealer</Link> and{' '}
-              <PierrotSectionLink href="/heritage" sectionId="heritage" className="underline decoration-[#1D1B18]/30 underline-offset-4 hover:decoration-[#1D1B18] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#1D1B18]">heritage architect</PierrotSectionLink>{' '}
-              working where technology, culture and capital meet.
+              Anton Merkurov is an artist and{' '}
+              <Link href="/art-engine" className="underline decoration-[#1D1B18]/30 underline-offset-4 hover:decoration-[#1D1B18] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#1D1B18]">art dealer</Link>, creator of{' '}
+              <Link href="/heartandangel" className="underline decoration-[#1D1B18]/30 underline-offset-4 hover:decoration-[#1D1B18] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#1D1B18]">Heart &amp; Angel</Link>, a living digital mythology.
             </p>
             <div className="mt-10 flex flex-wrap justify-center gap-3">
               <PierrotSectionLink href="/advising" sectionId="advising" className="inline-flex min-h-11 items-center gap-3 rounded-full bg-[#1D1B18] px-7 py-3.5 font-serif text-base italic tracking-wide text-[#F5F2EB] transition-colors hover:bg-[#6F6A60] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#1D1B18] sm:px-8">
@@ -70,6 +68,9 @@ export default async function Home() {
               <PierrotSectionLink href="/lobby" sectionId="lobby" className="inline-flex min-h-11 items-center gap-3 rounded-full border border-[#1D1B18]/15 bg-white/55 px-7 py-3.5 font-serif text-base italic tracking-wide text-[#1D1B18] backdrop-blur-md transition-colors hover:bg-[#1D1B18] hover:text-[#F5F2EB] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#1D1B18] sm:px-8">
                 Enter The Lobby <ArrowUpRight size={17} aria-hidden="true" />
               </PierrotSectionLink>
+              <Link href="/temple" className="inline-flex min-h-11 items-center gap-3 rounded-full border border-[#1D1B18]/15 bg-white/55 px-7 py-3.5 font-serif text-base italic tracking-wide text-[#1D1B18] backdrop-blur-md transition-colors hover:bg-[#1D1B18] hover:text-[#F5F2EB] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#1D1B18] sm:px-8">
+                Enter the Temple <ArrowUpRight size={17} aria-hidden="true" />
+              </Link>
             </div>
           </section>
 

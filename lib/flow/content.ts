@@ -23,8 +23,15 @@ import {
   type ImdbMetadata,
 } from './imdb';
 import { normalizeFlowCategory, type FlowCategorySlug } from './categories';
+import {
+  normalizeFlowFormat,
+  normalizeFlowProject,
+  type FlowFormatSlug,
+  type FlowProjectSlug,
+} from './classification';
 
 export type { FlowCategorySlug } from './categories';
+export type { FlowFormatSlug, FlowProjectSlug } from './classification';
 
 export const FLOW_SITE_URL = 'https://www.merkurov.love';
 export const FLOW_HOME_PATH = '/flow';
@@ -130,6 +137,10 @@ export type FlowContent = {
   contentType: FlowContentType;
   /** Validated `metadata.category` slug, or `null` when absent/unknown. */
   category: FlowCategorySlug | null;
+  /** Validated `metadata.project` slug, independent of category. */
+  project: FlowProjectSlug | null;
+  /** Validated `metadata.format` slug, independent of type/category. */
+  format: FlowFormatSlug | null;
   title: string;
   titleSource: FlowTitleSource;
   description: string;
@@ -1336,6 +1347,8 @@ export function normalizeFlowItem(
     rawType,
     contentType,
     category: normalizeFlowCategory(metadata.category),
+    project: normalizeFlowProject(metadata.project),
+    format: normalizeFlowFormat(metadata.format),
     title,
     titleSource,
     description: truncateGraphemes(description, 300).trim(),

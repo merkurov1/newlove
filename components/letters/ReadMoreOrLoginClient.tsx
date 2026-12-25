@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { currentLoginReturnPath, rememberLoginReturnPath } from '@/lib/auth/returnPath';
 import { createBrowserClient } from '@supabase/ssr';
 import { useRouter, usePathname } from 'next/navigation';
 import ModernLoginModal from '@/components/ModernLoginModal';
@@ -18,7 +19,7 @@ const ReadMoreOrLoginClient: FC = () => {
 
   const handleOpen = () => {
     if (typeof window !== 'undefined') {
-      localStorage.setItem('login_redirect_path', window.location.pathname + window.location.search);
+      rememberLoginReturnPath(currentLoginReturnPath('/'));
       try {
         window.dispatchEvent(new Event('newlove:close-mobile-menu'));
       } catch (e) {}

@@ -174,16 +174,17 @@ describe('dynamic sitemap sources', () => {
     expect(entries.map((entry) => entry.url)).toEqual([`${SITE}/tags/auction`]);
   });
 
-  it('includes only published lots', () => {
+  it('includes only published lots with human-readable ids, dropping UUID lots', () => {
     const entries = buildDynamicSitemapEntries({
       lots: [
+        { id: 'fontana-lot', status: 'published' },
         { id: '7b38bd28-2af9-4da6-b4f6-572173041b75', status: 'published' },
         { id: 'draft-lot', status: 'draft' },
       ],
     });
 
     expect(entries.map((entry) => entry.url)).toEqual([
-      `${SITE}/lots/7b38bd28-2af9-4da6-b4f6-572173041b75`,
+      `${SITE}/lots/fontana-lot`,
     ]);
   });
 

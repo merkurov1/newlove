@@ -2730,6 +2730,31 @@
 
 /* --- Footer ------------------------------------------------------------- */
 
+/* A quiet door to the same Temple in Telegram, after the rituals and
+   Pierrot, before the footer — present, never competing with the altar. */
+.telegramLine {
+  margin: clamp(1.75rem, 4vw, 2.75rem) 0 0;
+  color: var(--muted);
+  font-size: 14px;
+  letter-spacing: 0.04em;
+  line-height: 1.6;
+  text-align: center;
+}
+
+.telegramLink {
+  color: var(--gold);
+  text-decoration: none;
+  border-bottom: 1px solid rgba(216, 178, 106, 0.35);
+  padding-bottom: 1px;
+  transition: border-color 0.25s ease, color 0.25s ease;
+}
+
+.telegramLink:hover,
+.telegramLink:focus-visible {
+  color: #fbf1de;
+  border-bottom-color: currentColor;
+}
+
 .footer {
   display: flex;
   flex-wrap: wrap;

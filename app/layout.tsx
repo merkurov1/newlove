@@ -34,7 +34,6 @@ import {
   DEFAULT_LANGUAGE,
   getDirection,
   isLanguage,
-  isTempleLanguage,
 } from '@/lib/i18n/config';
 import { GoogleAnalytics } from '@/components/analytics/GoogleAnalytics';
 import { TELEGRAM_SDK_BOOTSTRAP } from '@/lib/telegram/sdkBootstrap';
@@ -62,7 +61,7 @@ export const metadata: Metadata = {
   },
 
   description:
-    'The official website of Anton Merkurov: art, heritage, advising, publishing and digital projects.',
+    'Anton Merkurov is an artist and art dealer, creator of Heart & Angel, a living digital mythology.',
 
   applicationName: SITE_NAME,
   keywords: [
@@ -73,7 +72,8 @@ export const metadata: Metadata = {
     'art dealer',
     'Soviet avant-garde',
     'art market',
-    'digital strategy',
+    'Heart & Angel',
+    'Digital Temple',
   ],
 
   authors: [{ name: PERSON_NAME, url: SITE_URL }],
@@ -85,7 +85,7 @@ export const metadata: Metadata = {
   openGraph: {
     title: 'Anton Merkurov — Art, Love & Money',
     description:
-      'The official website of Anton Merkurov: art, heritage, advising, publishing and digital projects.',
+      'Anton Merkurov is an artist and art dealer, creator of Heart & Angel, a living digital mythology.',
     siteName: SITE_NAME,
     locale: SITE_LOCALE,
     type: 'website',
@@ -103,7 +103,7 @@ export const metadata: Metadata = {
     card: 'summary_large_image',
     title: 'Anton Merkurov — Art, Love & Money',
     description:
-      'The official website of Anton Merkurov: art, heritage, advising, publishing and digital projects.',
+      'Anton Merkurov is an artist and art dealer, creator of Heart & Angel, a living digital mythology.',
     images: [DEFAULT_OG_IMAGE],
     creator: SOCIAL_HANDLE,
     site: SOCIAL_HANDLE,
@@ -161,11 +161,7 @@ export default async function RootLayout({
   const requestHeaders = await headers();
   const pathLocale = requestHeaders.get('x-path-locale') || DEFAULT_LANGUAGE;
   const htmlLanguage = isLanguage(pathLocale) ? pathLocale : DEFAULT_LANGUAGE;
-  // Temple locales are LTR. Existing FR/AR sections keep their previous
-  // direction handling and are not part of this task.
-  const htmlDirection = isTempleLanguage(htmlLanguage)
-    ? getDirection(htmlLanguage)
-    : 'ltr';
+  const htmlDirection = getDirection(htmlLanguage);
 
   return (
     <html lang={htmlLanguage} dir={htmlDirection} suppressHydrationWarning>
