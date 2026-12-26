@@ -155,6 +155,7 @@ jest.mock('@/lib/tributes/analytics', () => ({
 }));
 
 jest.mock('@/lib/tributes/checkoutClient', () => ({
+  captureTributeUtm: jest.fn(),
   createTributeCheckout: jest.fn(async () => ({
     url: 'https://checkout.stripe.com/c/pay/test',
     sessionId: 'cs_test_1234567890',
@@ -823,10 +824,10 @@ describe('Temple home composition', () => {
       within(tribute).getByRole('button', { name: /Support the Temple with \$5/ })
     ).toBeInTheDocument();
     expect(
-      within(tribute).getByRole('button', { name: /Support the Temple with \$20/ })
+      within(tribute).getByRole('button', { name: /Support the Temple with \$10/ })
     ).toBeInTheDocument();
     expect(
-      within(tribute).getByRole('button', { name: /Support the Temple with \$100/ })
+      within(tribute).getByRole('button', { name: /Support the Temple with \$25/ })
     ).toBeInTheDocument();
     expect(screen.queryByTestId('shared-vigil-group')).toBeNull();
   });
@@ -920,11 +921,11 @@ describe('Temple home composition', () => {
   it('never routes a specific amount through /tribute', async () => {
     render(<TempleClient />);
 
-    fireEvent.click(screen.getByRole('button', { name: /Support the Temple with \$20/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Support the Temple with \$10/ }));
 
     await waitFor(() => {
       expect(checkoutClient.createTributeCheckout).toHaveBeenCalledWith(
-        expect.objectContaining({ amount: 20 })
+        expect.objectContaining({ amount: 10 })
       );
     });
 

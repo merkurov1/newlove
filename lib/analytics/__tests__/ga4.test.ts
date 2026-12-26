@@ -98,6 +98,39 @@ describe('GA4 payload safety', () => {
     });
   });
 
+  it('passes GA4 ecommerce items with only the allowed item fields', () => {
+    const clean = sanitizeGaParams({
+      currency: 'USD',
+      value: 4.99,
+      transaction_id: 'cs_test_123',
+      items: [
+        {
+          item_id: 'unframed_book',
+          item_name: 'UNFRAMED Manuscript Access',
+          item_category: 'book',
+          price: 4.99,
+          quantity: 1,
+          email: 'buyer@example.com',
+        },
+      ],
+    });
+
+    expect(clean).toEqual({
+      currency: 'USD',
+      value: 4.99,
+      transaction_id: 'cs_test_123',
+      items: [
+        {
+          item_id: 'unframed_book',
+          item_name: 'UNFRAMED Manuscript Access',
+          item_category: 'book',
+          price: 4.99,
+          quantity: 1,
+        },
+      ],
+    });
+  });
+
   it('rejects invalid GA4 event names', () => {
     setProduction(true);
     expect(trackGaEvent('Not A Valid Name', { section: 'flow' })).toBe(false);

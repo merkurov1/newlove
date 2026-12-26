@@ -46,7 +46,12 @@ import { useTempleFeed } from '@/hooks/useTempleFeed';
 import { supabase } from '@/lib/supabase-browser';
 import { TEMPLE_TRACE_LIMIT, type TempleFeedPayload } from '@/lib/temple/feed';
 import { trackTributeCheckoutCreated, trackTributeSupportView } from '@/lib/tributes/analytics';
-import { createTributeCheckout, openSecureCheckout } from '@/lib/tributes/checkoutClient';
+import {
+  captureTributeUtm,
+  createTributeCheckout,
+  openSecureCheckout,
+} from '@/lib/tributes/checkoutClient';
+import { TRIBUTE_PRESETS } from '@/lib/tributes/amount';
 import { useTempleLocale } from '@/components/temple/TempleLocaleProvider';
 import { usePierrotOptional } from '@/components/pierrot/PierrotContext';
 import TempleLanguageSwitcher from '@/components/i18n/TempleLanguageSwitcher';
@@ -600,6 +605,7 @@ export default function TempleClient({
   }, []);
 
   useEffect(() => {
+    captureTributeUtm(window.location.search);
     trackTributeSupportView('temple_home');
   }, []);
 
@@ -769,9 +775,10 @@ export default function TempleClient({
           locale: language,
           publicIdentity: readPublicIdentityPreference(),
           search: typeof window !== 'undefined' ? window.location.search : null,
+          source: 'temple_home',
         });
 
-        trackTributeCheckoutCreated(amount);
+        trackTributeCheckoutCreated(amount, 'temple_home');
         openSecureCheckout(url);
 
         // Keep the button in its pending state while the browser or Telegram
@@ -1482,7 +1489,7 @@ export default function TempleClient({
             </div>
 
             <div className={styles.candleRow} role="group" aria-label={t.supportAmountGroup}>
-              {[5, 20, 100].map((amount) => (
+              {TRIBUTE_PRESETS.map((amount) => (
                 <div key={amount} className={styles.candle}>
                   <div className={styles.candleAltar} aria-hidden="true">
                     <span className={styles.candleFlame} />

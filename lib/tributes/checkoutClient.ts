@@ -1,4 +1,5 @@
 import { readPierrotTributeAttribution } from '@/lib/pierrot/orderAttribution';
+import { utmRequestField } from '@/lib/analytics/utm';
 
 export type TributeCheckoutRequest = {
   amount: number;
@@ -10,7 +11,70 @@ export type TributeCheckoutRequest = {
   search?: string | null;
   /** Return the checkout to the same localized Tribute page. */
   locale?: 'en' | 'ru' | 'de' | 'fr' | 'es';
+  /** Where support was asked for, e.g. `ritual_complete:calm`. Attribution only. */
+  source?: string;
 };
+
+const UTM_KEYS = [
+  'utm_source',
+  'utm_medium',
+  'utm_campaign',
+  'utm_content',
+  'utm_term',
+] as const;
+const UTM_STORAGE_KEY = 'temple:tribute:utm';
+
+function utmFromSearch(search: string | null | undefined): Record<string, string> {
+  const utm: Record<string, string> = {};
+  if (!search) return utm;
+  try {
+    const params = new URLSearchParams(search);
+    for (const key of UTM_KEYS) {
+      const value = params.get(key)?.trim().slice(0, 100);
+      if (value) utm[key] = value;
+    }
+  } catch {
+    // A malformed query string must never block a tribute.
+  }
+  return utm;
+}
+
+/**
+ * Remembers landing UTMs for the session, so attribution survives the walk
+ * from the Temple door (where campaign links land) into a ritual and only
+ * then to checkout. First touch wins; later parameters never overwrite it.
+ */
+export function captureTributeUtm(search: string | null | undefined): void {
+  if (typeof window === 'undefined') return;
+  const utm = utmFromSearch(search);
+  if (Object.keys(utm).length === 0) return;
+  try {
+    if (!window.sessionStorage.getItem(UTM_STORAGE_KEY)) {
+      window.sessionStorage.setItem(UTM_STORAGE_KEY, JSON.stringify(utm));
+    }
+  } catch {
+    // Attribution is best effort; checkout must never depend on storage.
+  }
+}
+
+function readCapturedUtm(): Record<string, string> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const parsed = JSON.parse(
+      window.sessionStorage.getItem(UTM_STORAGE_KEY) || '{}'
+    ) as Record<string, unknown>;
+    const utm: Record<string, string> = {};
+    for (const key of UTM_KEYS) {
+      const value = parsed[key];
+      if (typeof value === 'string' && value.trim()) {
+        utm[key] = value.trim().slice(0, 100);
+      }
+    }
+    return utm;
+  } catch {
+    return {};
+  }
+}
 
 export type TributeCheckout = {
   url: string;
@@ -67,8 +131,11 @@ export async function createTributeCheckout({
   publicIdentity = false,
   search = null,
   locale = 'en',
+  source,
 }: TributeCheckoutRequest): Promise<TributeCheckout> {
   const attribution = readPierrotTributeAttribution(search);
+  captureTributeUtm(search);
+  const utm = { ...utmFromSearch(search), ...readCapturedUtm() };
 
   const response = await fetch('/api/tribute/checkout', {
     method: 'POST',
@@ -83,7 +150,10 @@ export async function createTributeCheckout({
       message,
       public_identity: publicIdentity === true,
       locale,
+      ...(source ? { source } : {}),
+      ...utm,
       ...(attribution ? { pierrotAttribution: attribution } : {}),
+      ...utmRequestField(search),
     }),
   });
 

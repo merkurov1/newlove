@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 
 import { getServerSupabaseClient } from '@/lib/serverAuth';
 import { validateKitchenSubscribe } from '@/lib/kitchen/subscribe';
+import { sendKitchenWelcome } from '@/lib/kitchen/welcomeEmail';
 import {
   NEWSLETTER_BOT_FIELD,
   NEWSLETTER_FORM_STARTED_FIELD,
@@ -57,6 +58,17 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Unavailable' }, { status: 503 });
   }
 
+  // The welcome letter goes only to a genuinely new lead: a repeat signup
+  // must not re-mail the address (and the response shape below never reveals
+  // whether it was already on the list). A failed lookup errs towards not
+  // sending rather than double-sending.
+  const { data: existing, error: lookupError } = await store
+    .from('kitchen_subscribers')
+    .select('email')
+    .eq('email', email)
+    .maybeSingle();
+  const isNewLead = !lookupError && !existing;
+
   // Soft duplicate handling: a repeat signup refreshes language/interests and
   // answers the same success shape, so the response never reveals whether an
   // address was already on the list.
@@ -75,6 +87,17 @@ export async function POST(req: NextRequest) {
   if (error) {
     console.error('Kitchen subscribe failed:', error.code || 'unknown');
     return NextResponse.json({ error: 'Unavailable' }, { status: 503 });
+  }
+
+  if (isNewLead) {
+    // Best effort through the existing Resend mechanism, in the form's
+    // language. A mail failure never fails the saved subscription.
+    const welcome = await sendKitchenWelcome({ email, language }).catch(
+      () => null
+    );
+    if (welcome && welcome.status === 'error') {
+      console.error('Kitchen welcome email failed:', welcome.reason);
+    }
   }
 
   return NextResponse.json({ success: true, status: 'subscribed' });

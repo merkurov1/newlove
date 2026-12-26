@@ -234,6 +234,27 @@ async function resolvePersistedFacebookCredentials(
   }
 }
 
+/**
+ * True while a revoked/expired Facebook token is in its 24h cooldown.
+ * Automatic crossposts then skip Facebook with an honest skipReason instead
+ * of recording a fresh failure on every Flow item.
+ */
+async function facebookInReauthCooldown(
+  supabase: SupabaseClient,
+  now: Date
+): Promise<boolean> {
+  try {
+    const { facebookReauthCooldownActive, loadFacebookConnectionState } =
+      await import('@/lib/meta/facebookConnection');
+    return facebookReauthCooldownActive(
+      await loadFacebookConnectionState(supabase),
+      now
+    );
+  } catch {
+    return false;
+  }
+}
+
 async function recordFacebookConnectionFailure(
   supabase: SupabaseClient,
   code: string,
@@ -989,12 +1010,24 @@ export async function crosspostFlowItem(
       ? await resolvePersistedFacebookCredentials(supabase)
       : null;
 
-  const requestedChannels =
+  // Explicit channel selection / retry / force is the owner testing a fresh
+  // token: never let the reauth cooldown block it.
+  const facebookCooldown =
+    supabase &&
+    wantsFacebook &&
+    !explicitChannels &&
+    !options.retryFailed &&
+    !options.force
+      ? await facebookInReauthCooldown(supabase, startedAt)
+      : false;
+
+  const requestedChannels = (
     explicitChannels ??
     defaultRequestedChannels(
       deps,
       Boolean(persistedFacebook) || isFacebookConfigured()
-    );
+    )
+  ).filter((channel) => !(facebookCooldown && channel === 'facebook'));
   const channelsToAttempt = selectChannels(
     previousState,
     { ...options, channels: requestedChannels },
@@ -1018,6 +1051,23 @@ export async function crosspostFlowItem(
     contentHash,
     imageCount: content.images.length,
   };
+
+  if (
+    facebookCooldown &&
+    state.channels.facebook?.status !== 'published'
+  ) {
+    state.channels.facebook = {
+      ...(state.channels.facebook ?? emptyChannel('skipped')),
+      status: 'skipped',
+      skipReason:
+        'Facebook token needs reauthorization; automatic crosspost paused for 24h after the last failure.',
+      lastError:
+        'Facebook Page access was revoked or expired. Reconnect Facebook to continue.',
+      uncertain: false,
+      contentHash,
+      updatedAt: startedAt.toISOString(),
+    };
+  }
 
   for (const channel of channelsToAttempt) {
     state.channels[channel] = stateForPublishing(

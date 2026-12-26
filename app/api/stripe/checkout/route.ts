@@ -1,4 +1,5 @@
 import Stripe from 'stripe';
+import { utmFromRequest } from '@/lib/analytics/utm';
 
 export const dynamic = 'force-dynamic';
 
@@ -91,6 +92,7 @@ export async function POST(req: Request) {
 
         metadata: {
           type: 'generic_donation_v1',
+          ...utmFromRequest(req, body),
         },
       });
 

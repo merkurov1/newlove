@@ -94,6 +94,41 @@ describe('POST /api/tribute/checkout', () => {
     );
   });
 
+  it('passes placement source and UTMs into Stripe metadata, bounded', async () => {
+    const response = await POST(
+      makeRequest({
+        amount: 10,
+        source: 'ritual_complete:calm',
+        utm_source: 'threads',
+        utm_medium: 'social',
+        utm_campaign: 'temple-14d',
+        utm_content: 'x'.repeat(300),
+      })
+    );
+
+    expect(response.status).toBe(200);
+    const [session] = mockCreateSession.mock.calls[0] as [Record<string, any>];
+    expect(session.metadata).toMatchObject({
+      type: 'tribute_v1',
+      source: 'ritual_complete:calm',
+      utm_source: 'threads',
+      utm_medium: 'social',
+      utm_campaign: 'temple-14d',
+    });
+    expect(session.metadata.utm_content).toHaveLength(100);
+    expect(session.line_items[0].price_data.unit_amount).toBe(1000);
+  });
+
+  it('drops a malformed placement source instead of passing it to Stripe', async () => {
+    const response = await POST(
+      makeRequest({ source: 'donor@example.com' })
+    );
+
+    expect(response.status).toBe(200);
+    const [session] = mockCreateSession.mock.calls[0] as [Record<string, any>];
+    expect(session.metadata).not.toHaveProperty('source');
+  });
+
   it('drops malformed attribution instead of passing it to Stripe', async () => {
     const response = await POST(
       makeRequest({ pierrotAttribution: 'donor@example.com' })

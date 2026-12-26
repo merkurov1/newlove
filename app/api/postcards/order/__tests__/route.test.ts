@@ -55,6 +55,7 @@ type StoreOptions = {
   postcard?: Record<string, unknown> | null;
   postcardError?: unknown;
   insertError?: unknown;
+  insertErrors?: unknown[];
 };
 
 function makeStore(options: StoreOptions = {}) {
@@ -92,7 +93,8 @@ function makeStore(options: StoreOptions = {}) {
         return {
           insert: (row: Record<string, unknown>) => {
             inserted.push(row);
-            return Promise.resolve({ error: options.insertError ?? null });
+            const queued = options.insertErrors?.shift();
+            return Promise.resolve({ error: queued ?? options.insertError ?? null });
           },
           update: (row: Record<string, unknown>) => {
             updated.push(row);
@@ -172,6 +174,52 @@ describe('POST /api/postcards/order', () => {
         }),
       })
     );
+  });
+
+  it('persists buyer email and region, enables wallet payment methods and forwards UTM', async () => {
+    const { store, inserted } = makeStore();
+    serverAuth.getServerSupabaseClient.mockReturnValue(store);
+
+    const response = await POST(
+      makeRequest({
+        stateProvince: 'Greater London',
+        utm: { utm_source: 'threads', utm_campaign: 'temple-14d', utm_medium: 'social' },
+      })
+    );
+
+    expect(response.status).toBe(200);
+    expect(inserted[0]).toMatchObject({
+      buyerEmail: 'buyer@example.com',
+      stateProvince: 'Greater London',
+    });
+    const [session] = mockCreateSession.mock.calls[0] as [Record<string, any>];
+    // No card-only restriction: dynamic payment methods (Apple Pay/Link).
+    expect(session).not.toHaveProperty('payment_method_types');
+    expect(session.billing_address_collection).toBe('auto');
+    expect(session.customer_email).toBe('buyer@example.com');
+    expect(session.metadata).toMatchObject({
+      utm_source: 'threads',
+      utm_campaign: 'temple-14d',
+      utm_medium: 'social',
+    });
+  });
+
+  it('retries the insert without new columns before the migration is applied', async () => {
+    const { store, inserted } = makeStore({
+      insertErrors: [
+        { code: 'PGRST204', message: "Could not find the 'buyerEmail' column" },
+        null,
+      ],
+    });
+    serverAuth.getServerSupabaseClient.mockReturnValue(store);
+
+    const response = await POST(makeRequest({ stateProvince: 'Kent' }));
+
+    expect(response.status).toBe(200);
+    expect(inserted).toHaveLength(2);
+    expect(inserted[1]).not.toHaveProperty('buyerEmail');
+    expect(inserted[1]).not.toHaveProperty('stateProvince');
+    expect(inserted[1]).toMatchObject({ recipientName: 'Recipient Name' });
   });
 
   it('drops a malformed attribution instead of passing it to Stripe', async () => {

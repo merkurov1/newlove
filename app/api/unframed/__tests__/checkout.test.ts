@@ -54,7 +54,7 @@ describe('POST /api/unframed/checkout', () => {
 
     expect(response.status).toBe(200);
     const [session] = mockCreate.mock.calls[0] as [Record<string, any>];
-    expect(session.line_items[0].price_data.unit_amount).toBe(1500);
+    expect(session.line_items[0].price_data.unit_amount).toBe(499);
     expect(session.payment_method_types).toEqual(['card', 'link']);
     expect(session.wallet_options).toEqual({ link: { display: 'auto' } });
     expect(session.metadata.type).toBe('unframed_book');
@@ -67,6 +67,32 @@ describe('POST /api/unframed/checkout', () => {
         eventKey: 'checkout_started:session-1',
       })
     );
+  });
+
+  it('passes sanitized UTM labels into Stripe metadata', async () => {
+    await POST(
+      new Request('http://localhost/api/unframed/checkout', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          utm: {
+            utm_source: 'threads',
+            utm_medium: 'social',
+            utm_campaign: 'launch-dec',
+            utm_content: 'buyer@example.com',
+            email: 'buyer@example.com',
+          },
+        }),
+      })
+    );
+
+    const [session] = mockCreate.mock.calls[0] as [Record<string, any>];
+    expect(session.metadata.utm_source).toBe('threads');
+    expect(session.metadata.utm_medium).toBe('social');
+    expect(session.metadata.utm_campaign).toBe('launch-dec');
+    // Values that look like personal data / unknown keys never reach Stripe.
+    expect(session.metadata).not.toHaveProperty('utm_content');
+    expect(session.metadata).not.toHaveProperty('email');
   });
 
   it('drops a malformed attribution', async () => {

@@ -8,6 +8,7 @@ import { TempleLocaleProvider, useTempleLocale } from '@/components/temple/Templ
 import {
   MAX_TRIBUTE_AMOUNT,
   MIN_TRIBUTE_AMOUNT,
+  TRIBUTE_PRESETS,
   isPartialTributeAmount,
   parseTributeAmountInput,
 } from '@/lib/tributes/amount';
@@ -31,7 +32,7 @@ import styles from './tribute.module.css';
 
 const HEART_VIDEO =
   'https://txvkqcitalfbjytmnawq.supabase.co/storage/v1/object/public/media/-5300087847065473569.mp4';
-const PRESETS = [5, 20, 100] as const;
+const PRESETS = TRIBUTE_PRESETS;
 const PENDING_SESSION_KEY = 'tribute_pending_session_v1';
 const OPEN_TIMEOUT_MS = 20_000;
 const FOCUS_VERIFY_THROTTLE_MS = 5_000;
@@ -601,6 +602,7 @@ function TributeSurface({
           locale: language,
           publicIdentity: readPublicIdentityPreference(),
           search: typeof window !== 'undefined' ? window.location.search : null,
+          source: 'tribute',
         });
 
         if (sessionId) {

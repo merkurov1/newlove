@@ -1,4 +1,5 @@
 import {
+  captureTributeUtm,
   createTributeCheckout,
   openSecureCheckout,
 } from '@/lib/tributes/checkoutClient';
@@ -20,6 +21,7 @@ describe('Tribute checkout client', () => {
 
   afterEach(() => {
     global.fetch = originalFetch;
+    window.sessionStorage.clear();
     delete (window as Window & { Telegram?: unknown }).Telegram;
   });
 
@@ -82,6 +84,36 @@ describe('Tribute checkout client', () => {
 
     expect(JSON.parse(String(init.body))).toMatchObject({
       pierrotAttribution: `ptri_${conversationId}`,
+    });
+  });
+
+  it('forwards placement source and UTMs, including UTMs captured at landing', async () => {
+    const fetchMock = jest.fn(async () =>
+      jsonResponse({
+        url: 'https://checkout.stripe.com/c/pay/test',
+        sessionId: 'cs_test_1234567890',
+      })
+    );
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    // Campaign link lands on the Temple; the ritual URL itself has no UTMs.
+    captureTributeUtm('?utm_source=threads&utm_medium=social&utm_campaign=temple-14d');
+    await createTributeCheckout({
+      amount: 10,
+      search: '',
+      source: 'ritual_complete:calm',
+    });
+
+    const [, init] = fetchMock.mock.calls[0] as unknown as [
+      string,
+      RequestInit,
+    ];
+    expect(JSON.parse(String(init.body))).toMatchObject({
+      amount: 10,
+      source: 'ritual_complete:calm',
+      utm_source: 'threads',
+      utm_medium: 'social',
+      utm_campaign: 'temple-14d',
     });
   });
 

@@ -256,6 +256,44 @@ export default function FacebookConnectionCard({
           </span>
         )}
       </div>
+
+      <details className="pw-analytics-details">
+        <summary>Вставить Page Access Token вручную</summary>
+        <p className="pw-analytics-hint">
+          Если OAuth недоступен: долгоживущий Page Access Token из Graph API Explorer
+          (scopes pages_show_list, pages_read_engagement, pages_manage_posts) проверяется
+          через Graph API и сохраняется зашифрованным в базе — env не нужен. Токен должен
+          принадлежать самой Page, не пользователю.
+        </p>
+        <form
+          className="pw-analytics-manual-token"
+          action="/api/admin/analytics/facebook/manual-token"
+          method="post"
+        >
+          <label>
+            Page ID
+            <input
+              name="page_id"
+              inputMode="numeric"
+              autoComplete="off"
+              defaultValue={state.pageId || '102399058341936'}
+              required
+            />
+          </label>
+          <label>
+            Page Access Token
+            <input
+              name="access_token"
+              type="password"
+              autoComplete="off"
+              required
+            />
+          </label>
+          <button className="pw-analytics-button" type="submit">
+            Сохранить токен
+          </button>
+        </form>
+      </details>
     </article>
   );
 }

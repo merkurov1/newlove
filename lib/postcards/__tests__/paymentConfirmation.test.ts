@@ -5,6 +5,13 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type Stripe from 'stripe';
 import { createPierrotPostcardRef } from '@/lib/pierrot/orderAttribution';
 
+jest.mock('@/lib/postcards/orderNotifications', () => ({
+  sendPostcardOrderNotifications: jest.fn(async () => ({
+    anton: 'sent',
+    buyer: 'sent',
+  })),
+}));
+
 jest.mock('@/lib/pierrot/serverStore', () => ({
   recordPierrotEvent: jest.fn(async () => true),
   recordPierrotEventByConversationId: jest.fn(async () => true),
@@ -18,6 +25,10 @@ type MockFn = {
 const serverStore = require('@/lib/pierrot/serverStore') as {
   recordPierrotEvent: MockFn;
   recordPierrotEventByConversationId: MockFn;
+};
+
+const notifications = require('@/lib/postcards/orderNotifications') as {
+  sendPostcardOrderNotifications: MockFn;
 };
 
 const { confirmPostcardCheckoutSession } = require('../paymentConfirmation') as {
@@ -49,7 +60,7 @@ function makeStore(options: StoreOptions = {}) {
               maybeSingle: async () => ({
                 data:
                   options.order === undefined
-                    ? { id: 'order-1', status: 'PENDING' }
+                    ? { id: 'order-1', status: 'PENDING', recipientName: 'Recipient', buyerEmail: 'buyer@example.com', address: '1 Example Street', city: 'London', postalCode: 'SW1A 1AA', country: 'United Kingdom', amount: 2900, confirmationEmailSentAt: null }
                     : options.order,
                 error: options.lookupError ?? null,
               }),
@@ -117,12 +128,14 @@ describe('existing postcard payment confirmation', () => {
     const outcome = await confirmPostcardCheckoutSession(store, makeSession());
 
     expect(outcome).toEqual({ status: 'confirmed', orderId: 'order-1' });
-    expect(updates).toEqual([
-      expect.objectContaining({
-        status: 'PAID',
-        stripePaymentIntentId: 'pi_123',
-      }),
-    ]);
+    expect(updates[0]).toMatchObject({
+      status: 'PAID',
+      stripePaymentIntentId: 'pi_123',
+    });
+    expect(notifications.sendPostcardOrderNotifications).toHaveBeenCalledWith(
+      expect.objectContaining({ buyerEmail: 'buyer@example.com' })
+    );
+    expect(updates[1]).toHaveProperty('confirmationEmailSentAt');
 
     const call = serverStore.recordPierrotEvent.mock.calls[0];
     const eventInput = call?.[1] as
@@ -160,7 +173,7 @@ describe('existing postcard payment confirmation', () => {
 
   it('acknowledges a repeated webhook without downgrading the order and retries the same idempotent attribution keys', async () => {
     const { store, updates } = makeStore({
-      order: { id: 'order-1', status: 'PAID' },
+      order: { id: 'order-1', status: 'PAID', confirmationEmailSentAt: '2026-12-26T00:00:00Z' } as any,
     });
 
     const outcome = await confirmPostcardCheckoutSession(store, makeSession());
@@ -182,6 +195,7 @@ describe('existing postcard payment confirmation', () => {
         eventKey: string;
       };
 
+    expect(notifications.sendPostcardOrderNotifications).not.toHaveBeenCalled();
     expect(orderEvent).toMatchObject({
       eventName: 'order_paid',
       eventKey: `order_paid:${sessionId}`,

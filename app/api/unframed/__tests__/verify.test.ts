@@ -35,6 +35,13 @@ jest.mock('@/lib/pierrot/serverStore', () => ({
   recordPierrotEventByConversationId: jest.fn(async () => true),
 }));
 
+const mockRecordOrder = jest.fn(async () => ({ recorded: true }));
+
+jest.mock('@/lib/unframed/orders', () => ({
+  recordUnframedOrder: (...args: unknown[]) =>
+    (mockRecordOrder as (...a: unknown[]) => unknown)(...args),
+}));
+
 const eventStore = require('@/lib/pierrot/serverStore') as {
   recordPierrotEventByConversationId: MockFn;
 };
@@ -54,11 +61,13 @@ beforeEach(() => {
   mockRetrieve.mockResolvedValue({
     id: sessionId,
     payment_status: 'paid',
-    amount_total: 1500,
+    amount_total: 499,
     currency: 'usd',
+    customer_details: { email: 'buyer@example.com' },
     metadata: {
       type: 'unframed_book',
       pierrotAttribution: `punf_${conversationId}`,
+      utm_source: 'threads',
     },
   });
   process.env.STRIPE_SECRET_KEY = 'sk_test_123';
@@ -70,7 +79,18 @@ describe('GET /api/unframed/verify', () => {
     const response = await GET(makeRequest());
 
     expect(response.status).toBe(200);
+    await expect(response.clone().json()).resolves.toMatchObject({
+      success: true,
+      transactionId: sessionId,
+      amountTotal: 499,
+      currency: 'usd',
+    });
     expect(mockCookieSet).toHaveBeenCalledTimes(1);
+    // The purchase is written to the order registry for email recovery.
+    expect(mockRecordOrder).toHaveBeenCalledWith(
+      { mocked: true },
+      expect.objectContaining({ id: sessionId })
+    );
     expect(eventStore.recordPierrotEventByConversationId).toHaveBeenCalledWith(
       { mocked: true },
       expect.objectContaining({

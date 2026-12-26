@@ -7,6 +7,7 @@ import { openSecret, sealSecret } from '@/lib/analytics/website/tokenCrypto';
 import {
   disableFacebookConnection,
   emptyFacebookConnectionState,
+  facebookReauthCooldownActive,
   loadFacebookConnectionState,
   loadFacebookPageCredentials,
   markFacebookConnectionFailure,
@@ -276,6 +277,44 @@ describe('Facebook connection persistence', () => {
       token_tag: null,
       external_meta: {},
     });
+  });
+
+  it('creates a needs_reauthorization row when a legacy env token dies with no OAuth row', async () => {
+    const { client, upserts, updates } = fakeStore(null);
+
+    await expect(
+      markFacebookConnectionFailure(client, 'token_invalid', 'Token revoked')
+    ).resolves.toBe(true);
+
+    expect(upserts).toHaveLength(1);
+    expect(upserts[0]).toMatchObject({
+      provider: 'facebook',
+      status: 'needs_reauthorization',
+    });
+    expect(updates[0]).toMatchObject({
+      status: 'needs_reauthorization',
+      last_error_code: 'needs_reauthorization',
+    });
+  });
+
+  it('cooldown is active only within 24h of a needs_reauthorization failure', () => {
+    const now = new Date('2026-12-26T05:00:00.000Z');
+
+    expect(
+      facebookReauthCooldownActive(
+        { status: 'needs_reauthorization', lastErrorAt: '2026-12-26T04:00:00.000Z' },
+        now
+      )
+    ).toBe(true);
+    expect(
+      facebookReauthCooldownActive(
+        { status: 'needs_reauthorization', lastErrorAt: '2026-12-24T04:00:00.000Z' },
+        now
+      )
+    ).toBe(false);
+    expect(
+      facebookReauthCooldownActive({ status: 'connected', lastErrorAt: null }, now)
+    ).toBe(false);
   });
 
   it('returns an explicit empty state when no row exists', async () => {

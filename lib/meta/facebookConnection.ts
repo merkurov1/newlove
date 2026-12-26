@@ -189,6 +189,7 @@ export async function saveFacebookPageConnection(
     scopes: string[];
     permissions?: FacebookPermission[];
     connectedBy?: string | null;
+    connectedVia?: string;
   }
 ): Promise<void> {
   const sealed = sealSecret(input.accessToken);
@@ -206,7 +207,7 @@ export async function saveFacebookPageConnection(
       page_tasks: input.pageTasks ?? [],
       permissions: input.permissions ?? [],
       requested_scopes: input.scopes,
-      connected_via: 'meta_oauth',
+      connected_via: input.connectedVia ?? 'meta_oauth',
       last_checked_at: now,
     },
     scopes: input.scopes,
@@ -256,8 +257,44 @@ export async function markFacebookConnectionFailure(
         ? 'Facebook did not grant the Page permission required for publishing.'
         : 'The Facebook Page is no longer available to this connection.');
 
+  // The legacy env-token path has no analytics_connections row until OAuth is
+  // completed, so a plain UPDATE recorded nothing and a dead token failed
+  // silently on every Flow item (142 failures since 2026-11-03). Create the
+  // row so the admin card shows needs_reauthorization and the crosspost
+  // cooldown below can engage. No credential is stored here.
+  const existing = await getStoredConnection(store, 'facebook');
+
+  if (!existing) {
+    await upsertConnection(store, {
+      provider: 'facebook',
+      status: mapped === 'needs_reauthorization' ? 'needs_reauthorization' : 'error',
+      externalMeta: { connected_via: 'legacy_env_token' },
+      scopes: [],
+    });
+  }
+
   await markConnectionError(store, 'facebook', mapped, safeMessage);
   return true;
+}
+
+/**
+ * Circuit breaker for a revoked/expired Page token: after a recorded
+ * needs_reauthorization failure, automatic crossposts skip Facebook for 24h
+ * instead of failing every new Flow item. An explicit admin retry bypasses
+ * the cooldown, so a freshly written token can be tested immediately.
+ */
+export const FACEBOOK_REAUTH_COOLDOWN_MS = 24 * 60 * 60 * 1000;
+
+export function facebookReauthCooldownActive(
+  state: Pick<FacebookConnectionState, 'status' | 'lastErrorAt'>,
+  now: Date = new Date()
+): boolean {
+  if (state.status !== 'needs_reauthorization' || !state.lastErrorAt) {
+    return false;
+  }
+
+  const failedAt = Date.parse(state.lastErrorAt);
+  return Number.isFinite(failedAt) && now.getTime() - failedAt < FACEBOOK_REAUTH_COOLDOWN_MS;
 }
 
 export type FacebookConnectionCheck = {

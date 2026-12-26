@@ -9,6 +9,8 @@ import {
   type KitchenLanguage,
 } from '@/lib/kitchen/content';
 import styles from './kitchen.module.css';
+import { GA_EVENTS, trackGaEvent } from '@/lib/analytics/ga4';
+import { getStoredUtm } from '@/lib/analytics/utm';
 
 export default function KitchenForm({
   language,
@@ -38,6 +40,7 @@ export default function KitchenForm({
       return;
     }
     setState('sending');
+    const utm = getStoredUtm();
     try {
       const response = await fetch('/api/kitchen/subscribe', {
         method: 'POST',
@@ -46,11 +49,26 @@ export default function KitchenForm({
           email: email.trim(),
           language,
           interests,
-          source: window.location.search || null,
+          source:
+            window.location.search ||
+            (Object.keys(utm).length
+              ? `?${new URLSearchParams(utm).toString()}`
+              : null),
           website: honeypot.current?.value || '',
           formStartedAt: startedAt.current,
         }),
       });
+      if (response.ok) {
+        // One GA4 lead event per successful signup (the form is replaced by
+        // the done state, and resubmits are guarded above). No email or
+        // other identity is sent; UTM rides along as attribution params.
+        trackGaEvent(GA_EVENTS.generateLead, {
+          method: 'kitchen_subscribe',
+          language,
+          interests_count: interests.length,
+          ...utm,
+        });
+      }
       setState(response.ok ? 'done' : 'error');
     } catch {
       setState('error');

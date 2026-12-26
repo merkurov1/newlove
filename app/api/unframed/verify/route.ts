@@ -3,7 +3,8 @@ import { cookies } from 'next/headers';
 import Stripe from 'stripe';
 import { checkRateLimit, getClientIp } from '@/lib/rateLimit';
 import { getServerSupabaseClient } from '@/lib/serverAuth';
-import { signUnframedToken } from '@/lib/unframed/access';
+import { signUnframedToken, UNFRAMED_ACCESS_TTL_SECONDS } from '@/lib/unframed/access';
+import { recordUnframedOrder } from '@/lib/unframed/orders';
 import {
   normalizePierrotUnframedRef,
   pierrotConversationIdFromUnframedRef,
@@ -46,7 +47,7 @@ export async function GET(request: Request) {
     }
 
     if (session.payment_status === 'paid') {
-      const token = signUnframedToken('access', 60 * 60 * 24 * 365);
+      const token = signUnframedToken('access', UNFRAMED_ACCESS_TTL_SECONDS);
 
       if (!token) {
         console.error('[unframed/verify] Access token secret is not configured');
@@ -61,11 +62,21 @@ export async function GET(request: Request) {
         secure: process.env.NODE_ENV === 'production',
         sameSite: 'lax',
         path: '/',
-        maxAge: 60 * 60 * 24 * 365,
+        maxAge: UNFRAMED_ACCESS_TTL_SECONDS,
       });
 
       const ref = normalizePierrotUnframedRef(session.metadata?.pierrotAttribution);
       const conversationId = pierrotConversationIdFromUnframedRef(ref);
+
+      // Registry first (webhook is the primary writer; this covers a
+      // missed webhook). Failure-tolerant: confirmed access never depends
+      // on the orders table existing yet.
+      try {
+        const store = getServerSupabaseClient({ useServiceRole: true });
+        await recordUnframedOrder(store, session);
+      } catch {
+        // Access already granted above.
+      }
 
       if (conversationId) {
         try {
@@ -96,7 +107,12 @@ export async function GET(request: Request) {
         }
       }
 
-      return NextResponse.json({ success: true });
+      return NextResponse.json({
+        success: true,
+        transactionId: session.id,
+        amountTotal: typeof session.amount_total === 'number' ? session.amount_total : null,
+        currency: typeof session.currency === 'string' ? session.currency : null,
+      });
     }
 
     return NextResponse.json({ error: 'Not paid' }, { status: 400 });

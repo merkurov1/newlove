@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useAuth } from '@/components/AuthContext';
 import Image from 'next/image';
+import { utmRequestField } from '@/lib/analytics/utm';
 
 interface Postcard {
   id: string;
@@ -100,6 +101,7 @@ export default function PostcardOrderForm({ postcard, onBack }: PostcardOrderFor
         },
         body: JSON.stringify({
           postcardId: postcard.id,
+          ...utmRequestField(),
           ...formData,
         }),
       });

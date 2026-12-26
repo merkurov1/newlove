@@ -295,6 +295,21 @@ function facebookBanner(
         tone: 'bad',
         text: 'Facebook Page Access Token отозван или истёк. Нажмите «Переподключить Facebook» и подтвердите доступ заново.',
       };
+    case 'manual_token_invalid':
+      return {
+        tone: 'bad',
+        text: 'Ручной токен не принят: проверьте числовой Page ID и что вставлен именно Page Access Token целиком.',
+      };
+    case 'manual_token_not_page':
+      return {
+        tone: 'bad',
+        text: 'Токен принадлежит не этой Page (или это user token). Нужен Page Access Token самой Page из Graph API Explorer.',
+      };
+    case 'manual_token_unverified':
+      return {
+        tone: 'bad',
+        text: 'Meta не подтвердила токен. Проверьте права pages_manage_posts и повторите.',
+      };
     case 'rate_limited':
       return {
         tone: 'warn',

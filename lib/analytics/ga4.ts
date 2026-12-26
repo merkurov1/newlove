@@ -21,11 +21,23 @@ export const GA_EVENTS = {
   tributePaymentConfirmed: 'tribute_payment_confirmed',
   tributePaymentFailed: 'tribute_payment_failed',
   tributePaymentAbandoned: 'tribute_payment_abandoned',
+  // GA4 recommended ecommerce events (postcard + UNFRAMED funnels).
+  postcardViewItem: 'view_item',
+  postcardBeginCheckout: 'begin_checkout',
+  postcardPurchase: 'purchase',
+  viewItem: 'view_item',
+  beginCheckout: 'begin_checkout',
+  purchase: 'purchase',
+  // GA4's recommended lead event. One event per confirmed Kitchen signup;
+  // the surface is distinguished by the `method` param, never by a second
+  // parallel event that could double-count the same lead.
+  generateLead: 'generate_lead',
 } as const;
 
 export type GaEventName = (typeof GA_EVENTS)[keyof typeof GA_EVENTS] | string;
 export type GaParamValue = string | number | boolean | null | undefined;
-export type GaParams = Record<string, GaParamValue>;
+export type GaItem = Record<string, GaParamValue>;
+export type GaParams = Record<string, GaParamValue | GaItem[]>;
 
 type DataLayerWindow = Window & {
   dataLayer?: unknown[];
@@ -43,31 +55,77 @@ export function isGoogleAnalyticsEnabled(): boolean {
   return process.env.NODE_ENV === 'production';
 }
 
-export function sanitizeGaParams(params: GaParams | undefined): Record<string, string | number | boolean> {
-  const clean: Record<string, string | number | boolean> = {};
+type CleanGaValue = string | number | boolean;
+type CleanGaParams = Record<string, CleanGaValue | Array<Record<string, CleanGaValue>>>;
+
+/**
+ * GA4 ecommerce `items` is the one nested payload allowed through, and only
+ * with this fixed field list: item_name would otherwise fall to the broad
+ * `name` block above. Everything else nested is still dropped.
+ */
+const GA_ITEM_KEYS = new Set([
+  'item_id',
+  'item_name',
+  'item_brand',
+  'item_category',
+  'item_variant',
+  'price',
+  'quantity',
+  'discount',
+  'currency',
+]);
+
+function cleanScalar(raw: GaParamValue): CleanGaValue | undefined {
+  if (raw === null || raw === undefined) return undefined;
+  if (typeof raw === 'number') return Number.isFinite(raw) ? raw : undefined;
+  if (typeof raw === 'boolean') return raw;
+  if (typeof raw === 'string') {
+    const value = raw
+      .replace(/[\r\n\t]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 100);
+    return value || undefined;
+  }
+  return undefined;
+}
+
+function sanitizeGaItems(items: GaItem[]): Array<Record<string, CleanGaValue>> {
+  const cleanItems: Array<Record<string, CleanGaValue>> = [];
+
+  for (const item of items.slice(0, 10)) {
+    if (!item || typeof item !== 'object') continue;
+    const cleanItem: Record<string, CleanGaValue> = {};
+    for (const [key, raw] of Object.entries(item)) {
+      if (!GA_ITEM_KEYS.has(key)) continue;
+      const value = cleanScalar(raw);
+      if (value !== undefined) cleanItem[key] = value;
+    }
+    if (Object.keys(cleanItem).length > 0) cleanItems.push(cleanItem);
+  }
+
+  return cleanItems;
+}
+
+export function sanitizeGaParams(params: GaParams | undefined): CleanGaParams {
+  const clean: CleanGaParams = {};
   if (!params) return clean;
 
   for (const [key, raw] of Object.entries(params)) {
-    if (!key || BLOCKED_KEY.test(key)) continue;
-    if (raw === null || raw === undefined) continue;
+    if (!key) continue;
 
-    if (typeof raw === 'number') {
-      if (Number.isFinite(raw)) clean[key.slice(0, 40)] = raw;
+    if (key === 'items' && Array.isArray(raw)) {
+      const items = sanitizeGaItems(raw);
+      if (items.length > 0) clean.items = items;
       continue;
     }
-    if (typeof raw === 'boolean') {
-      clean[key.slice(0, 40)] = raw;
-      continue;
-    }
-    if (typeof raw === 'string') {
-      const value = raw
-        .replace(/[\r\n\t]+/g, ' ')
-        .replace(/\s+/g, ' ')
-        .trim()
-        .slice(0, 100);
-      if (value) clean[key.slice(0, 40)] = value;
-    }
-    // Objects and arrays are deliberately dropped: nested payloads are the
+
+    if (BLOCKED_KEY.test(key)) continue;
+    if (Array.isArray(raw)) continue;
+
+    const value = cleanScalar(raw);
+    if (value !== undefined) clean[key.slice(0, 40)] = value;
+    // Other objects are deliberately dropped: nested payloads are the
     // easiest way to leak private data into analytics.
   }
 

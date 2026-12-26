@@ -1,6 +1,9 @@
 'use client';
 
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
+import type { PostcardUtm } from '@/lib/postcards/utm';
+import { trackPostcardBeginCheckout } from '@/lib/postcards/analytics';
+import { utmRequestField } from '@/lib/analytics/utm';
 
 type Postcard = {
   id: string;
@@ -92,9 +95,11 @@ const inputClass =
 export default function PostcardOrderForm({
   postcard,
   pierrotAttribution = null,
+  utm = {},
 }: {
   postcard: Postcard;
   pierrotAttribution?: string | null;
+  utm?: PostcardUtm;
 }) {
   const [fields, setFields] = useState<OrderFields>(initialFields);
   const [loading, setLoading] = useState(false);
@@ -234,6 +239,7 @@ export default function PostcardOrderForm({
     setPaymentState('idle');
 
     setLoading(true);
+    trackPostcardBeginCheckout(postcard.price);
 
     try {
       const response = await fetch('/api/postcards/order', {
@@ -242,6 +248,8 @@ export default function PostcardOrderForm({
         body: JSON.stringify({
           postcardId: postcard.id,
           ...(pierrotAttribution ? { pierrotAttribution } : {}),
+          ...(Object.keys(utm).length ? { utm } : {}),
+          ...utmRequestField(),
           ...fields,
         }),
       });

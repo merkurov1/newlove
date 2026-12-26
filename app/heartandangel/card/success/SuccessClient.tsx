@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
+import { trackPostcardPurchase } from '@/lib/postcards/analytics';
 
 type OrderState = {
   id: string;
@@ -64,6 +65,14 @@ export default function SuccessClient() {
         }
 
         setState({ kind: 'result', order });
+
+        if (order.confirmed) {
+          trackPostcardPurchase({
+            sessionId,
+            transactionId: order.id,
+            amountMinor: order.amount,
+          });
+        }
 
         // Stripe may be ahead of the webhook. Keep asking, but never call the
         // order confirmed until the trusted server status says so.

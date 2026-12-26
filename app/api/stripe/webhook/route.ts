@@ -10,6 +10,7 @@ import {
 } from '@/lib/pierrot/orderAttribution';
 import { recordPierrotEventByConversationId } from '@/lib/pierrot/serverStore';
 import { recordPierrotPurchaseCompleted } from '@/lib/pierrot/commercialAnalytics';
+import { recordUnframedOrder } from '@/lib/unframed/orders';
 
 export const dynamic = 'force-dynamic';
 
@@ -131,13 +132,20 @@ export async function POST(req: Request) {
      * UNFRAMED
      *
      * Existing digital manuscript access. Payment confirmation is recorded
-     * only after Stripe reports a paid session. The access cookie itself is
-     * still issued by /api/unframed/verify.
+     * only after Stripe reports a paid session, and the purchase is written
+     * to the unframed_orders registry for email access recovery. The access
+     * cookie itself is still issued by /api/unframed/verify.
      */
     if (metadata.type === 'unframed_book') {
       if (session.payment_status !== 'paid') {
         return NextResponse.json({ received: true, ignored: true });
       }
+
+      // Purchase registry: buyer email + amount + UTM from Stripe, so
+      // access can be restored by email later. Failure-tolerant (the
+      // migration may not be applied yet) — never fail the webhook for it,
+      // or Stripe would retry a payment that is already complete.
+      await recordUnframedOrder(supabaseAdmin, session);
 
       const conversationId = pierrotConversationIdFromUnframedRef(
         normalizePierrotUnframedRef(metadata.pierrotAttribution)

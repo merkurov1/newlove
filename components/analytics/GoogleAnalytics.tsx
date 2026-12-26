@@ -9,6 +9,7 @@ import {
   isGoogleAnalyticsEnabled,
   trackGaEvent,
 } from '@/lib/analytics/ga4';
+import { captureUtmFromLocation } from '@/lib/analytics/utm';
 
 /**
  * One GA4 property, one page_view per App Router navigation.
@@ -20,6 +21,13 @@ export function GoogleAnalytics() {
   const pathname = usePathname();
   const lastSentPath = useRef<string | null>(null);
   const enabled = isGoogleAnalyticsEnabled();
+
+  // UTM capture runs in every environment (not only production GA) so a
+  // landing link's attribution is stored before any checkout navigation.
+  useEffect(() => {
+    if (!pathname) return;
+    captureUtmFromLocation();
+  }, [pathname]);
 
   useEffect(() => {
     if (!enabled || !pathname) return;

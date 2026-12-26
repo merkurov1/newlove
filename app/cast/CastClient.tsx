@@ -23,6 +23,7 @@ import {
 } from '@/lib/temple/ritualDraft';
 import { readPublicIdentityPreference } from '@/lib/temple/publicIdentity';
 import { useTempleLocale } from '@/components/temple/TempleLocaleProvider';
+import RitualSupportLine from '@/components/temple/RitualSupportLine';
 import {
   CAST_COPY,
   CAST_QUESTIONS,
@@ -1147,6 +1148,8 @@ export default function CastClient({
                     )}
                   </div>
                 )}
+
+              <RitualSupportLine ritual="cast" />
 
               <div className="mt-6 text-center">
                 <Link

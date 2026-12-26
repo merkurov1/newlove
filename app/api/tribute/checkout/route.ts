@@ -6,6 +6,7 @@ import {
 } from '@/lib/pierrot/orderAttribution';
 import { createPierrotStore, recordPierrotEventByConversationId } from '@/lib/pierrot/serverStore';
 import { toTributeCents } from '@/lib/tributes/amount';
+import { utmFromRequest } from '@/lib/analytics/utm';
 
 // Constructed lazily: a missing payment key must not fail the production
 // build or any unrelated route. The error surfaces on the first payment call.
@@ -88,6 +89,29 @@ export async function POST(req: Request) {
       );
     }
 
+    // Placement + campaign attribution for Stripe metadata only. Neither
+    // controls the amount or status; values are trimmed and bounded here
+    // regardless of what the browser sent.
+    const placementSource =
+      typeof body?.source === 'string' &&
+      /^[a-z][a-z0-9_]*(:[a-z][a-z0-9_]*)?$/.test(body.source.trim())
+        ? body.source.trim().slice(0, 40)
+        : '';
+    const utmMetadata: Record<string, string> = {};
+    for (const key of [
+      'utm_source',
+      'utm_medium',
+      'utm_campaign',
+      'utm_content',
+      'utm_term',
+    ] as const) {
+      const value = cleanMetadataValue(body?.[key], '', 100).replace(
+        /[\u0000-\u001f\u007f]/g,
+        ''
+      );
+      if (value) utmMetadata[key] = value;
+    }
+
     const attributionQuery = pierrotAttribution
       ? `&pierrot=${encodeURIComponent(pierrotAttribution)}`
       : '';
@@ -137,9 +161,12 @@ export async function POST(req: Request) {
 
         metadata: {
           type: 'tribute_v1',
+          ...utmFromRequest(req, body),
           donor_name: donorName,
           message,
           public_identity: body?.public_identity === true ? 'true' : 'false',
+          ...(placementSource ? { source: placementSource } : {}),
+          ...utmMetadata,
           ...(pierrotAttribution
             ? { pierrotAttribution }
             : {}),

@@ -160,6 +160,37 @@
   padding-left: 18px;
 }
 
+.pw-analytics-manual-token {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.pw-analytics-manual-token label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-family: var(--pw-mono);
+  font-size: 10px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.pw-analytics-manual-token input {
+  min-height: 38px;
+  padding: 0 10px;
+  border: 1px solid var(--pw-chip-line);
+  background: var(--pw-panel);
+  color: var(--pw-ink);
+  font-family: var(--pw-mono);
+  font-size: 12px;
+}
+
+.pw-analytics-manual-token button {
+  align-self: flex-start;
+}
+
 .pw-analytics-card-actions {
   display: flex;
   align-items: center;

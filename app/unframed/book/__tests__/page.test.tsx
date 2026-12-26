@@ -70,6 +70,13 @@ describe('UNFRAMED book reader', () => {
   it('loads the manuscript after a successful admin login', async () => {
     fetchMock
       .mockResolvedValueOnce(jsonResponse({ error: 'Unauthorized' }, 401))
+      .mockResolvedValueOnce(
+        jsonResponse({
+          content: 'INTRODUCTION: UNFRAMED\n\nFree opening line.',
+          label: 'Introduction & Prologue',
+          version: 'version-1',
+        })
+      )
       .mockResolvedValueOnce(jsonResponse({ success: true }))
       .mockResolvedValueOnce(jsonResponse({ content: MANUSCRIPT, version: 'version-1' }));
 
@@ -78,6 +85,13 @@ describe('UNFRAMED book reader', () => {
     expect(
       await screen.findByRole('heading', { name: /UNFRAMED \/ Manuscript/i })
     ).toBeInTheDocument();
+    // Free preview above the paywall, $4.99 price, email recovery form.
+    expect(screen.getByText('Free opening line.')).toBeInTheDocument();
+    expect(screen.getByText(/End of free preview/i)).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /Unlock via Stripe \(\$4\.99\)/i })
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText(/Already bought it\?/i)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /Author \/ Admin Login/i }));
     fireEvent.change(screen.getByLabelText(/Admin key/i), {
@@ -90,7 +104,7 @@ describe('UNFRAMED book reader', () => {
     });
 
     expect(fetchMock).toHaveBeenNthCalledWith(
-      3,
+      4,
       '/api/unframed/content',
       expect.objectContaining({ cache: 'no-store' })
     );

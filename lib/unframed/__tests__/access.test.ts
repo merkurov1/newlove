@@ -2,7 +2,12 @@
  * @jest-environment node
  */
 
-import { signUnframedToken, verifyUnframedToken } from '../access';
+import {
+  signUnframedRestoreToken,
+  signUnframedToken,
+  verifyUnframedRestoreToken,
+  verifyUnframedToken,
+} from '../access';
 
 const ORIGINAL_SECRET = process.env.NEXT_JWT_SECRET;
 const ORIGINAL_NEXTAUTH = process.env.NEXTAUTH_SECRET;
@@ -52,6 +57,23 @@ describe('UNFRAMED access tokens', () => {
     const expired = signUnframedToken('access', -1) as string;
 
     expect(verifyUnframedToken(expired, 'access', now)).toBe(false);
+  });
+
+  it('round-trips an email-bound restore token', () => {
+    const token = signUnframedRestoreToken('Buyer@Example.com') as string;
+
+    expect(token).toBeTruthy();
+    expect(verifyUnframedRestoreToken(token)).toBe('buyer@example.com');
+    // A restore token is not an access cookie.
+    expect(verifyUnframedToken(token, 'access')).toBe(false);
+  });
+
+  it('rejects tampered and expired restore tokens', () => {
+    const token = signUnframedRestoreToken('buyer@example.com') as string;
+    expect(verifyUnframedRestoreToken(`${token}x`)).toBeNull();
+
+    const expired = signUnframedRestoreToken('buyer@example.com', -1) as string;
+    expect(verifyUnframedRestoreToken(expired)).toBeNull();
   });
 
   it('refuses to sign when no strong secret is configured', () => {

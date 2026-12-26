@@ -1,7 +1,9 @@
 import { NextResponse } from 'next/server';
 import Stripe from 'stripe';
 import { checkRateLimit, getClientIp } from '@/lib/rateLimit';
-import { SITE_URL } from '@/lib/seo';
+import { unframedBaseUrl } from '@/lib/unframed/siteUrl';
+import { sanitizeUtmParams } from '@/lib/unframed/utm';
+import { UNFRAMED_CURRENCY, UNFRAMED_PRICE_CENTS } from '@/lib/unframed/pricing';
 import {
   normalizePierrotUnframedRef,
   pierrotConversationIdFromUnframedRef,
@@ -20,35 +22,11 @@ function getStripe(): Stripe {
 
 export const dynamic = 'force-dynamic';
 
-// The existing reader paywall displays a $15 access charge. The amount is
-// fixed on the server so a browser cannot choose what to pay.
-const UNFRAMED_ACCESS_AMOUNT = 1500;
-const UNFRAMED_ACCESS_CURRENCY = 'usd';
-
-/**
- * Stripe redirects must never be derived from the request Origin header:
- * it is browser-controlled. Use the configured application domain, with the
- * canonical site URL as the final fallback.
- */
-function applicationBaseUrl(): string {
-  const configured = process.env.NEXT_PUBLIC_SITE_URL?.trim();
-
-  if (configured) {
-    try {
-      const url = new URL(configured);
-      if (
-        url.protocol === 'https:' ||
-        (process.env.NODE_ENV !== 'production' && url.protocol === 'http:')
-      ) {
-        return url.origin;
-      }
-    } catch {
-      // Fall through to the canonical domain.
-    }
-  }
-
-  return SITE_URL;
-}
+// $4.99 reader access (lib/unframed/pricing). Dynamic price_data — no
+// Stripe Price id — and the amount is fixed on the server so a browser
+// cannot choose what to pay.
+const UNFRAMED_ACCESS_AMOUNT = UNFRAMED_PRICE_CENTS;
+const UNFRAMED_ACCESS_CURRENCY = UNFRAMED_CURRENCY;
 
 export async function POST(req: Request) {
   const limited = checkRateLimit(getClientIp(req), {
@@ -60,8 +38,9 @@ export async function POST(req: Request) {
 
   try {
     const body = await req.json().catch(() => ({}));
-    const baseUrl = applicationBaseUrl();
+    const baseUrl = unframedBaseUrl();
     const pierrotAttribution = normalizePierrotUnframedRef(body?.pierrotAttribution);
+    const utm = sanitizeUtmParams(body?.utm);
 
     const session = await getStripe().checkout.sessions.create({
       // Card enables Apple Pay and Google Pay on Stripe's hosted Checkout.
@@ -92,6 +71,7 @@ export async function POST(req: Request) {
       metadata: {
         type: 'unframed_book',
         ...(pierrotAttribution ? { pierrotAttribution } : {}),
+        ...utm,
       },
     });
 

@@ -76,6 +76,8 @@ export type TempleCopy = {
     supportAmountGroup: string;
     supportAmount: (amount: number) => string;
     supportAmountTitle: (amount: number) => string;
+    /** The one quiet line inside a ritual's existing completion screen. */
+    ritualSupportLine: string;
     opening: string;
     openingCheckout: string;
     checkoutNote: string;
@@ -495,6 +497,8 @@ export const TEMPLE_COPY = {
       supportAmountGroup: 'Support the Temple with a specific amount',
       supportAmount: (amount) => `Support the Temple with $${amount}`,
       supportAmountTitle: (amount) => `Continue to secure checkout for $${amount}`,
+      ritualSupportLine:
+        'If this moment helped, a tribute keeps the Temple open.',
       opening: 'Opening…',
       openingCheckout: 'Opening secure checkout…',
       checkoutNote: 'Each amount opens secure checkout. You confirm the payment there.',
@@ -942,6 +946,8 @@ export const TEMPLE_COPY = {
       supportAmountGroup: 'Поддержать храм конкретной суммой',
       supportAmount: (amount) => `Поддержать храм на $${amount}`,
       supportAmountTitle: (amount) => `Перейти к безопасной оплате на $${amount}`,
+      ritualSupportLine:
+        'Если этот момент помог — дар поможет Храму оставаться открытым.',
       opening: 'Открываем…',
       openingCheckout: 'Открываем безопасную оплату…',
       checkoutNote: 'Каждая сумма открывает безопасную оплату. Платеж вы подтверждаете там.',
@@ -1378,6 +1384,8 @@ export const TEMPLE_COPY = {
       supportAmountGroup: 'Den Tempel mit einem bestimmten Betrag unterstützen',
       supportAmount: (amount) => `Den Tempel mit $${amount} unterstützen`,
       supportAmountTitle: (amount) => `Weiter zur sicheren Zahlung über $${amount}`,
+      ritualSupportLine:
+        'Wenn dieser Moment geholfen hat, hält ein Tribut den Tempel offen.',
       opening: 'Wird geöffnet…',
       openingCheckout: 'Sichere Zahlung wird geöffnet…',
       checkoutNote: 'Jeder Betrag öffnet die sichere Zahlung. Dort bestätigen Sie die Zahlung.',

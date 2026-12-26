@@ -1,10 +1,12 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import PostcardOrderForm from '@/components/heartandangel/PostcardOrderForm';
 import { readPierrotPostcardAttribution } from '@/lib/pierrot/orderAttribution';
+import { parseUtmFromSearch, type PostcardUtm } from '@/lib/postcards/utm';
+import { trackPostcardViewItem } from '@/lib/postcards/analytics';
 import typography from '@/components/heartandangel/typography.module.css';
 
 // Local system stacks: no next/font/google network fetch during build.
@@ -33,6 +35,8 @@ export default function CardPageClient() {
   const [catalogError, setCatalogError] = useState('');
   const [pierrotAttribution, setPierrotAttribution] = useState<string | null>(null);
   const [checkoutCancelled, setCheckoutCancelled] = useState(false);
+  const [utm, setUtm] = useState<PostcardUtm>({});
+  const viewItemSentRef = useRef(false);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -40,6 +44,7 @@ export default function CardPageClient() {
     const params = new URLSearchParams(window.location.search);
     setPierrotAttribution(readPierrotPostcardAttribution(window.location.search));
     setCheckoutCancelled(params.get('checkout') === 'cancelled');
+    setUtm(parseUtmFromSearch(window.location.search));
   }, []);
 
   useEffect(() => {
@@ -64,7 +69,13 @@ export default function CardPageClient() {
           throw new Error('The postcard is currently unavailable.');
         }
 
-        if (active) setPostcard(selected);
+        if (active) {
+          setPostcard(selected);
+          if (!viewItemSentRef.current) {
+            viewItemSentRef.current = true;
+            trackPostcardViewItem(selected.price);
+          }
+        }
       } catch (error) {
         if (active) {
           setCatalogError(
@@ -197,7 +208,7 @@ export default function CardPageClient() {
                 {catalogError}
               </p>
             ) : postcard ? (
-              <PostcardOrderForm postcard={postcard} pierrotAttribution={pierrotAttribution} />
+              <PostcardOrderForm postcard={postcard} pierrotAttribution={pierrotAttribution} utm={utm} />
             ) : null}
           </div>
         </div>

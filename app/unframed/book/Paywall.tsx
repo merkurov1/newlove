@@ -2,8 +2,12 @@
 
 import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Lock, CreditCard, ShieldCheck, X } from 'lucide-react';
+import { Lock, CreditCard, Mail, ShieldCheck, X } from 'lucide-react';
 import Link from 'next/link';
+import { trackUnframedBeginCheckout } from '@/lib/unframed/analytics';
+import { captureUtmFromLocation } from '@/lib/unframed/utm';
+import { UNFRAMED_PRICE_LABEL } from '@/lib/unframed/pricing';
+import { utmRequestField } from '@/lib/analytics/utm';
 
 interface PaywallProps {
   onUnlock: () => Promise<boolean>;
@@ -28,6 +32,9 @@ export default function Paywall({ onUnlock, notice }: PaywallProps) {
   const [adminKey, setAdminKey] = useState('');
   const [adminError, setAdminError] = useState<string | null>(null);
   const [adminLoading, setAdminLoading] = useState(false);
+  const [restoreEmail, setRestoreEmail] = useState('');
+  const [restoreLoading, setRestoreLoading] = useState(false);
+  const [restoreMessage, setRestoreMessage] = useState<string | null>(null);
 
   useEffect(() => {
     if (!showAdminModal) return;
@@ -45,14 +52,18 @@ export default function Paywall({ onUnlock, notice }: PaywallProps) {
   const handleStripeCheckout = async () => {
     setLoading(true);
     setError(null);
+    trackUnframedBeginCheckout();
     try {
       const pierrotAttribution = new URLSearchParams(window.location.search).get('pierrot');
+      const utm = captureUtmFromLocation();
 
       const res = await fetch('/api/unframed/checkout', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           ...(pierrotAttribution ? { pierrotAttribution } : {}),
+          ...(Object.keys(utm).length > 0 ? { utm } : {}),
+          ...utmRequestField(),
         }),
       });
 
@@ -74,6 +85,35 @@ export default function Paywall({ onUnlock, notice }: PaywallProps) {
       setError('Network error. Check your connection and try again.');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleRestore = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setRestoreLoading(true);
+    setRestoreMessage(null);
+    try {
+      const res = await fetch('/api/unframed/restore', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: restoreEmail.trim() }),
+      });
+
+      if (res.status === 429) {
+        setRestoreMessage('Too many attempts. Please wait a moment and try again.');
+        return;
+      }
+
+      const data = (await res.json().catch(() => null)) as { message?: unknown } | null;
+      setRestoreMessage(
+        typeof data?.message === 'string'
+          ? data.message
+          : 'If this email bought UNFRAMED, an access link is on its way. Check your inbox.'
+      );
+    } catch {
+      setRestoreMessage('Network error. Check your connection and try again.');
+    } finally {
+      setRestoreLoading(false);
     }
   };
 
@@ -138,8 +178,8 @@ export default function Paywall({ onUnlock, notice }: PaywallProps) {
           UNFRAMED / Manuscript
         </h1>
         <p className="font-serif text-zinc-400 text-sm mb-8 leading-relaxed">
-          Full digital access to the memoir requires a secure purchase via Stripe or verified
-          administrative clearance.
+          The Introduction and Prologue above are free. Full digital access to the memoir is {UNFRAMED_PRICE_LABEL}
+          via Stripe — and if you already bought it, restore access by email below.
         </p>
 
         {notice && (
@@ -160,7 +200,7 @@ export default function Paywall({ onUnlock, notice }: PaywallProps) {
             className="w-full bg-white text-black font-bold uppercase tracking-[0.2em] py-4 hover:bg-red-600 hover:text-white transition-all font-mono text-[10px] flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
           >
             <CreditCard size={14} />
-            <span>{loading ? 'Connecting to Stripe...' : 'Unlock via Stripe ($15)'}</span>
+            <span>{loading ? 'Connecting to Stripe...' : `Unlock via Stripe (${UNFRAMED_PRICE_LABEL})`}</span>
           </button>
 
           {error && (
@@ -172,6 +212,44 @@ export default function Paywall({ onUnlock, notice }: PaywallProps) {
             </p>
           )}
         </div>
+
+        <form onSubmit={handleRestore} className="mt-8 pt-6 border-t border-zinc-900 space-y-3">
+          <label
+            htmlFor="unframed-restore-email"
+            className="block font-mono text-[10px] uppercase tracking-widest text-zinc-400"
+          >
+            Already bought it?
+          </label>
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <input
+              id="unframed-restore-email"
+              type="email"
+              required
+              placeholder="Email used at checkout"
+              value={restoreEmail}
+              onChange={(e) => setRestoreEmail(e.target.value)}
+              autoComplete="email"
+              className="min-w-0 flex-1 bg-zinc-900 border border-zinc-800 px-4 py-3 text-sm text-white font-mono focus:outline-none focus:border-red-600"
+            />
+            <button
+              type="submit"
+              disabled={restoreLoading || !restoreEmail.trim()}
+              aria-busy={restoreLoading}
+              className="inline-flex items-center justify-center gap-2 bg-zinc-900 text-zinc-200 border border-zinc-800 font-mono text-[10px] uppercase tracking-widest px-4 py-3 hover:border-red-600 hover:text-white transition-all disabled:opacity-50 cursor-pointer"
+            >
+              <Mail size={13} className="text-red-500" />
+              <span>{restoreLoading ? 'Sending...' : 'Email me access'}</span>
+            </button>
+          </div>
+          {restoreMessage && (
+            <p
+              role="status"
+              className="font-mono text-[10px] uppercase leading-relaxed tracking-wider text-zinc-400"
+            >
+              {restoreMessage}
+            </p>
+          )}
+        </form>
 
         <div className="mt-8 pt-6 border-t border-zinc-900 flex flex-col gap-3">
           <button

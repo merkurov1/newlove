@@ -4,6 +4,9 @@
  * The browser and the checkout API must agree on the smallest and largest
  * accepted amount. Stripe's USD limit is 99,999,999 minor units.
  */
+/** The one-click amounts offered everywhere support is asked for. */
+export const TRIBUTE_PRESETS = [5, 10, 25] as const;
+
 export const MIN_TRIBUTE_AMOUNT = 1;
 export const MAX_TRIBUTE_AMOUNT = 999999.99;
 export const MAX_TRIBUTE_CENTS = 99999999;

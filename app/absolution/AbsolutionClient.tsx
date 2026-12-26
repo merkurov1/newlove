@@ -33,6 +33,7 @@ import {
 } from '@/lib/absolution/pending';
 
 import { useTempleLocale } from '@/components/temple/TempleLocaleProvider';
+import RitualSupportLine from '@/components/temple/RitualSupportLine';
 import { TEMPLE_DATE_LOCALES } from '@/lib/i18n/config';
 
 import styles from './absolution.module.css';
@@ -1113,6 +1114,8 @@ export default function AbsolutionClient({
                 <RotateCcw size={15} aria-hidden="true" />
               </button>
             </div>
+
+            <RitualSupportLine ritual="absolution" />
           </div>
         )}
       </section>

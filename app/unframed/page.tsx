@@ -17,6 +17,9 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { CONTAINER_EPISODE, SPECTRAL_TIGER_EPISODE } from '@/lib/unframed/episodes';
 import { GRAIN_BACKGROUND } from '@/lib/unframed/visual';
+import { trackUnframedViewItem } from '@/lib/unframed/analytics';
+import { captureUtmFromLocation } from '@/lib/unframed/utm';
+import { UNFRAMED_PRICE_LABEL } from '@/lib/unframed/pricing';
 
 // --- ASSETS ---
 const ASSETS = {
@@ -263,6 +266,8 @@ export default function UnframedPage() {
     setPierrotAttribution(
       ref && /^punf_[A-Za-z0-9_-]{8,64}$/.test(ref) ? ref : null
     );
+    captureUtmFromLocation();
+    trackUnframedViewItem('landing');
   }, []);
 
   useEffect(() => {
@@ -736,8 +741,9 @@ export default function UnframedPage() {
                 </h3>
 
                 <p className="mt-6 max-w-md font-serif text-base leading-relaxed opacity-70">
+                  Start with the free Introduction &amp; Prologue.
                   Full manuscript access in a private,
-                  distraction-free reader.
+                  distraction-free reader — {UNFRAMED_PRICE_LABEL}.
                 </p>
               </div>
 
@@ -745,7 +751,7 @@ export default function UnframedPage() {
                 <Lock size={13} />
 
                 <span>
-                  Access Required
+                  Free Preview · Full Book {UNFRAMED_PRICE_LABEL}
                 </span>
 
                 <span className="ml-auto text-lg group-hover:translate-x-1 transition-transform">

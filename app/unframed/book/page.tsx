@@ -20,10 +20,23 @@ import {
   type Theme,
 } from './readerStorage';
 import { ArrowLeft, Check, List, Menu, Minus, Plus, Settings, X } from 'lucide-react';
+import { trackUnframedPurchase, trackUnframedViewItem } from '@/lib/unframed/analytics';
+import { captureUtmFromLocation } from '@/lib/unframed/utm';
 
 type ReaderStatus = 'loading' | 'locked' | 'ready' | 'error';
 
 const CONTENT_ENDPOINT = '/api/unframed/content';
+const PREVIEW_ENDPOINT = '/api/unframed/preview';
+
+/** Presentation only: the preview text is verbatim, headings get markup. */
+function formatPreviewHeadings(preview: string): string {
+  return preview
+    .split('\n')
+    .map((line) =>
+      /^(INTRODUCTION|PROLOGUE):\s/.test(line.trim()) ? `## ${line.trim()}` : line
+    )
+    .join('\n');
+}
 
 async function readApiMessage(response: Response, fallback: string): Promise<string> {
   try {
@@ -40,6 +53,7 @@ export default function BookReaderPage() {
   const [isMounted, setIsMounted] = useState(false);
   const [status, setStatus] = useState<ReaderStatus>('loading');
   const [content, setContent] = useState('');
+  const [previewContent, setPreviewContent] = useState('');
   const [manuscriptVersion, setManuscriptVersion] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -50,6 +64,7 @@ export default function BookReaderPage() {
   const [progress, setProgress] = useState(0);
 
   const saveTimerRef = useRef<number | null>(null);
+  const viewItemTrackedRef = useRef(false);
   const restoredVersionRef = useRef<string | null>(null);
 
   const toc = useMemo(() => extractHeadings(content), [content]);
@@ -68,6 +83,23 @@ export default function BookReaderPage() {
       if (response.status === 401) {
         setContent('');
         setManuscriptVersion('');
+
+        // Free preview (Introduction & Prologue) above the paywall. A
+        // preview failure must not hide the paywall itself.
+        try {
+          const previewResponse = await fetch(PREVIEW_ENDPOINT, {
+            headers: { accept: 'application/json' },
+          });
+          if (previewResponse.ok) {
+            const previewData = (await previewResponse.json()) as { content?: unknown };
+            if (typeof previewData.content === 'string' && previewData.content.trim()) {
+              setPreviewContent(previewData.content);
+            }
+          }
+        } catch {
+          // Paywall still renders without the excerpt.
+        }
+
         setStatus('locked');
         return 'locked';
       }
@@ -113,18 +145,44 @@ export default function BookReaderPage() {
   }, []);
 
   useEffect(() => {
+    if (status !== 'locked' || viewItemTrackedRef.current) return;
+    viewItemTrackedRef.current = true;
+    trackUnframedViewItem(previewContent ? 'reader_preview' : 'paywall');
+  }, [status, previewContent]);
+
+  useEffect(() => {
     setIsMounted(true);
     setPrefs(loadPrefs());
 
     let active = true;
 
     const initialize = async () => {
+      captureUtmFromLocation();
       const params = new URLSearchParams(window.location.search);
       const sessionId = params.get('session_id');
       const cancelled = params.get('checkout') === 'cancelled';
+      const restore = params.get('restore');
 
       if (cancelled) {
         setNotice('Payment was cancelled. No charge was made by this reader.');
+      }
+
+      if (restore === 'ok') {
+        setNotice('Access restored. Welcome back.');
+      } else if (restore === 'invalid') {
+        setNotice(
+          'That access link is invalid or expired. Request a new one below with the email you bought with.'
+        );
+      }
+
+      if (restore) {
+        params.delete('restore');
+        const query = params.toString();
+        window.history.replaceState(
+          {},
+          '',
+          `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`
+        );
       }
 
       let verificationUnavailable = false;
@@ -139,6 +197,18 @@ export default function BookReaderPage() {
 
           if (response.ok) {
             verificationConfirmed = true;
+            const verified = (await response.json().catch(() => null)) as {
+              transactionId?: unknown;
+              amountTotal?: unknown;
+              currency?: unknown;
+            } | null;
+            trackUnframedPurchase({
+              transactionId:
+                typeof verified?.transactionId === 'string' ? verified.transactionId : sessionId,
+              amountTotal:
+                typeof verified?.amountTotal === 'number' ? verified.amountTotal : null,
+              currency: typeof verified?.currency === 'string' ? verified.currency : null,
+            });
           } else if (response.status >= 500) {
             verificationUnavailable = true;
           } else {
@@ -496,7 +566,41 @@ export default function BookReaderPage() {
   }
 
   if (status === 'locked') {
-    return <Paywall onUnlock={handleUnlock} notice={notice} />;
+    return (
+      <div className="bg-[#050505] text-white">
+        {previewContent && (
+          <article className="mx-auto max-w-2xl px-5 pb-4 pt-24 sm:px-6 sm:pt-28">
+            <header className="mb-14 border-b border-white/15 pb-12 text-center">
+              <div className="mb-4 font-mono text-[10px] uppercase tracking-[0.3em] text-white/50">
+                Free preview · Introduction &amp; Prologue
+              </div>
+              <h1 className="mb-4 font-serif text-4xl font-normal tracking-tight sm:text-5xl">
+                Unframed
+              </h1>
+              <div className="font-mono text-xs uppercase tracking-[0.25em] text-white/50">
+                Anton Merkurov
+              </div>
+            </header>
+
+            <div
+              className="break-words text-left font-serif sm:text-justify"
+              style={{ fontSize: '19px', lineHeight: 1.8 }}
+            >
+              <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
+                {formatPreviewHeadings(previewContent)}
+              </ReactMarkdown>
+            </div>
+
+            <div className="mt-16 border-t border-white/15 pt-10 text-center">
+              <div className="font-mono text-[10px] uppercase tracking-[0.25em] text-white/50">
+                End of free preview · Part I continues in the full book
+              </div>
+            </div>
+          </article>
+        )}
+        <Paywall onUnlock={handleUnlock} notice={notice} />
+      </div>
+    );
   }
 
   return (

@@ -59,7 +59,8 @@ export function trackTributeSupportView(source: string): void {
 
 export function trackTributeAmountSelected(
   amount: number,
-  preset: boolean
+  preset: boolean,
+  source?: string
 ): void {
   if (!Number.isFinite(amount) || amount <= 0) return;
 
@@ -67,15 +68,20 @@ export function trackTributeAmountSelected(
     amount,
     currency: 'usd',
     preset,
+    ...(source ? { source } : {}),
   });
 }
 
-export function trackTributeCheckoutCreated(amount: number): void {
+export function trackTributeCheckoutCreated(
+  amount: number,
+  source?: string
+): void {
   if (!Number.isFinite(amount) || amount <= 0) return;
 
   trackGaEvent(GA_EVENTS.tributeCheckoutCreated, {
     amount,
     currency: 'usd',
+    ...(source ? { source } : {}),
   });
 }
 

@@ -7,6 +7,7 @@ import TempleTopBar from './TempleTopBar';
 import { useRitualModalTimer } from './temple/useRitualModalTimer';
 import { logTempleEvent } from '@/lib/templeLogger';
 import { useTempleLocale } from './temple/TempleLocaleProvider';
+import RitualSupportLine from './temple/RitualSupportLine';
 import {
   CALM_COMPLETION_THRESHOLD_SECONDS,
   calmCompletionMessage,
@@ -739,6 +740,23 @@ export default function HeartPhysics({
           ? t.complete
           : t.stayWithHeart(CALM_COMPLETION_THRESHOLD_SECONDS)}
       </p>
+
+      {completed && (
+        <div
+          style={{
+            position: 'absolute',
+            bottom: safeBottom,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 30,
+            width: 'min(94vw, 36rem)',
+            display: 'flex',
+            justifyContent: 'center',
+          }}
+        >
+          <RitualSupportLine ritual="calm" />
+        </div>
+      )}
 
       <TempleTopBar
         backTo="world"

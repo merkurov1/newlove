@@ -8,6 +8,7 @@ import TempleTopBar from './TempleTopBar';
 import { useRitualModalTimer } from './temple/useRitualModalTimer';
 import { logTempleEvent } from '@/lib/templeLogger';
 import { useTempleLocale } from './temple/TempleLocaleProvider';
+import RitualSupportLine from './temple/RitualSupportLine';
 
 const ANGEL_WITH_HEART =
   'https://txvkqcitalfbjytmnawq.supabase.co/storage/v1/object/public/media/IMG_0919.png';
@@ -250,6 +251,14 @@ export default function LetItGoAngel() {
           </div>
         ))}
       </div>
+
+      {clickCount >= 1 && (
+        <div className="pointer-events-none absolute inset-x-0 bottom-3 z-40 flex justify-center px-3 sm:bottom-5">
+          <div className="pointer-events-auto">
+            <RitualSupportLine ritual="letitgo" />
+          </div>
+        </div>
+      )}
 
       <style dangerouslySetInnerHTML={{ __html: `
         @keyframes fadeIn {

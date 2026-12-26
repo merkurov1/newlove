@@ -9,6 +9,7 @@ import {
   pierrotConversationIdFromRef,
 } from '@/lib/pierrot/orderAttribution';
 import { recordPierrotEventByConversationId } from '@/lib/pierrot/serverStore';
+import { sanitizeUtm } from '@/lib/postcards/utm';
 
 export const dynamic = 'force-dynamic';
 
@@ -36,6 +37,17 @@ const OrderSchema = z.object({
   customMessage: z.string().max(500).optional().default(''),
   // Opaque attribution only. Never a price, status or trusted order field.
   pierrotAttribution: z.string().max(80).optional(),
+  // Campaign attribution from the landing URL; forwarded to Stripe
+  // metadata only, never trusted for pricing or order state.
+  utm: z
+    .object({
+      utm_source: z.string().max(100).optional(),
+      utm_medium: z.string().max(100).optional(),
+      utm_campaign: z.string().max(100).optional(),
+      utm_term: z.string().max(100).optional(),
+      utm_content: z.string().max(100).optional(),
+    })
+    .optional(),
 });
 
 export async function POST(request: Request) {
@@ -108,22 +120,43 @@ export async function POST(request: Request) {
 
     // The current table requires userId even for guest orders.
     // "guest" is a marker, not an authenticated user identity.
-    const { error: insertError } = await supabase
+    const orderRow = {
+      id: orderId,
+      postcardId: postcard.id,
+      userId: 'guest',
+      recipientName: body.recipientName,
+      // Buyer email + region: persisted since
+      // migrations/2026-12-26_postcard_orders_buyer_email.sql. Before that
+      // migration is applied the insert below retries without them, and
+      // the webhook still notifies using the Stripe session email.
+      buyerEmail: body.email,
+      address: fullAddress,
+      city: body.city,
+      stateProvince: body.stateProvince || null,
+      postalCode: body.postalCode,
+      country: body.country,
+      phone: body.phone || null,
+      customMessage: body.customMessage || null,
+      amount: postcard.price,
+      status: 'PENDING',
+    };
+
+    let { error: insertError } = await supabase
       .from('postcard_orders')
-      .insert({
-        id: orderId,
-        postcardId: postcard.id,
-        userId: 'guest',
-        recipientName: body.recipientName,
-        address: fullAddress,
-        city: body.city,
-        postalCode: body.postalCode,
-        country: body.country,
-        phone: body.phone || null,
-        customMessage: body.customMessage || null,
-        amount: postcard.price,
-        status: 'PENDING',
-      });
+      .insert(orderRow);
+
+    if (
+      insertError &&
+      /buyerEmail|stateProvince|42703|PGRST204/.test(
+        `${insertError.code || ''} ${insertError.message || ''}`
+      )
+    ) {
+      const { buyerEmail: _buyerEmail, stateProvince: _state, ...legacyRow } =
+        orderRow;
+      ({ error: insertError } = await supabase
+        .from('postcard_orders')
+        .insert(legacyRow));
+    }
 
     if (insertError) {
       console.error('Postcard order insert failed:', insertError);
@@ -137,7 +170,9 @@ export async function POST(request: Request) {
       const checkout = await getStripe().checkout.sessions.create(
         {
           mode: 'payment',
-          payment_method_types: ['card'],
+          // No payment_method_types restriction: Stripe's dynamic payment
+          // methods apply, which is what enables Apple Pay / Google Pay /
+          // Link alongside card (as enabled in the Stripe Dashboard).
           customer_email: body.email,
           line_items: [
             {
@@ -164,8 +199,12 @@ export async function POST(request: Request) {
             orderId,
             postcardId: postcard.id,
             ...(pierrotAttribution ? { pierrotAttribution } : {}),
+            ...sanitizeUtm(body.utm),
           },
-          billing_address_collection: 'required',
+          // Delivery address is already collected by our form; do not make
+          // the buyer type it again. Stripe still collects what the chosen
+          // payment method itself requires.
+          billing_address_collection: 'auto',
         },
         {
           idempotencyKey: `postcard-checkout-${orderId}`,

@@ -144,6 +144,8 @@ export const TEMPLE_COPY_FR = {
     supportAmountGroup: 'Soutenir le Temple par un montant précis',
     supportAmount: (amount) => `Soutenir le Temple avec ${amount}\u00A0$`,
     supportAmountTitle: (amount) => `Poursuivre vers le paiement sécurisé de ${amount}\u00A0$`,
+    ritualSupportLine:
+      'Si ce moment vous a aidé, une offrande garde le Temple ouvert.',
     opening: 'Ouverture…',
     openingCheckout: 'Ouverture du paiement sécurisé…',
     checkoutNote: 'Chaque montant ouvre le paiement sécurisé. Vous y confirmez le paiement.',

@@ -6,6 +6,10 @@ import {
 } from '@/lib/pierrot/orderAttribution';
 import { recordPierrotEvent } from '@/lib/pierrot/serverStore';
 import { recordPierrotPurchaseCompleted } from '@/lib/pierrot/commercialAnalytics';
+import {
+  sendPostcardOrderNotifications,
+  type PostcardOrderForEmail,
+} from '@/lib/postcards/orderNotifications';
 
 /**
  * Existing postcard payment confirmation, extracted from the Stripe webhook so
@@ -80,6 +84,87 @@ async function recordConfirmedOrderAttribution(
   }
 }
 
+
+const ORDER_COLUMNS =
+  'id, status, recipientName, buyerEmail, address, city, stateProvince, postalCode, country, phone, customMessage, amount, confirmationEmailSentAt';
+const LEGACY_ORDER_COLUMNS =
+  'id, status, recipientName, address, city, postalCode, country, phone, customMessage, amount';
+
+type OrderRow = PostcardOrderForEmail & {
+  status: string;
+  confirmationEmailSentAt?: string | null;
+};
+
+/**
+ * Reads the order, tolerating the pre-migration schema (no buyerEmail /
+ * stateProvince / confirmationEmailSentAt columns yet). In that case the
+ * buyer email falls back to the Stripe session, so notifications still
+ * work before migrations/2026-12-26_postcard_orders_buyer_email.sql runs.
+ */
+async function loadOrder(
+  supabase: SupabaseClient,
+  orderId: string,
+  session: Stripe.Checkout.Session
+): Promise<{ order: OrderRow | null; error: unknown; hasEmailColumns: boolean }> {
+  const sessionEmail =
+    session.customer_details?.email || session.customer_email || null;
+
+  const full = await supabase
+    .from('postcard_orders')
+    .select(ORDER_COLUMNS)
+    .eq('id', orderId)
+    .maybeSingle();
+
+  if (!full.error) {
+    const order = full.data as OrderRow | null;
+    if (order && !order.buyerEmail && sessionEmail) {
+      order.buyerEmail = sessionEmail;
+    }
+    return { order, error: null, hasEmailColumns: true };
+  }
+
+  const legacy = await supabase
+    .from('postcard_orders')
+    .select(LEGACY_ORDER_COLUMNS)
+    .eq('id', orderId)
+    .maybeSingle();
+
+  if (legacy.error) {
+    return { order: null, error: legacy.error, hasEmailColumns: false };
+  }
+
+  const order = legacy.data as OrderRow | null;
+  if (order) order.buyerEmail = sessionEmail;
+  return { order, error: null, hasEmailColumns: false };
+}
+
+/**
+ * Notifies Anton and the buyer once per paid order. Best-effort: mail
+ * failure never fails payment confirmation. When the schema supports it,
+ * confirmationEmailSentAt is stamped only after a message was sent, so a
+ * webhook retry re-attempts an order that was never notified but does
+ * not duplicate one that was.
+ */
+async function notifyOrderPaid(
+  supabase: SupabaseClient,
+  order: OrderRow,
+  hasEmailColumns: boolean
+): Promise<void> {
+  try {
+    if (hasEmailColumns && order.confirmationEmailSentAt) return;
+    const result = await sendPostcardOrderNotifications(order);
+    if (result.anton !== 'sent' && result.buyer !== 'sent') return;
+    if (hasEmailColumns) {
+      await supabase
+        .from('postcard_orders')
+        .update({ confirmationEmailSentAt: new Date().toISOString() })
+        .eq('id', order.id);
+    }
+  } catch {
+    // Notifications are optional and must never change payment handling.
+  }
+}
+
 export async function confirmPostcardCheckoutSession(
   supabase: SupabaseClient,
   session: Stripe.Checkout.Session
@@ -100,11 +185,11 @@ export async function confirmPostcardCheckoutSession(
     return { status: 'rejected', code: 'missing_order' };
   }
 
-  const { data: order, error: lookupError } = await supabase
-    .from('postcard_orders')
-    .select('id, status')
-    .eq('id', orderId)
-    .maybeSingle();
+  const { order, error: lookupError, hasEmailColumns } = await loadOrder(
+    supabase,
+    orderId,
+    session
+  );
 
   if (lookupError) {
     return { status: 'rejected', code: 'lookup_failed', orderId };
@@ -119,6 +204,11 @@ export async function confirmPostcardCheckoutSession(
     // analytics write succeeded. The event key is idempotent, so this is a
     // safe backfill and still produces exactly one attributable purchase.
     await recordConfirmedOrderAttribution(supabase, session, orderId);
+    // Retry path: notify only if the stamp column exists and is still
+    // empty (pre-migration we cannot tell, and must not duplicate mail).
+    if (hasEmailColumns) {
+      await notifyOrderPaid(supabase, order, hasEmailColumns);
+    }
     return { status: 'duplicate', orderId, orderStatus: order.status };
   }
 
@@ -141,6 +231,7 @@ export async function confirmPostcardCheckoutSession(
   }
 
   await recordConfirmedOrderAttribution(supabase, session, orderId);
+  await notifyOrderPaid(supabase, order, hasEmailColumns);
 
   return { status: 'confirmed', orderId };
 }

@@ -170,13 +170,13 @@ describe('canonical Tribute page', () => {
 
     await renderTribute();
 
-    fireEvent.click(screen.getByRole('button', { name: /Offer \$20 for the Temple/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Offer \$10 for the Temple/ }));
 
     await waitFor(() => expect(checkoutClient.createTributeCheckout).toHaveBeenCalledTimes(1));
 
     expect(checkoutClient.createTributeCheckout).toHaveBeenCalledWith(
       expect.objectContaining({
-        amount: 20,
+        amount: 10,
         locale: 'en',
         publicIdentity: false,
       })
@@ -184,8 +184,8 @@ describe('canonical Tribute page', () => {
     expect(openLink).toHaveBeenCalledWith('https://checkout.stripe.com/c/pay/test', {
       try_instant_view: false,
     });
-    expect(analytics.trackTributeAmountSelected).toHaveBeenCalledWith(20, true);
-    expect(analytics.trackTributeCheckoutCreated).toHaveBeenCalledWith(20);
+    expect(analytics.trackTributeAmountSelected).toHaveBeenCalledWith(10, true);
+    expect(analytics.trackTributeCheckoutCreated).toHaveBeenCalledWith(10);
   });
 
   it('creates only one checkout session when a preset is clicked twice', async () => {
@@ -260,7 +260,7 @@ describe('canonical Tribute page', () => {
 
     await renderTribute();
 
-    fireEvent.click(screen.getByRole('button', { name: /Offer \$100 for the Temple/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Offer \$25 for the Temple/ }));
 
     await waitFor(() =>
       expect(screen.getByRole('link', { name: 'Open checkout in browser' })).toHaveAttribute(

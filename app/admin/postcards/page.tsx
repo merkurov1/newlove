@@ -14,6 +14,7 @@ interface Postcard {
   available: boolean;
   featured: boolean;
   createdAt: string;
+  postcard_orders?: Array<{ count: number }>;
   _count?: { orders: number };
 }
 
@@ -125,6 +126,12 @@ export default function AdminPostcardsPage() {
           <h1 className="text-3xl font-bold text-gray-900">Управление открытками</h1>
           <p className="text-gray-600 mt-1">Редактирование авторских открыток для продажи</p>
         </div>
+        <Link
+          href="/admin/orders"
+          className="px-4 py-2 bg-white border border-gray-300 text-gray-900 rounded-md hover:bg-gray-50"
+        >
+          Заказы открыток
+        </Link>
         <Link 
           href="/admin" 
           className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700"
@@ -154,7 +161,7 @@ export default function AdminPostcardsPage() {
         <div className="bg-white p-4 rounded-lg border shadow-sm">
           <div className="text-sm text-gray-600">Всего заказов</div>
           <div className="text-2xl font-bold text-orange-600">
-            {postcards.reduce((sum, p) => sum + (p._count?.orders || 0), 0)}
+            {postcards.reduce((sum, p) => sum + (p.postcard_orders?.[0]?.count ?? p._count?.orders ?? 0), 0)}
           </div>
         </div>
       </div>
@@ -201,7 +208,7 @@ export default function AdminPostcardsPage() {
                           {formatDate(postcard.createdAt)}
                         </span>
                         <span className="text-xs text-gray-500">
-                          Заказов: {postcard._count?.orders || 0}
+                          Заказов: {postcard.postcard_orders?.[0]?.count ?? postcard._count?.orders ?? 0}
                         </span>
                       </div>
                     </div>
